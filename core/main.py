@@ -9,6 +9,7 @@ from pathlib import Path
 
 import android_bridge
 import camada_acoes
+import clima
 import llm_client
 import mapas
 import memoria
@@ -169,6 +170,9 @@ def processar(texto):
     if rota == "acao:hora_atual":
         return _ok(dizer(android_bridge.hora_atual()))
 
+    if rota == "acao:clima":
+        return dizer(clima.responder(texto, parametros))
+
     if rota == "acao:toggle_wifi":
         if "estado" in parametros:
             ligar = parametros["estado"] == "ligar"
@@ -269,7 +273,7 @@ def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
 
 # ---- palavra de ativação (openWakeWord/embeddings no app) ----
 LOG_ATIVACAO = Path(__file__).resolve().parent.parent / "logs" / "ativacao.jsonl"
-PERMITIDAS_BLOQUEADO = ("acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia")  # não precisam da tela
+PERMITIDAS_BLOQUEADO = ("acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima")  # não precisam da tela
 PARAR_DE_OUVIR = re.compile(r"\bpara de (me )?ouvir\b|\bpausa a escuta\b|\bdesliga a escuta\b", re.IGNORECASE)
 DESBLOQUEAR = re.compile(r"desbloque|destranc|libera (o )?(celular|aparelho|tela)|abre o celular", re.IGNORECASE)
 RECUSA_DESBLOQUEIO = "Não desbloqueio por voz. O desbloqueio é só pelo código, digitado no terminal."

@@ -31,6 +31,20 @@ CASOS = [
     ("próxima música", "acao:controle_midia", "proximo"),
     ("proxima faixa", "acao:controle_midia", "proximo"),
     ("Que horas são?", "acao:hora_atual", None),
+    # clima
+    ("qual a previsão do tempo", "acao:clima", None),
+    ("vai chover amanhã?", "acao:clima", None),
+    ("como tá o tempo em Florianópolis", "acao:clima", None),
+    ("tá frio agora?", "acao:clima", None),
+    ("previsão pro sábado", "acao:clima", None),
+    ("what's the weather tomorrow", "acao:clima", None),
+    ("vai chover no próximo sábado?", "acao:clima", None),
+    ("qual a temperatura?", "acao:clima", None),
+    ("vai fazer calor hoje?", "acao:clima", None),
+    ("quanto tempo falta pro almoço", "modelo:1_5b", None),
+    ("há quanto tempo você existe", "modelo:1_5b", None),
+    ("qual a temperatura do forno pra assar bolo", "modelo:1_5b", None),
+    ("estou com frio", "modelo:1_5b", None),
 ]
 if not llm_client._pronto(8001):
     print("AVISO: 0.6B fora do ar; frases em linguagem natural serão puladas")

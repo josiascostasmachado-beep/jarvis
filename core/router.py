@@ -2,6 +2,7 @@ import re
 import unicodedata
 
 import camada_acoes
+import clima
 
 
 def normalizar(texto: str) -> str:
@@ -31,6 +32,9 @@ PADROES_ACAO = {
     r"\bque horas sao\b": "hora_atual",
 }
 
+# com um destes verbos a frase é um comando, não uma pergunta sobre o tempo
+COMANDO = re.compile(r"\b(?:abre|abra|abri|abrir|liga|ligue|ligar|desliga|desligue|desligar|toca|toque|tocar|pausa|pause|pausar|continua|continue)\b")
+
 PALAVRAS_COMPLEXIDADE = [  # comparadas ao texto normalizado
     "compare",
     "explique",
@@ -48,6 +52,10 @@ def classificar(query: str) -> str:
     q = normalizar(query)
 
     # Camada 0: regex de ação (prioridade máxima)
+    # clima vem antes: "vai chover no próximo sábado" casaria com o "próximo" da mídia
+    if not COMANDO.search(q) and clima.eh_pergunta(q):
+        return Rota("acao:clima")
+
     negado = False
     for padrao, acao in PADROES_ACAO.items():
         if re.search(padrao, q):

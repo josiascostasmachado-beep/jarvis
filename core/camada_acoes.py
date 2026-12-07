@@ -8,6 +8,7 @@ import unicodedata
 import urllib.request
 from pathlib import Path
 
+import clima
 import llm_client
 
 PORTA = 8001
@@ -23,6 +24,7 @@ ACOES = {
     "controle_midia": ("acao", ("tocar", "pausar", "proxima", "anterior")),
     "hora_atual": None,
     "continuar_netflix": None,
+    "clima": (("quando", "cidade"), None),  # os dois conferidos contra o texto em clima.py
 }
 
 SISTEMA = """Classifique a frase em uma ação do celular. Responda só JSON {"acao": "...", "parametros": {...}}.
@@ -32,6 +34,7 @@ toggle_wifi {"estado": "ligar" ou "desligar"} - wifi ou internet sem fio
 controle_midia {"acao": "tocar", "pausar", "proxima" ou "anterior"} - música ou vídeo
 hora_atual {} - saber a hora
 continuar_netflix {} - voltar a ver a série de onde parou
+clima {"quando": "...", "cidade": "..."} - previsão do tempo, chuva ou temperatura
 nenhuma {} - conversa, pergunta ou pedido de ajuda"""
 
 # exemplos como turnos de conversa: o modelo pequeno segue melhor
@@ -40,6 +43,8 @@ EXEMPLOS = [
     ("ativa a rede sem fio","toggle_wifi",{"estado":"ligar"}),("pode parar o som um instante","controle_midia",{"acao":"pausar"}),
     ("sabe me informar o horário?","hora_atual",{}),("bora seguir vendo meu seriado","continuar_netflix",{}),
     ("estou meio cansado hoje","nenhuma",{}),("mostra o facebook","abrir_app",{"nome_app":"facebook"}),
+    ("como vão ficar as nuvens em Curitiba?","clima",{"quando":"","cidade":"Curitiba"}),
+    ("quanto tempo leva pra cozinhar feijão?","nenhuma",{}),
     ("corta o wifi","toggle_wifi",{"estado":"desligar"}),("pula essa canção","controle_midia",{"acao":"proxima"}),
     ("que hora é essa?","hora_atual",{}),("retomar o capítulo que parei","continuar_netflix",{}),
     ("me dá uma dica de receita","nenhuma",{}),("quero usar o chrome","abrir_app",{"nome_app":"chrome"}),
@@ -59,6 +64,8 @@ ESQUEMA = {
                 "nome_app": {"type": "string", "maxLength": 30},
                 "estado": {"type": "string", "enum": ["ligar", "desligar"]},
                 "acao": {"type": "string", "enum": ["tocar", "pausar", "proxima", "anterior"]},
+                "quando": {"type": "string", "maxLength": 20},
+                "cidade": {"type": "string", "maxLength": 40},
             },
             "additionalProperties": False,
         },
@@ -161,7 +168,7 @@ def _perguntar(texto: str, timeout: float = 60) -> str:
     mensagens.append({"role": "user", "content": texto})
     payload = json.dumps({
         "messages": mensagens,
-        "max_tokens": 40,
+        "max_tokens": 60,
         "temperature": 0,
         "cache_prompt": True,
         "response_format": {"type": "json_object", "schema": ESQUEMA},
@@ -184,6 +191,10 @@ def interpretar(resposta: str, texto: str):
             return None
         if ACOES[acao] is None:
             return {"acao": acao, "parametros": {}}
+        if acao == "clima":  # o 0.5B erra fácil: a frase precisa falar de tempo/chuva/temperatura
+            if not clima.plausivel(texto):
+                return None
+            return {"acao": acao, "parametros": clima.parametros_do_modelo(dados["parametros"], texto)}
         nome, aceitos = ACOES[acao]
         if acao in PALAVRAS:  # o parâmetro do modelo é ignorado
             valor = valor_por_palavras(acao, texto)
