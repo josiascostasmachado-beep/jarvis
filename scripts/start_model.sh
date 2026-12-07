@@ -34,17 +34,16 @@ esac
 [ -z "$ARQ" ] && { echo "Servidores parados ($1)."; exit 0; }
 
 # setsid: o servidor vira líder da própria sessão e sobrevive ao main.py, ao Ctrl+C e ao fim do terminal
-THREADS=4
+# 4 threads: no Helio G99, 6 é ~0,15 s mais rápido, mas leva 10 s por frase se o Android prender o processo nos 4 núcleos lentos
 EXTRA=()
 if [ "$1" = 0_5b ]; then  # prompt fixo salvo em disco: o aquecimento não reprocessa os exemplos
-  N=$(nproc); THREADS=$(( N < 6 ? N : 6 ))  # medido no Helio G99: 6 é o mais rápido; com menos núcleos, só eles
   mkdir -p "$MODELS_DIR/cache_05b"
   # mmap+mlock: o modelo fica travado na RAM; sem isso ele vai para o swap quando o celular fica parado
   EXTRA=(--slot-save-path "$MODELS_DIR/cache_05b/" --load-mode mmap+mlock)
 fi
 
 setsid nohup llama-server -m "$MODELS_DIR/$ARQ" --port $PORTA --host 127.0.0.1 \
-  --ctx-size $CTX --parallel 1 --threads $THREADS "${EXTRA[@]}" > "$LOGS_DIR/server_$PORTA.log" 2>&1 < /dev/null &
+  --ctx-size $CTX --parallel 1 --threads 4 "${EXTRA[@]}" > "$LOGS_DIR/server_$PORTA.log" 2>&1 < /dev/null &
 PID=$!
 
 for i in $(seq 1 90); do
