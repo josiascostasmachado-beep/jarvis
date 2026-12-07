@@ -89,12 +89,12 @@ class Bolha:
             return True
         try:
             _configurar_log()
-            self.token = self._carregar_token()
-            if not (self.token and self._ping()):  # serviço parado ou token perdido: (re)inicia
-                self._iniciar_servico()
-                fim = time.time() + espera
-                while time.time() < fim and not self._ping():
-                    time.sleep(0.3)
+            # token novo a cada início do Python: o serviço (parado ou já no ar) recebe o novo pelo intent
+            # e o anterior deixa de valer; o ping autenticado confirma que o app aceitou
+            self._iniciar_servico()
+            fim = time.time() + espera
+            while time.time() < fim and not self._ping():
+                time.sleep(0.3)
             self.ativa = self._ping()
             log.info("bolha %s", "ativa" if self.ativa else "indisponível")
             if self.ativa:

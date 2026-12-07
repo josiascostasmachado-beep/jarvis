@@ -805,7 +805,7 @@ public class JarvisService extends Service {
                 int i = kv.indexOf('=');
                 if (i > 0) par.put(decod(kv.substring(0, i)), decod(kv.substring(i + 1)));
             }
-            String tokenRecebido = par.get("token");
+            String tokenRecebido = null;  // só pelo cabeçalho X-Jarvis-Token (nunca pela URL)
             String h; int n = 0;
             while ((h = in.readLine()) != null && !h.isEmpty() && n++ < 40) {
                 if (h.regionMatches(true, 0, "X-Jarvis-Token:", 0, 15)) tokenRecebido = h.substring(15).trim();

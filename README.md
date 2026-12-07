@@ -84,7 +84,9 @@ Termux e seus plugins devem ser assinados **com a mesma chave**, para a família
 ~/jarvis/scripts/start_model.sh 0_5b     # classificador sempre no ar (porta 8001)
 python3 ~/jarvis/core/main.py --voz --bolha
 ```
-O token do app (`app/.token`) é gerado pelo Python na primeira execução.
+O token do app (`app/.token`) é gerado pelo Python **a cada início** (`bolha.iniciar`): o serviço recebe o novo pelo `am start-foreground-service --es token ...` (mesmo com o serviço já no ar) e o anterior deixa de valer. O servidor HTTP (127.0.0.1:8765) aceita o token **só** pelo cabeçalho `X-Jarvis-Token`; `?token=` foi removido.
+
+Sobre o `--es token` na linha de comando do `am`: no Android 7 ou mais novo (hidepid), um app não consegue ler a linha de comando de processos de outros apps; o `am` roda no shell do Shizuku, fora do alcance de apps comuns. O token também só vive durante aquela execução do Python, então não há token persistente útil em `app/.token` além da sessão atual.
 
 ## Servidor do classificador (0.6B, porta 8001)
 
