@@ -10,6 +10,7 @@ from pathlib import Path
 
 import clima
 import llm_client
+from android_bridge import MAPA_APPS
 
 PORTA = 8001
 TIMEOUT_CLASSIFICAR = 4.0   # segundos; estourou, o fluxo segue sem a ação do 0.6B
@@ -17,63 +18,64 @@ PRESO_S = 30                # slot com is_processing por mais de isso = preso
 FALHAS_SEGUIDAS = 3         # falhas seguidas reiniciam o servidor da porta 8001
 LOG_CLASSIFICADOR = Path(__file__).resolve().parent.parent / "logs" / "classificador.jsonl"
 
-# ação -> (parâmetro, valores aceitos; None = texto livre)
-ACOES = {
-    "abrir_app": ("nome_app", None),
-    "toggle_wifi": ("estado", ("ligar", "desligar")),
-    "controle_midia": ("acao", ("tocar", "pausar", "proxima", "anterior")),
-    "hora_atual": None,
-    "continuar_netflix": None,
-    "clima": (("quando", "cidade"), None),  # os dois conferidos contra o texto em clima.py
+# o modelo responde só um destes códigos; os parâmetros saem do texto, por regra
+CODIGOS = {
+    "abrir": "abrir_app",
+    "wifi": "toggle_wifi",
+    "midia": "controle_midia",
+    "hora": "hora_atual",
+    "netflix": "continuar_netflix",
+    "clima": "clima",
 }
+GRAMATICA = "root ::= " + " | ".join(f'"{c}"' for c in [*CODIGOS, "nenhuma"])
 
-SISTEMA = """Classifique a frase em uma ação do celular. Responda só JSON {"acao": "...", "parametros": {...}}.
-Ações:
-abrir_app {"nome_app": "..."} - abrir um aplicativo
-toggle_wifi {"estado": "ligar" ou "desligar"} - wifi ou internet sem fio
-controle_midia {"acao": "tocar", "pausar", "proxima" ou "anterior"} - música ou vídeo
-hora_atual {} - saber a hora
-continuar_netflix {} - voltar a ver a série de onde parou
-clima {"quando": "...", "cidade": "..."} - previsão do tempo, chuva ou temperatura
-nenhuma {} - conversa, pergunta ou pedido de ajuda"""
+SISTEMA = """Classifique a frase em uma ação do celular. Responda só o código.
+Códigos:
+abrir - abrir um aplicativo
+wifi - ligar ou desligar wifi ou internet sem fio
+midia - tocar, pausar, passar ou voltar música ou vídeo
+hora - saber a hora
+netflix - voltar a ver a série de onde parou
+clima - previsão do tempo, chuva, frio, calor ou temperatura
+nenhuma - conversa, pergunta ou pedido de ajuda"""
 
-# exemplos como turnos de conversa: o modelo pequeno segue melhor
+# exemplos como turnos de conversa: o modelo pequeno segue melhor (a ordem importa: terminar em ações)
 EXEMPLOS = [
-    ("quero entrar no spotify","abrir_app",{"nome_app":"spotify"}),("qual a capital da França?","nenhuma",{}),
-    ("ativa a rede sem fio","toggle_wifi",{"estado":"ligar"}),("pode parar o som um instante","controle_midia",{"acao":"pausar"}),
-    ("sabe me informar o horário?","hora_atual",{}),("bora seguir vendo meu seriado","continuar_netflix",{}),
-    ("estou meio cansado hoje","nenhuma",{}),("mostra o facebook","abrir_app",{"nome_app":"facebook"}),
-    ("como vão ficar as nuvens em Curitiba?","clima",{"quando":"","cidade":"Curitiba"}),
-    ("quanto tempo leva pra cozinhar feijão?","nenhuma",{}),
-    ("corta o wifi","toggle_wifi",{"estado":"desligar"}),("pula essa canção","controle_midia",{"acao":"proxima"}),
-    ("que hora é essa?","hora_atual",{}),("retomar o capítulo que parei","continuar_netflix",{}),
-    ("me dá uma dica de receita","nenhuma",{}),("quero usar o chrome","abrir_app",{"nome_app":"chrome"}),
-    ("não quero mais o wifi","toggle_wifi",{"estado":"desligar"}),("continua o som","controle_midia",{"acao":"tocar"}),
-    ("tem as horas aí?","hora_atual",{}),("volta a faixa","controle_midia",{"acao":"anterior"}),
-    ("quero assistir o resto da minha série","continuar_netflix",{}),("o que acha de viajar?","nenhuma",{}),
+    ("quero entrar no spotify", "abrir"),
+    ("qual a capital da França?", "nenhuma"),
+    ("ativa a rede sem fio", "wifi"),
+    ("pode parar o som um instante", "midia"),
+    ("sabe me informar o horário?", "hora"),
+    ("bora seguir vendo meu seriado", "netflix"),
+    ("estou meio cansado hoje", "nenhuma"),
+    ("mostra o facebook", "abrir"),
+    ("me fala o horário", "hora"),
+    ("tem previsão de sol no domingo?", "clima"),
+    ("avança a música", "midia"),
+    ("será que esfria hoje à noite?", "clima"),
+    ("o que acha de viajar?", "nenhuma"),
+    ("já é tarde? que horas?", "hora"),
+    ("gostei do seu jeito", "nenhuma"),
+    ("vai para a faixa de depois", "midia"),
+    ("hoje vai dar praia?", "clima"),
+    ("como vão ficar as nuvens em Curitiba?", "clima"),
+    ("quanto tempo leva pra cozinhar feijão?", "nenhuma"),
+    ("corta o wifi", "wifi"),
+    ("pula essa canção", "midia"),
+    ("que hora é essa?", "hora"),
+    ("retomar o capítulo que parei", "netflix"),
+    ("me dá uma dica de receita", "nenhuma"),
+    ("quero usar o chrome", "abrir"),
+    ("não quero mais o wifi", "wifi"),
+    ("continua o som", "midia"),
+    ("tem as horas aí?", "hora"),
+    ("volta a faixa", "midia"),
+    ("quero assistir o resto da minha série", "netflix"),
 ]
 
-# força um JSON com ação conhecida
-ESQUEMA = {
-    "type": "object",
-    "properties": {
-        "acao": {"type": "string", "enum": list(ACOES) + ["nenhuma"]},
-        "parametros": {
-            "type": "object",
-            "properties": {
-                "nome_app": {"type": "string", "maxLength": 30},
-                "estado": {"type": "string", "enum": ["ligar", "desligar"]},
-                "acao": {"type": "string", "enum": ["tocar", "pausar", "proxima", "anterior"]},
-                "quando": {"type": "string", "maxLength": 20},
-                "cidade": {"type": "string", "maxLength": 40},
-            },
-            "additionalProperties": False,
-        },
-    },
-    "required": ["acao", "parametros"],
-    "additionalProperties": False,
-}
-
+# o modelo pende para "nenhuma": um pequeno desconto no primeiro token ("nen", id 12495 no Qwen2.5).
+# A conferência contra o texto, em interpretar(), segura o que sobrar de ação indevida.
+VIES = [[12495, -1.0]]
 
 # o 0.5B decide SE é wifi ou mídia; o valor vem só destas palavras no texto original
 # (já sem acentos, em minúsculas e com "wi-fi" escrito "wifi")
@@ -130,10 +132,6 @@ def valor_por_palavras(acao: str, texto: str):
     return achados[0] if len(achados) == 1 else None
 
 
-def _json(acao, parametros):
-    return json.dumps({"acao": acao, "parametros": parametros}, ensure_ascii=False)
-
-
 def garantir_classificador() -> str:
     """Sobe o 0.6B se não estiver no ar. Retorna "" ou a mensagem de erro."""
     return llm_client._garantir_modelo(PORTA)
@@ -162,16 +160,17 @@ def subir_em_segundo_plano() -> bool:
 
 def _perguntar(texto: str, timeout: float = 60) -> str:
     mensagens = [{"role": "system", "content": SISTEMA}]
-    for frase, acao, parametros in EXEMPLOS:
+    for frase, codigo in EXEMPLOS:
         mensagens.append({"role": "user", "content": frase})
-        mensagens.append({"role": "assistant", "content": _json(acao, parametros)})
+        mensagens.append({"role": "assistant", "content": codigo})
     mensagens.append({"role": "user", "content": texto})
     payload = json.dumps({
         "messages": mensagens,
-        "max_tokens": 60,
+        "max_tokens": 6,
         "temperature": 0,
         "cache_prompt": True,
-        "response_format": {"type": "json_object", "schema": ESQUEMA},
+        "grammar": GRAMATICA,
+        "logit_bias": VIES,
     }).encode("utf-8")
     req = urllib.request.Request(
         f"http://127.0.0.1:{PORTA}/v1/chat/completions",
@@ -182,29 +181,52 @@ def _perguntar(texto: str, timeout: float = 60) -> str:
         return json.loads(resp.read().decode("utf-8"))["choices"][0]["message"]["content"]
 
 
+# palavra antes do nome do app, quando ele não é um dos conhecidos
+VERBO_APP = re.compile(
+    r"\b(?:abr\w+|entrar (?:no|na|em)|acessar|usar|mostra(?:r)?|inicia(?:r)?)\s+(?:(?:o|a)\s+)?(.+)", re.IGNORECASE)
+
+
+def nome_do_app(texto: str) -> str:
+    """Nome do app citado na frase ("" se não der para saber)."""
+    t = _normalizar(texto)
+    for nome in MAPA_APPS:
+        if re.search(rf"\b{nome}\b", t):
+            return nome
+    achado = VERBO_APP.search(texto)
+    nome = achado.group(1).strip(" ,.!?") if achado else ""
+    nome = re.sub(r"(?:[\s,]+(?:por favor|pra mim|para mim|aí))+$", "", nome, flags=re.IGNORECASE)
+    return nome if len(nome.split()) <= 3 else ""
+
+
+# palavras que o texto precisa ter para as ações sem parâmetro (texto sem acentos)
+CONFERIR = {
+    "hora_atual": r"\bhoras?\b|\bhorario\b|\brelogio\b|\btime\b",
+    "continuar_netflix": r"serie|seriado|assist|\bver\b|\bvendo\b|episodio|capitulo|continu|retom|\bparei\b|netflix",
+}
+
+
 def interpretar(resposta: str, texto: str):
-    """Valida a resposta do modelo. Retorna {"acao", "parametros"} ou None."""
-    try:
-        dados = json.loads(resposta)
-        acao = dados["acao"]
-        if acao not in ACOES:
+    """Confere o código do modelo contra o texto. Retorna {"acao", "parametros"} ou None."""
+    acao = CODIGOS.get(str(resposta).strip().lower())
+    if acao is None:
+        return None
+    if acao in PALAVRAS:
+        valor = valor_por_palavras(acao, texto)
+        nome = "estado" if acao == "toggle_wifi" else "acao"
+        return {"acao": acao, "parametros": {nome: valor}} if valor else None
+    if acao == "abrir_app":
+        nome = nome_do_app(texto)
+        return {"acao": acao, "parametros": {"nome_app": nome}} if nome else None
+    if acao == "clima":  # o 0.5B erra fácil: a frase precisa falar de tempo/chuva/temperatura
+        if not clima.plausivel(texto):
             return None
-        if ACOES[acao] is None:
-            return {"acao": acao, "parametros": {}}
-        if acao == "clima":  # o 0.5B erra fácil: a frase precisa falar de tempo/chuva/temperatura
-            if not clima.plausivel(texto):
-                return None
-            return {"acao": acao, "parametros": clima.parametros_do_modelo(dados["parametros"], texto)}
-        nome, aceitos = ACOES[acao]
-        if acao in PALAVRAS:  # o parâmetro do modelo é ignorado
-            valor = valor_por_palavras(acao, texto)
-            return {"acao": acao, "parametros": {nome: valor}} if valor else None
-        valor = str(dados["parametros"][nome]).strip()
-    except (ValueError, KeyError, TypeError):
+        return {"acao": acao, "parametros": clima.parametros_do_modelo({}, texto)}
+    t = _normalizar(texto)
+    if acao == "continuar_netflix" and re.search(r"\babr(?:e|a|i|ir)\b", t):  # "abre a netflix" é só abrir
+        return interpretar("abrir", texto)
+    if not re.search(CONFERIR[acao], t):  # ação sem parâmetro: o texto precisa falar dela
         return None
-    if not valor or (aceitos and valor not in aceitos):
-        return None
-    return {"acao": acao, "parametros": {nome: valor}}
+    return {"acao": acao, "parametros": {}}
 
 
 def aquecer() -> str:
