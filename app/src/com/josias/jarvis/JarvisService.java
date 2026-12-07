@@ -139,7 +139,8 @@ public class JarvisService extends Service {
         }
     }
     private volatile long tDet = 0, tIniRec = 0, tPronto = 0, tIniFala = 0, tFimFala = 0;
-    private boolean aguardandoPython = false, houveEstadoPython = false;
+    private volatile boolean aguardandoPython = false;
+    private boolean houveEstadoPython = false;
     private SharedPreferences prefs;
     private Vibrator vibrador;
     private boolean longoDisparou = false;
@@ -175,6 +176,28 @@ public class JarvisService extends Service {
         StringBuilder sb = new StringBuilder("{\"linhas\":[");
         for (String l : ult) { if (sb.charAt(sb.length() - 1) != '[') sb.append(','); sb.append(org.json.JSONObject.quote(l)); }
         return sb.append("]}").toString();
+    }
+
+    // ------------------------------------------------------------------ microfone e reconhecedor fora da thread principal
+    // AudioRecord.stop/release (+ join da thread de áudio) e SpeechRecognizer.destroy() travam a tela. Uma thread só:
+    // parar e iniciar o microfone acontecem na ordem em que foram pedidos.
+    private final java.util.concurrent.ExecutorService audio =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "audio"));
+
+    private void noAudio(Runnable r) {
+        try { audio.execute(r); } catch (java.util.concurrent.RejectedExecutionException e) { Log.i(TAG, "audio: serviço parando"); }
+    }
+
+    private void pararPalavra() {
+        PalavraAtivacao p = palavra;
+        if (p != null) noAudio(p::parar);
+    }
+
+    /** Larga o reconhecedor atual; destroy() (que também cancela) roda em segundo plano. */
+    private void descartarSr() {
+        final SpeechRecognizer velho = sr;
+        sr = null;
+        if (velho != null) noAudio(() -> { try { velho.destroy(); } catch (Exception e) { registrarErro("destroy do reconhecedor: " + e); } });
     }
 
     // ------------------------------------------------------------------ ciclo de vida
@@ -240,7 +263,10 @@ public class JarvisService extends Service {
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
         pool.shutdownNow();
-        if (palavra != null) palavra.fechar();
+        aguardandoPython = false;
+        PalavraAtivacao p = palavra;
+        if (p != null) noAudio(p::fechar);
+        audio.shutdown();
         try { if (tts != null) tts.shutdown(); } catch (Exception e) { }
         tirarJanela();
         super.onDestroy();
@@ -499,7 +525,7 @@ public class JarvisService extends Service {
         final int minha = ++recSessao;
         final long t0 = SystemClock.elapsedRealtime();
         try {
-            if (sr != null) { try { sr.destroy(); } catch (Exception e) { } sr = null; }
+            descartarSr();
             // política: ondevice quando disponível; senão o reconhecedor padrão do Google (aceito pelo Josias)
             srOndeviceDisp = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
             if ("ondevice".equals(modo) && srOndeviceDisp) {
@@ -558,8 +584,7 @@ public class JarvisService extends Service {
     private void terminarRec(int sessao, String texto, int erro) {
         if (!recAtivo || recSessao != sessao) return;
         recAtivo = false;
-        try { if (sr != null) sr.destroy(); } catch (Exception e) { }
-        sr = null;
+        descartarSr();
         enfileirar("{\"tipo\":\"fala\",\"texto\":\"" + esc(texto == null ? "" : texto) + "\",\"erro\":" + erro + ",\"motor\":\"" + srModo + "\",\"motor_efetivo\":\"" + srEfetivo + "\",\"ondevice_disponivel\":" + srOndeviceDisp
                 + ",\"fim_fala_ms\":" + srFimFalaMs
                 + ",\"t_det\":" + tDet + ",\"t_inicio_rec\":" + tIniRec + ",\"t_pronto\":" + tPronto + ",\"t_inicio_fala\":" + tIniFala
@@ -598,17 +623,21 @@ public class JarvisService extends Service {
         aguardandoPython = false; houveEstadoPython = false;
         if (recAtivo) {
             recAtivo = false; recSessao++;  // invalida callbacks atrasados do reconhecedor
-            try { if (sr != null) { sr.cancel(); sr.destroy(); } } catch (Exception e) { }
-            sr = null;
+            descartarSr();
         }
         estado = "espera";
-        if (palavra != null) palavra.parar();
         aplicarVisual();
+        pararPalavra();
     }
 
+    private boolean podeEscutar() { return !escutaPausada && !semPython && !aguardandoPython; }
+
     private void tentarEscuta() {
-        if (palavra == null || escutaPausada || semPython || aguardandoPython) return;
-        if (!palavra.escutando()) Log.i(TAG, palavra.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
+        PalavraAtivacao p = palavra;
+        if (p == null || !podeEscutar()) return;
+        noAudio(() -> {  // confere de novo na hora de abrir o microfone
+            if (podeEscutar() && !p.escutando()) Log.i(TAG, p.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
+        });
     }
 
     private void aplicarVisual() {
@@ -629,19 +658,25 @@ public class JarvisService extends Service {
     private void aoDetectar(float score) {
         Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
         if (aguardandoPython || escutaPausada || "falando".equals(estado)) return;
-        if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
+        if (semPython || !pythonVivo()) { pararPalavra(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
         long t0 = SystemClock.elapsedRealtime();
         tDet = System.currentTimeMillis(); tIniRec = tPronto = tIniFala = tFimFala = 0;
         origemEstado = "app:deteccao";
-        if (palavra != null) palavra.parar();
         vibrar(40);
         estado = "ouvindo";
         aplicarVisual();
         aguardandoPython = true;
         houveEstadoPython = false;
         enfileirar("{\"tipo\":\"ativacao\",\"ts\":" + tDet + ",\"score\":" + score + ",\"auto\":true}");
-        escutarComando(prefs.getString("rec", "ondevice"));  // o app ouve o comando já, sem passar o microfone adiante
-        Log.i(TAG, "ATIVAÇÃO score=" + score + " (liberou o microfone em " + (SystemClock.elapsedRealtime() - t0) + " ms)");
+        final long det = tDet;
+        final PalavraAtivacao p = palavra;
+        noAudio(() -> {  // primeiro solta o microfone; só então o reconhecedor o abre (na thread principal, como o Android exige)
+            if (p != null) p.parar();
+            Log.i(TAG, "ATIVAÇÃO score=" + score + " (liberou o microfone em " + (SystemClock.elapsedRealtime() - t0) + " ms)");
+            ui.post(() -> {
+                if (aguardandoPython && !semPython && tDet == det) escutarComando(prefs.getString("rec", "ondevice"));
+            });
+        });
         ui.postDelayed(() -> {  // ninguém assumiu em 8 s: volta a escutar
             if (aguardandoPython && !houveEstadoPython) { aguardandoPython = false; estado = "espera"; origemEstado = "app:timeout_8s"; aplicarVisual(); tentarEscuta(); }
         }, 8000);
@@ -654,7 +689,7 @@ public class JarvisService extends Service {
         escutaPausada = pausar;
         origemEstado = "app:pausa";
         prefs.edit().putBoolean("pausada", pausar).apply();
-        if (pausar) { if (palavra != null) palavra.parar(); } else tentarEscuta();
+        if (pausar) pararPalavra(); else tentarEscuta();
         aplicarVisual();
         Log.i(TAG, pausar ? "escuta pausada" : "escuta retomada");
     }
