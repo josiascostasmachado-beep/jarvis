@@ -45,6 +45,12 @@ CASOS = [
     ("há quanto tempo você existe", "modelo:1_5b", None),
     ("qual a temperatura do forno pra assar bolo", "modelo:1_5b", None),
     ("estou com frio", "modelo:1_5b", None),
+    # antes iam para o 3B (heurística de complexidade)
+    ("compare as vantagens de usar Python e Rust em sistemas embarcados", "modelo:1_5b", None),
+    ("explique por que o céu é azul", "modelo:1_5b", None),
+    ("resuma a história do Brasil colonial", "modelo:1_5b", None),
+    ("escreva um poema sobre o mar", "modelo:1_5b", None),
+    ("me ajuda a planejar a semana porque tenho muita coisa para fazer no trabalho e em casa e ainda preciso estudar para a prova de sexta feira e ir ao médico", "modelo:1_5b", None),
 ]
 if not llm_client._pronto(8001):
     print("AVISO: 0.6B fora do ar; frases em linguagem natural serão puladas")

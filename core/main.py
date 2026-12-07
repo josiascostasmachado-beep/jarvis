@@ -36,7 +36,7 @@ except Exception as erro:  # a bolha é opcional
     _registrar_erro_bolha("import bolha", erro)
 
 LOG_VOZ = Path(__file__).resolve().parent.parent / "logs" / "voz.jsonl"
-PORTAS = {"modelo:1_5b": 8081, "modelo:3b": 8080}
+PORTAS = {"modelo:1_5b": 8081}
 NOME_APP = re.compile(r"\babr(?:e|i|a|ir)\b\s+(?:(?:o|a)\s+)?(.+)", re.IGNORECASE)
 CORTESIA = re.compile(
     r"(?:[\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$",

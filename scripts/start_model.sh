@@ -1,17 +1,16 @@
 #!/bin/bash
 # O 0.5B (classificador de ações) fica sempre no ar, na porta 8001.
-# 1.5B e 3B se revezam: um de cada vez.
-# Uso: start_model.sh 3b|1_5b|0_5b|stop|stop_all
+# 1_5b é o modelo de conversa (porta 8081).
+# Uso: start_model.sh 1_5b|0_5b|stop|stop_all
 MODELS_DIR="$HOME/jarvis/models"
 LOGS_DIR="$HOME/jarvis/logs"
-TROCAVEIS='^llama-server .*qwen2\.5-(1\.5b|3b)-instruct'
+TROCAVEIS='^llama-server .*qwen2\.5-1\.5b-instruct'
 
 case "$1" in
-  3b)   ARQ=qwen2.5-3b-instruct-q4_k_m.gguf;   PORTA=8080; CTX=2048 ;;
   1_5b) ARQ=qwen2.5-1.5b-instruct-q4_k_m.gguf; PORTA=8081; CTX=2048 ;;
   0_5b) ARQ=qwen2.5-0.5b-instruct-q4_k_m.gguf; PORTA=8001; CTX=2048 ;;
   stop|stop_all) ARQ= ;;
-  *) echo "Uso: $0 3b|1_5b|0_5b|stop|stop_all"; exit 1 ;;
+  *) echo "Uso: $0 1_5b|0_5b|stop|stop_all"; exit 1 ;;
 esac
 
 # se o modelo pedido ja esta pronto, nao recarrega
@@ -26,7 +25,7 @@ derrubar() {  # $1 = padrao da linha de comando; espera liberar a memoria
 }
 
 case "$1" in
-  3b|1_5b|stop) derrubar "$TROCAVEIS" ;;
+  1_5b|stop)    derrubar "$TROCAVEIS" ;;
   0_5b)         derrubar '^llama-server .*qwen2\.5-0\.5b' ;;  # so quando nao esta respondendo
   stop_all)     derrubar '^llama-server ' ;;
 esac

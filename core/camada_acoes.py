@@ -303,7 +303,7 @@ def _registrar(evento: str, **dados):
 
 
 def reiniciar_servidor(motivo: str) -> None:
-    """Reinicia só o servidor da porta 8001 (nunca o 1.5B/3B). No máximo uma vez por minuto."""
+    """Reinicia só o servidor da porta 8001 (nunca o de conversa). No máximo uma vez por minuto."""
     global _falhas, _reinicio_em
     with _trava:
         if time.time() - _reinicio_em < 60:

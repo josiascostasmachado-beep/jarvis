@@ -5,7 +5,7 @@ import urllib.request
 from pathlib import Path
 
 START_MODEL = Path(__file__).resolve().parent.parent / "scripts" / "start_model.sh"
-MODELOS = {8080: "3b", 8081: "1_5b", 8001: "0_5b"}
+MODELOS = {8081: "1_5b", 8001: "0_5b"}
 
 
 _travas = {p: threading.Lock() for p in MODELOS}  # uma subida por vez em cada porta

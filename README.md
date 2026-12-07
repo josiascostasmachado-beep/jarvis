@@ -10,7 +10,7 @@ Assistente de voz pessoal que roda **inteiro no celular (Termux, Android)**, sem
 |---|---|
 | `core/` | Python: `main.py` (laço principal), `voz.py` (ouvir/falar), `bolha.py` (cliente HTTP do app), `router.py`, `camada_acoes.py`, `android_bridge.py`, `llm_client.py`, `aprendizado.py`, `memoria.py`… |
 | `app/` | App Android "bolha" (Java puro, sem Gradle): `src/`, `AndroidManifest.xml`, `build.sh`, `install.sh`, `testes/` |
-| `scripts/` | `start_model.sh` / `start_servers.sh` (llama-server 0.5B/1.5B/3B) |
+| `scripts/` | `start_model.sh` / `start_servers.sh` (llama-server 0.5B e 1.5B) |
 | `memory/` | Perfil, personalidade e mapa de apps (`historico.jsonl` fica fora do git) |
 | `relatorios/` | Relatório de cada etapa de trabalho |
 | `ui/` | Protótipo antigo da bolha em HTML |
@@ -33,13 +33,19 @@ Pacote do `llama-server`: `llama-cpp` (repositório do Termux). Se o nome mudar,
 |---|---|---|---|
 | Classificador de ações | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | `models/` | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF |
 | Conversa leve | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | `models/` | https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF |
-| Conversa completa | `qwen2.5-3b-instruct-q4_k_m.gguf` | `models/` | https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF |
 | Fala → texto (padrão) | `ggml-small-q5_1.bin` | `models/voz/whisper/` | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin |
 | Fala → texto (leve) | `ggml-base.bin` | `models/voz/whisper/` | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin |
 | Palavra de ativação | `melspectrogram.onnx`, `embedding_model.onnx` | `app/modelos/` | https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1 |
 | (opcional, em desuso) Piper pt-BR | `pt_BR-*-medium.onnx` | `models/voz/piper/` | https://huggingface.co/rhasspy/piper-voices (pasta `pt/pt_BR`) |
 
 A resposta falada usa a voz padrão do Android (Google TTS pt-BR), não o Piper.
+
+**3B (removido do celular em 07/12/2026, não é usado pelo código).** Para baixar de novo:
+```bash
+curl -L -o ~/jarvis/models/qwen2.5-3b-instruct-q4_k_m.gguf \
+  https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf
+# 2104932768 bytes; sha256 626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d
+```
 
 ### 3. whisper.cpp
 ```bash
@@ -93,7 +99,7 @@ Sobre o `--es token` na linha de comando do `am`: no Android 7 ou mais novo (hid
 - Ele é **independente do Python**: `scripts/start_model.sh 0_5b` o inicia com `setsid nohup`, em sessão própria. Sobe uma vez e continua no ar quando o `main.py` sai ou leva Ctrl+C.
 - O `main.py` só **confere** `/health`. Se estiver fora, a voz segue sem ele (regra fixa e heurística) e o 0.6B sobe em segundo plano para a próxima fala. Nada espera o modelo.
 - O watchdog (thread do modo de ativação) verifica a cada 5 s: servidor caído → sobe de novo em segundo plano; slot preso por mais de 30 s → reinicia (no máximo 1 vez por minuto). Log em `logs/classificador.jsonl`.
-- Modelos de conversa (1.5B/3B): a voz fala "Deixa eu pensar..." se não houver resposta em 3 s e desiste em 45 s ("Demorei demais, tenta de novo daqui a pouco"); o modelo continua subindo.
+- Modelo de conversa (1.5B): a voz fala "Deixa eu pensar..." se não houver resposta em 3 s e desiste em 45 s ("Demorei demais, tenta de novo daqui a pouco"); o modelo continua subindo.
 - **Subir com o celular:** o Termux:Boot **não está instalado**. Se instalar (app Termux:Boot, aberto uma vez), basta criar `~/.termux/boot/jarvis.sh` com `termux-wake-lock; bash ~/jarvis/scripts/start_model.sh 0_5b`. Hoje o servidor sobe na primeira fala após o boot.
 
 ## Backup das chaves

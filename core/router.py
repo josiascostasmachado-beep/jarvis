@@ -1,5 +1,8 @@
+import json
 import re
+import time
 import unicodedata
+from pathlib import Path
 
 import camada_acoes
 import clima
@@ -34,6 +37,8 @@ PADROES_ACAO = {
 
 # com um destes verbos a frase é um comando, não uma pergunta sobre o tempo
 COMANDO = re.compile(r"\b(?:abre|abra|abri|abrir|liga|ligue|ligar|desliga|desligue|desligar|toca|toque|tocar|pausa|pause|pausar|continua|continue)\b")
+
+LOG_ROUTER = Path(__file__).resolve().parent.parent / "logs" / "router.jsonl"
 
 PALAVRAS_COMPLEXIDADE = [  # comparadas ao texto normalizado
     "compare",
@@ -70,13 +75,20 @@ def classificar(query: str) -> str:
     if achado:
         return Rota(f"acao:{achado['acao']}", achado["parametros"])
 
-    # Camada 1: heurística de complexidade
+    # Camada 1: conversa. A "complexidade" só é registrada: será o critério para mandar à nuvem quando houver uma API
     num_palavras = len(q.split())
     eh_complexa = num_palavras > 25 or any(
         palavra in q for palavra in PALAVRAS_COMPLEXIDADE
     )
-    if eh_complexa:
-        return "modelo:3b"
-
-    # Camada 2: fallback padrão
+    _registrar_conversa(query, eh_complexa, num_palavras)
     return "modelo:1_5b"
+
+
+def _registrar_conversa(texto: str, complexa: bool, palavras: int) -> None:
+    try:
+        LOG_ROUTER.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_ROUTER, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "complexa": complexa,
+                                "palavras": palavras, "texto": texto}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
