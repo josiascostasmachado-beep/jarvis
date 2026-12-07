@@ -535,9 +535,7 @@ public class JarvisService extends Service {
         public void run() {
             boolean vivo = pythonVivo();
             if (!vivo && !semPython) {
-                semPython = true; origemEstado = "app:sem_python";
-                if (palavra != null) palavra.parar();
-                aplicarVisual();
+                entrarSemPython("app:sem_python");
                 Log.i(TAG, "sem Python há mais de " + HEARTBEAT_MS + " ms: microfone solto (sem_python)");
             } else if (vivo && semPython) {
                 semPython = false; origemEstado = "app:python_voltou";
@@ -551,12 +549,25 @@ public class JarvisService extends Service {
 
     private final Runnable verificarPythonAgora = () -> {
         if (!pythonVivo() && !semPython) {
-            semPython = true;
-            if (palavra != null) palavra.parar();
-            aplicarVisual();
+            entrarSemPython("app:sem_python");
             Log.i(TAG, "Python avisou que saiu: microfone solto (sem_python)");
         }
     };
+
+    /** Python sumiu: solta o microfone, cancela o reconhecimento em andamento e tira a bolha de "ouvindo"
+     *  (fica "pausado" se a pausa for manual, senão "semPython"). Sem evento "fala": ninguém está lendo a fila. */
+    private void entrarSemPython(String origem) {
+        semPython = true; origemEstado = origem;
+        aguardandoPython = false; houveEstadoPython = false;
+        if (recAtivo) {
+            recAtivo = false; recSessao++;  // invalida callbacks atrasados do reconhecedor
+            try { if (sr != null) { sr.cancel(); sr.destroy(); } } catch (Exception e) { }
+            sr = null;
+        }
+        estado = "espera";
+        if (palavra != null) palavra.parar();
+        aplicarVisual();
+    }
 
     private void tentarEscuta() {
         if (palavra == null || escutaPausada || semPython || aguardandoPython) return;
