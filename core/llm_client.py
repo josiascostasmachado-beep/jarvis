@@ -1,5 +1,6 @@
 import json
 import subprocess
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -7,9 +8,12 @@ START_MODEL = Path(__file__).resolve().parent.parent / "scripts" / "start_model.
 MODELOS = {8080: "3b", 8081: "1_5b", 8001: "0_5b"}
 
 
-def _pronto(porta: int) -> bool:
+_travas = {p: threading.Lock() for p in MODELOS}  # uma subida por vez em cada porta
+
+
+def _pronto(porta: int, timeout: float = 3) -> bool:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{porta}/health", timeout=3) as resp:
+        with urllib.request.urlopen(f"http://127.0.0.1:{porta}/health", timeout=timeout) as resp:
             return resp.status == 200
     except OSError:
         return False
@@ -21,6 +25,13 @@ def _garantir_modelo(porta: int) -> str:
         return ""
     if porta not in MODELOS:
         return f"Erro: nenhum modelo configurado para a porta {porta}"
+    with _travas[porta]:
+        if _pronto(porta):  # outra thread acabou de subir
+            return ""
+        return _subir(porta)
+
+
+def _subir(porta: int) -> str:
     try:
         r = subprocess.run(
             ["bash", str(START_MODEL), MODELOS[porta]],
@@ -40,7 +51,7 @@ def chamar_modelo(porta: int, prompt: str, contexto: str = "") -> str:
     Garante que o modelo da porta está carregado e faz POST para
     /v1/chat/completions: o contexto (personalidade, perfil e histórico
     recente) vai na mensagem "system" e o prompt na mensagem "user".
-    Timeout de 300s. Retorna apenas o texto da resposta.
+    Timeout de 120s (quem chama a partir da voz impõe o limite total). Retorna apenas o texto da resposta.
     """
     erro = _garantir_modelo(porta)
     if erro:
@@ -62,7 +73,7 @@ def chamar_modelo(porta: int, prompt: str, contexto: str = "") -> str:
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=300) as resp:
+        with urllib.request.urlopen(req, timeout=120) as resp:
             dados = json.loads(resp.read().decode("utf-8"))
         return dados["choices"][0]["message"]["content"]
     except OSError as erro:

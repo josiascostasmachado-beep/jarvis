@@ -132,6 +132,27 @@ def garantir_classificador() -> str:
     return llm_client._garantir_modelo(PORTA)
 
 
+_subindo = threading.Lock()
+
+
+def subir_em_segundo_plano() -> bool:
+    """Sobe e aquece o 0.6B numa thread, sem bloquear a voz. False se já houver uma subida em curso."""
+    if not _subindo.acquire(blocking=False):
+        return False
+
+    def tarefa():
+        try:
+            erro = aquecer()
+            _registrar("subida_segundo_plano", erro=erro or "ok")
+        except Exception as erro:
+            _registrar("subida_segundo_plano", erro=str(erro))
+        finally:
+            _subindo.release()
+
+    threading.Thread(target=tarefa, daemon=True, name="sobe-0.6B").start()
+    return True
+
+
 def _perguntar(texto: str, timeout: float = 60) -> str:
     mensagens = [{"role": "system", "content": SISTEMA}]
     for frase, acao, parametros in EXEMPLOS:
@@ -270,10 +291,10 @@ def classificar_acao(texto: str):
     """Retorna {"acao", "parametros"}, ou None se for conversa, se algo falhar ou se passar de TIMEOUT_CLASSIFICAR."""
     global _falhas
     t0 = time.time()
-    erro = garantir_classificador()
-    if erro:
-        print(f"[0.6B] {erro}", flush=True)
-        _falhou("servidor fora", texto, t0)
+    if not llm_client._pronto(PORTA, 1):
+        # nunca espera o modelo subir: segue na hora para a regra fixa/heurística e prepara o 0.6B para a próxima
+        print("[0.6B] fora do ar; seguindo sem ele e subindo em segundo plano", flush=True)
+        _registrar("fora_do_ar", texto=texto, subida=subir_em_segundo_plano())
         return None
     try:
         r = interpretar(_perguntar(texto, TIMEOUT_CLASSIFICAR), texto)

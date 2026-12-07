@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -187,16 +188,45 @@ def processar(texto):
         return dizer(f"[ação reconhecida: {acao}, execução ainda não implementada]")
 
     contexto = memoria.carregar_contexto()
-    print("[carregando modelo, pode levar alguns segundos...]", flush=True)
-    resposta = llm_client.chamar_modelo(PORTAS[rota], texto, contexto)
+    resposta = _conversar(PORTAS[rota], texto, contexto)
+    if resposta is None:
+        print(AVISO_DEMOROU)
+        return AVISO_DEMOROU
     print(resposta)
     memoria.salvar_troca(texto, resposta, rota.split(":", 1)[1])
     return resposta
 
 
+AVISO_PENSANDO = "Deixa eu pensar..."
+AVISO_DEMOROU = "Demorei demais, tenta de novo daqui a pouco."
+LIMITE_AVISO_S = 3     # sem resposta do modelo de conversa em tanto tempo, fala o aviso
+LIMITE_TOTAL_S = 45    # passou disso, desiste (o modelo segue subindo em segundo plano)
+_por_voz = False       # só o atendimento por voz fala os avisos
+
+
+def _conversar(porta, texto, contexto):
+    """Pergunta ao modelo de conversa sem deixar a voz em silêncio: aos 3 s fala "Deixa eu pensar...",
+    aos 45 s desiste e devolve None."""
+    resultado = []
+    t0 = time.time()
+    worker = threading.Thread(target=lambda: resultado.append(llm_client.chamar_modelo(porta, texto, contexto)),
+                              daemon=True, name="conversa")
+    worker.start()
+    worker.join(LIMITE_AVISO_S)
+    if worker.is_alive() and _por_voz:
+        print(f"[modelo {porta}] demorando; avisando por voz", flush=True)
+        _bolha("estado", "pensando")
+        voz.falar(AVISO_PENSANDO)
+        _bolha("estado", "pensando")
+    worker.join(max(0.0, LIMITE_TOTAL_S - (time.time() - t0)))
+    return resultado[0] if resultado else None
+
+
 def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
     """Uma fala: ouve, executa pelo mesmo caminho do texto e responde falando.
     texto_inicial: o que já foi dito junto com a chamada ("Jarvis, abre o Netflix"), sem ouvir de novo."""
+    global _por_voz
+    _por_voz = True
     print("[voz] fale agora...", flush=True)
     inicio = time.time()
     _bolha("estado", "ouvindo")
@@ -206,6 +236,7 @@ def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
     registro = {"ts": datetime.now().isoformat(timespec="seconds"), "transcrito": texto,
                 "ouvir_s": round(time.time() - inicio, 2)}
     if texto is None:
+        _por_voz = False
         resposta = "Não entendi. Pode repetir?"
         print(resposta)
     else:
@@ -217,6 +248,8 @@ def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
         except Exception as erro:  # no modo de voz o erro também precisa ser ouvido
             print(f"Erro: {erro}")
             resposta = "Deu um erro ao executar o comando."
+        finally:
+            _por_voz = False
         registro["executar_s"] = round(time.time() - inicio, 2)
         registro["t_exec_fim"] = time.time()
     registro["resposta"] = resposta
