@@ -115,6 +115,13 @@ def falar(texto) -> bool:
     texto = _limpar_para_fala(texto or "")
     if not texto:
         return False
+    try:  # primeiro o TextToSpeech do app (voz padrão do sistema, stream de música); sem resposta do app: termux-tts-speak
+        import bolha
+        r = bolha.falar_app(texto)
+        if r is not None:
+            return r
+    except Exception:
+        pass
     try:
         # sem -l/-n: assim vale a voz escolhida nas configurações do Android
         # MUSIC: volume de mídia; o texto vai pela entrada padrão, para nunca ser lido como opção

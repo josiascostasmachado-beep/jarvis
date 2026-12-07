@@ -30,6 +30,8 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import java.util.ArrayList;
 import android.os.Build;
 import android.os.VibrationEffect;
@@ -149,6 +151,7 @@ public class JarvisService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         dens = getResources().getDisplayMetrics().density;
         usm = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
@@ -206,6 +209,7 @@ public class JarvisService extends Service {
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
         if (palavra != null) palavra.fechar();
+        try { if (tts != null) tts.shutdown(); } catch (Exception e) { }
         tirarJanela();
         super.onDestroy();
     }
@@ -623,6 +627,55 @@ public class JarvisService extends Service {
         }
     };
 
+    // ------------------------------------------------------------------ fala da resposta (TextToSpeech do sistema)
+    // Motor e voz PADRÃO do sistema (sem setLanguage/setVoice), como o termux-tts-speak; stream de música (-s MUSIC).
+    private TextToSpeech tts;
+    private volatile boolean ttsPronto = false;
+    private volatile String ttsInfo = "";
+    private final java.util.concurrent.atomic.AtomicInteger ttsSeq = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> ttsInicio = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void iniciarTts() {
+        try {
+            tts = new TextToSpeech(this, status -> {
+                if (status != TextToSpeech.SUCCESS || tts == null) { Log.w(TAG, "tts: init falhou (" + status + ")"); return; }
+                tts.setSpeechRate(1.0f); tts.setPitch(1.0f);  // igual ao termux-tts-speak (ele usa 1.0; o app herdaria a velocidade 1,18 do sistema)
+                tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    public void onStart(String id) {
+                        ttsInicio.put(id, System.currentTimeMillis());
+                        enfileirar("{\"tipo\":\"inicio_fala\",\"id\":\"" + id + "\",\"t\":" + System.currentTimeMillis() + "}");
+                    }
+                    public void onDone(String id) { fimTts(id, 0); }
+                    public void onError(String id) { fimTts(id, -1); }
+                    public void onError(String id, int code) { fimTts(id, code); }
+                    public void onStop(String id, boolean interrompida) { fimTts(id, interrompida ? -2 : 0); }
+                });
+                android.speech.tts.Voice v = null; try { v = tts.getVoice(); } catch (Exception e) { }
+                ttsInfo = "motor=" + tts.getDefaultEngine() + " voz=" + (v != null ? v.getName() : "?") + " locale=" + (v != null ? v.getLocale() : "?");
+                ttsPronto = true;
+                Log.i(TAG, "tts pronto: " + ttsInfo);
+            });
+        } catch (Throwable e) { Log.w(TAG, "tts: " + e); }
+    }
+
+    private void fimTts(String id, int erro) {
+        Long ini = ttsInicio.remove(id);
+        enfileirar("{\"tipo\":\"fim_fala\",\"id\":\"" + id + "\",\"erro\":" + erro + ",\"t_inicio\":" + (ini == null ? 0 : ini) + ",\"t\":" + System.currentTimeMillis() + "}");
+    }
+
+    /** Fala o texto; devolve o id da fala, ou null se o TTS não está pronto. */
+    private String falarTexto(String texto) {
+        if (!ttsPronto || tts == null) return null;
+        String id = "f" + ttsSeq.incrementAndGet();
+        Bundle p = new Bundle();
+        p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
+        int r = tts.speak(texto, TextToSpeech.QUEUE_FLUSH, p, id);
+        return r == TextToSpeech.SUCCESS ? id : null;
+    }
+
     // ------------------------------------------------------------------ toast
     private void toast(String texto) {
         if (bloqueado) return;
@@ -838,6 +891,15 @@ public class JarvisService extends Service {
                 return "{\"modo\":\"" + modoAtual + "\",\"estado\":\"" + estado + "\",\"visivel\":" + visivel
                         + ",\"bloqueado\":" + bloqueado + ",\"fg\":\"" + esc(fgPkg) + "\",\"escuta\":" + (palavra != null && palavra.escutando()) + ",\"pausada\":" + (escutaPausada || semPython) + ",\"motivo\":\"" + (escutaPausada ? "manual" : semPython ? "sem_python" : "") + "\",\"launcher\":\"" + esc(launcher)
                         + "\",\"troca_modo_ms\":" + trocaModoMs + ",\"agora_ms\":" + SystemClock.elapsedRealtime() + "}";
+            case "/falar": {  // fala pelo TextToSpeech do app; o fim vem como evento "fim_fala" (e "inicio_fala")
+                if ("1".equals(par.get("parar"))) { try { if (tts != null) tts.stop(); } catch (Exception e) { } return "{\"ok\":true}"; }
+                String texto = par.get("texto");
+                if (texto == null || texto.isEmpty()) return "{\"erro\":\"sem texto\"}";
+                if (texto.length() > 1000) texto = texto.substring(0, 1000);
+                String id = falarTexto(texto);
+                if (id == null) return "{\"erro\":\"tts indisponivel\"}";
+                return "{\"ok\":true,\"id\":\"" + id + "\",\"voz\":\"" + esc(ttsInfo) + "\",\"t\":" + System.currentTimeMillis() + "}";
+            }
             case "/estados": {  // estados aplicados na bolha desde o instante "desde" (epoch ms)
                 long desde = 0;
                 try { desde = Long.parseLong(par.get("desde")); } catch (Exception e) { }

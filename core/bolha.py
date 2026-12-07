@@ -161,7 +161,7 @@ class Bolha:
                 falhas = 0
                 for ev in r:
                     log.info("evento da bolha: %s", ev)
-                    if ev.get("tipo") in ("chamada", "fala", "erro", "ativacao"):
+                    if ev.get("tipo") in ("chamada", "fala", "erro", "ativacao", "inicio_fala", "fim_fala"):
                         ev["_t_recebido"] = time.time()  # instante em que o Python recebeu o evento
                         self.eventos.put(ev)
             except Exception as erro:
@@ -171,6 +171,49 @@ class Bolha:
                     log.info("app não responde; bolha desligada")
                     self.ativa = False
                 time.sleep(0.5)
+
+    def falar_app(self, texto):
+        """Fala pelo TextToSpeech do app. True = falou até o fim; False = falhou depois de começar a falar (não repetir);
+        None = o app não respondeu / não conseguiu começar (quem chama usa o termux-tts-speak)."""
+        if not self.ativa or os.environ.get("JARVIS_FALA") == "termux":
+            return None
+        try:
+            r = self._chamar("/falar", texto=texto)
+        except Exception:
+            return None
+        if not r.get("ok"):
+            return None
+        fala_id = r.get("id")
+        self.ultima_fala = {"id": fala_id, "t_chamada": time.time(), "voz": r.get("voz")}
+        limite_ini = time.time() + 6.0  # o app aceitou: o áudio deve começar logo
+        limite_fim = time.time() + 15 + len(texto) / 6.0  # proporcional ao texto
+        comecou = False
+        while True:
+            restante = (limite_fim if comecou else limite_ini) - time.time()
+            if restante <= 0:
+                if not comecou:  # nunca começou: para e deixa o termux falar
+                    try: self._chamar("/falar", parar="1")
+                    except Exception: pass
+                    return None
+                try: self._chamar("/falar", parar="1")
+                except Exception: pass
+                return False
+            try:
+                ev = self.eventos.get(timeout=min(restante, 0.5))
+            except queue.Empty:
+                if not self.ativa:
+                    return None if not comecou else False
+                continue
+            if ev.get("id") != fala_id:
+                continue
+            if ev.get("tipo") == "inicio_fala":
+                comecou = True
+                self.ultima_fala["t_inicio_app"] = ev.get("t")
+            elif ev.get("tipo") == "fim_fala":
+                self.ultima_fala["t_fim_app"] = ev.get("t")
+                if ev.get("erro") in (0, None):
+                    return True
+                return False if comecou else None
 
     def estados_do_app(self, desde_ms):
         """Estados aplicados na bolha (instantes do app, epoch ms) desde 'desde_ms'. [] se o app não responder."""
@@ -327,6 +370,10 @@ def parar():
 
 def sair():
     _b.sair()
+
+
+def falar_app(texto):
+    return _b.falar_app(texto)
 
 
 def estados_do_app(desde_ms):
