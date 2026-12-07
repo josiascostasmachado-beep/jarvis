@@ -219,8 +219,10 @@ def aquecer() -> str:
     return ""
 
 
+# estado compartilhado entre a voz, o watchdog e o reinício: todo acesso passa por _trava
 _falhas = 0
 _reinicio_em = 0.0
+_desde = None
 _trava = threading.Lock()
 
 
@@ -260,15 +262,15 @@ def slot_preso(url=None) -> bool:
         ocupado = any(sl.get("is_processing") for sl in slots)
     except (OSError, ValueError, TypeError, AttributeError):
         return False  # sem /slots ou servidor fora: a contagem de falhas cuida do resto
-    if not ocupado:
-        _desde = None
-        return False
-    if _desde is None:
-        _desde = time.time()
-    return time.time() - _desde > PRESO_S
+    with _trava:
+        if not ocupado:
+            _desde = None
+            return False
+        if _desde is None:
+            _desde = time.time()
+        return time.time() - _desde > PRESO_S
 
 
-_desde = None
 _watchdog = None
 
 
@@ -294,10 +296,12 @@ def iniciar_watchdog():
 
 def _falhou(motivo: str, texto: str, t0: float):
     global _falhas
-    _falhas += 1
-    _registrar("falha", motivo=motivo, texto=texto, s=round(time.time() - t0, 2), seguidas=_falhas)
-    if _falhas >= FALHAS_SEGUIDAS:  # em segundo plano: a voz não espera o reinício
-        threading.Thread(target=reiniciar_servidor, args=(f"{_falhas} falhas seguidas ({motivo})",),
+    with _trava:
+        _falhas += 1
+        seguidas = _falhas
+    _registrar("falha", motivo=motivo, texto=texto, s=round(time.time() - t0, 2), seguidas=seguidas)
+    if seguidas >= FALHAS_SEGUIDAS:  # em segundo plano: a voz não espera o reinício
+        threading.Thread(target=reiniciar_servidor, args=(f"{seguidas} falhas seguidas ({motivo})",),
                          daemon=True, name="reinicia-0.6B").start()
 
 
@@ -312,7 +316,8 @@ def classificar_acao(texto: str):
         return None
     try:
         r = interpretar(_perguntar(texto, TIMEOUT_CLASSIFICAR), texto)
-        _falhas = 0
+        with _trava:
+            _falhas = 0
         return r
     except (OSError, ValueError, KeyError, IndexError, TypeError) as erro:
         print(f"[0.6B] falha ao classificar (segue o fluxo): {erro}", flush=True)
