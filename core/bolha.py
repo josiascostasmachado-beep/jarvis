@@ -51,7 +51,7 @@ class Bolha:
         self.envios = []  # /estado enviados: instantes de enfileirar, de iniciar o HTTP e de terminar (epoch s)
         self._estado = "espera"
         self._thread = None
-        self.eventos = queue.Queue()  # chamada / fala / erro vindos do reconhecimento do app
+        self.eventos = queue.Queue()  # fala / erro vindos do reconhecimento do app
 
     # ---- HTTP
     def _chamar(self, rota, _timeout=1.5, **params):
@@ -161,7 +161,7 @@ class Bolha:
                 falhas = 0
                 for ev in r:
                     log.info("evento da bolha: %s", ev)
-                    if ev.get("tipo") in ("chamada", "fala", "erro", "ativacao", "inicio_fala", "fim_fala"):
+                    if ev.get("tipo") in ("fala", "erro", "ativacao", "inicio_fala", "fim_fala"):
                         ev["_t_recebido"] = time.time()  # instante em que o Python recebeu o evento
                         self.eventos.put(ev)
             except Exception as erro:
@@ -245,7 +245,7 @@ class Bolha:
                 if rota == "/eventos":
                     for ev in r:
                         log.info("evento da bolha: %s", ev)  # toque rápido: só registra
-                        if ev.get("tipo") in ("chamada", "fala", "erro", "ativacao"):
+                        if ev.get("tipo") in ("fala", "erro", "ativacao"):
                             ev["_t_recebido"] = time.time()
                             self.eventos.put(ev)
             except Exception as erro:
@@ -276,14 +276,7 @@ class Bolha:
         threading.Timer(2.0, volta).start()
 
     # ---- reconhecimento de fala do Google (dentro do app)
-    def chamada(self, ligar=True):
-        """Liga/desliga a escuta contínua pela palavra "Jarvis". False se o app não respondeu."""
-        try:
-            return bool(self.ativa and self._chamar("/chamada", ativar="1" if ligar else "0").get("ok"))
-        except Exception:
-            return False
-
-    def aguardar(self, tipos=("chamada",), timeout=None):
+    def aguardar(self, tipos=("fala",), timeout=None):
         """Próximo evento de reconhecimento dos tipos pedidos, ou None se esgotar o tempo / app caiu."""
         fim = None if timeout is None else time.time() + timeout
         while self.ativa:
@@ -388,11 +381,7 @@ def retomar_escuta():
     return _b.retomar_escuta()
 
 
-def chamada(ligar=True):
-    return _b.chamada(ligar)
-
-
-def aguardar(tipos=("chamada",), timeout=None):
+def aguardar(tipos=("fala",), timeout=None):
     return _b.aguardar(tipos, timeout)
 
 

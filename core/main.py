@@ -439,37 +439,8 @@ def _registrar_latencia(dado):
         arquivo.write(json.dumps(dado, ensure_ascii=False) + "\n")
 
 
-def modo_chamada_google():
-    """--chamar com o reconhecimento do Google (dentro do app): rápido, sem Whisper. O áudio vai ao Google."""
-    print("[chamada] escutando pelo Google (pt-BR); diga 'Jarvis' (Ctrl+C sai)", flush=True)
-    try:
-        while True:
-            if not bolha.chamada(True):
-                return False  # app sem resposta: usa o Whisper
-            ev = bolha.aguardar(("chamada",))
-            if ev is None:
-                return False
-            if ev.get("tipo") == "erro":
-                print(f"[chamada] o app informou: {ev.get('msg')}")
-                return False
-            resto = ev.get("resto", "")
-            print(f"[chamada] Jarvis chamado{': ' + resto if resto else ''}", flush=True)
-            _bolha("mostrar")
-            try:
-                atender_por_voz(resto or None, ouvidor=lambda: bolha.escutar(20.0))
-            except Exception as erro:
-                print(f"[chamada] erro ao atender: {erro}")
-    except KeyboardInterrupt:
-        bolha.chamada(False)
-        return True
-
-
 def modo_chamada():
-    """--chamar: fica ouvindo; ao ouvir "Jarvis" aciona a bolha e atende por voz."""
-    if bolha is not None and "--whisper" not in sys.argv[1:] and getattr(bolha._b, "ativa", False):
-        if modo_chamada_google():
-            return
-        print("[chamada] Google indisponível; usando o Whisper", flush=True)
+    """--chamar (Whisper): fica ouvindo; ao ouvir "Jarvis" aciona a bolha e atende por voz."""
     import ativacao
     escuta = ativacao.Escuta()
     import signal
