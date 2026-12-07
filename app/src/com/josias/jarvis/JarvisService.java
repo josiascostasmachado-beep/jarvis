@@ -1,0 +1,944 @@
+package com.josias.jarvis;
+
+import android.animation.ValueAnimator;
+import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
+import android.content.ComponentName;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import java.util.ArrayList;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Bolha flutuante do Jarvis: overlay com view nativa (Canvas) + servidor HTTP local protegido por token. */
+public class JarvisService extends Service {
+    static final String TAG = "JarvisBolha";
+    static final int PORT = 8765;
+    static final List<String> ESTADOS = Arrays.asList("espera", "ouvindo", "pensando", "falando", "executando");
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private WindowManager wm;
+    private float dens;
+
+    // estado compartilhado (lido pela thread HTTP)
+    private volatile String token = "";
+    private volatile String estado = "espera";
+    private volatile String modoAtual = "app";   // modo realmente aplicado
+    private volatile String modoForcado = null;  // null = segue "expandida"
+    private volatile boolean expandida = false;  // true após tocar na bolha: tela grande no centro
+    private volatile boolean quer = true;        // mostrar()/esconder()
+    private volatile boolean bloqueado = false;
+    private volatile boolean visivel = false;
+    private volatile String fgPkg = "";
+    private volatile long trocaModoMs = 0;
+    private final ArrayDeque<String> eventos = new ArrayDeque<>();
+
+    // overlay
+    private BolhaView raiz;
+    private WindowManager.LayoutParams lp;
+    private ValueAnimator anim;
+    private int appY = -1;            // altura lembrada no modo app
+    private boolean ladoDireito = true;
+
+    // contexto
+    private String launcher = "";
+    private long ultimaConsulta = 0;
+    private UsageStatsManager usm;
+    private KeyguardManager km;
+
+    private boolean micFgs = false;
+    private Notification notificacao;
+    // ---- palavra de ativação
+    private PalavraAtivacao palavra;
+    private volatile boolean escutaPausada = false;   // pausa MANUAL (toque longo, "para de ouvir", /escuta); persiste
+    // heartbeat: o Python chama /eventos pelo menos a cada 2 s; sem isso por 5 s o app solta o microfone ("sem_python")
+    static final long HEARTBEAT_MS = 5000;
+    private volatile long ultimoEventos = 0;
+    private volatile boolean semPython = true;
+    // /eventos?espera=1 (espera longa): enquanto houver uma chamada pendente, o Python está vivo; vivo=0 derruba na hora
+    private final java.util.concurrent.atomic.AtomicInteger esperando = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean saiu = false;
+    static final long ESPERA_LONGA_MS = 10000;
+    private boolean pythonVivo() {
+        if (saiu) return false;
+        return esperando.get() > 0 || (ultimoEventos > 0 && SystemClock.elapsedRealtime() - ultimoEventos <= HEARTBEAT_MS);
+    }
+    // registro dos estados aplicados na bolha (para medir latência): t = quando a bolha mudou, rec = quando o pedido chegou
+    private final ArrayList<String> logEstados = new ArrayList<>();
+    private volatile String origemEstado = "?";
+    private volatile long recebidoEstado = 0;
+    private String ultimoVisual = "";
+    private void logEstado(String vis) {
+        if (vis.equals(ultimoVisual)) return;
+        ultimoVisual = vis;
+        long agora = System.currentTimeMillis();
+        long rec = recebidoEstado > 0 ? recebidoEstado : agora;
+        recebidoEstado = 0;
+        synchronized (logEstados) {
+            if (logEstados.size() >= 300) logEstados.remove(0);
+            logEstados.add("{\"t\":" + agora + ",\"rec\":" + rec + ",\"e\":\"" + vis + "\",\"estado\":\"" + estado + "\",\"origem\":\"" + origemEstado + "\"}");
+        }
+    }
+    private volatile long tDet = 0, tIniRec = 0, tPronto = 0, tIniFala = 0, tFimFala = 0;
+    private boolean aguardandoPython = false, houveEstadoPython = false;
+    private SharedPreferences prefs;
+    private Vibrator vibrador;
+    private boolean longoDisparou = false;
+
+    private ServerSocket servidor;
+    private View toastView;
+
+    // ------------------------------------------------------------------ ciclo de vida
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        dens = getResources().getDisplayMetrics().density;
+        usm = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+        km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        launcher = achaLauncher();
+        prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
+        vibrador = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+        iniciarForeground();
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(telaReceiver, f);
+        ui.postDelayed(verificarPython, 1000);
+        abrirServidor();
+        ui.post(this::criarJanela);
+        new Thread(() -> {  // carrega os 3 modelos fora da thread principal
+            try {
+                palavra = new PalavraAtivacao(this, score -> ui.post(() -> aoDetectar(score)));
+                palavra.limiar = prefs.getFloat("dist", 0.2f);
+                palavra.vadFator = prefs.getFloat("vad_fator", 2.5f);
+                palavra.vadMinimo = prefs.getFloat("vad_min", 250f);
+                palavra.gate = prefs.getBoolean("gate", true);
+                palavra.durMin = prefs.getFloat("dur_min", 0.3f);
+                palavra.durMax = prefs.getFloat("dur_max", 1.5f);
+                palavra.zcrMin = prefs.getFloat("zcr_min", 0.03f);
+                palavra.zcrMax = prefs.getFloat("zcr_max", 0.35f);
+                Log.i(TAG, "modelos da palavra carregados em " + palavra.carregar() + " ms");
+                escutaPausada = prefs.getBoolean("pausada", false);
+                ui.post(() -> { aplicarVisual(); tentarEscuta(); });
+            } catch (Throwable e) {
+                Log.e(TAG, "palavra de ativação indisponível: " + e);
+                palavra = null;
+            }
+        }, "carregar-modelos").start();
+        ui.postDelayed(ciclo, 1000);
+        Log.i(TAG, "serviço criado, launcher=" + launcher);
+    }
+
+    @Override
+    public int onStartCommand(Intent it, int flags, int startId) {
+        if (it != null && it.hasExtra("token")) {
+            token = it.getStringExtra("token");
+            Log.i(TAG, "token recebido");
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public void onDestroy() {
+        ui.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
+        try { if (servidor != null) servidor.close(); } catch (IOException e) { }
+        if (palavra != null) palavra.fechar();
+        tirarJanela();
+        super.onDestroy();
+    }
+
+    private void iniciarForeground() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel("jarvis", "Jarvis", NotificationManager.IMPORTANCE_MIN));
+        Bitmap b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        c.drawCircle(24, 24, 20, p);
+        Notification n = new Notification.Builder(this, "jarvis")
+                .setSmallIcon(Icon.createWithBitmap(b))
+                .setContentTitle("Jarvis")
+                .setOngoing(true)
+                .build();
+        try {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            micFgs = true;
+        } catch (SecurityException e) {  // iniciado em segundo plano pelo shell: tenta de novo com a bolha visível
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        }
+        notificacao = n;
+    }
+
+    private String achaLauncher() {
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo ri = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+        return ri != null ? ri.activityInfo.packageName : "";
+    }
+
+    // ------------------------------------------------------------------ tela / bloqueio
+    private final BroadcastReceiver telaReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) bloqueado = true;
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) bloqueado = false;
+            else if (Intent.ACTION_SCREEN_ON.equals(a)) bloqueado = km.isKeyguardLocked();
+            ui.post(JarvisService.this::reconciliar);
+        }
+    };
+
+    // ------------------------------------------------------------------ ciclo de 1 s: contexto
+    private final Runnable ciclo = new Runnable() {
+        @Override public void run() {
+            try {
+                bloqueado = km.isKeyguardLocked() || !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+                reconciliar();
+            } catch (Exception e) {
+                Log.w(TAG, "ciclo: " + e);
+            }
+            ui.postDelayed(this, 1000);
+        }
+    };
+
+    private void consultarPrimeiroPlano() {
+        long agora = System.currentTimeMillis();
+        long ini = ultimaConsulta == 0 ? agora - 6 * 3600_000L : ultimaConsulta - 2000;
+        UsageEvents ev = usm.queryEvents(ini, agora);
+        UsageEvents.Event e = new UsageEvents.Event();
+        while (ev != null && ev.hasNextEvent()) {
+            ev.getNextEvent(e);
+            if (e.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED) fgPkg = e.getPackageName();
+        }
+        ultimaConsulta = agora;
+    }
+
+    /** Aplica visibilidade e modo conforme o contexto atual. Só mexe na janela quando algo mudou. */
+    private void reconciliar() {
+        boolean deve = quer && !bloqueado;
+        if (deve && !visivel) mostrarJanela();
+        else if (!deve && visivel) esconderJanela();
+        String alvo = modoForcado != null ? modoForcado : (expandida ? "home" : "app");
+        if (!alvo.equals(modoAtual)) trocarModo(alvo);
+    }
+
+    // ------------------------------------------------------------------ janela
+    private int dp(float v) { return Math.round(v * dens); }
+    private int telaL() { return wm.getCurrentWindowMetrics().getBounds().width(); }
+    private int telaA() { return wm.getCurrentWindowMetrics().getBounds().height(); }
+    // Janela do modo app = anéis (raio 32*ANEL_MAX) em volta do orbe; home = tudo na escala 2,6.
+    static final float APP_L = 92, APP_A = 106, APP_CY = 46;
+    static final float HOME_L = 240, HOME_A = 246, HOME_CY = 120;
+    static final float ORBE = 64, BORDA_DP = 4;  // distância orbe-borda da tela no encaixe
+    private int larg(String m) { return dp("home".equals(m) ? HOME_L : APP_L); }
+    private int alt(String m) { return dp("home".equals(m) ? HOME_A : APP_A); }
+    /** x da janela (px) para o orbe ficar a BORDA_DP da borda; a janela passa da tela (FLAG_LAYOUT_NO_LIMITS). */
+    private int xMin() { return dp(BORDA_DP) - dp((APP_L - ORBE) / 2); }
+    private int xMax() { return telaL() - dp(BORDA_DP) - dp((APP_L - ORBE) / 2) - dp(ORBE); }
+
+    private void alvoPosicao(String m, int[] out) {
+        int w = larg(m), h = alt(m);
+        if ("home".equals(m)) { out[0] = (telaL() - w) / 2; out[1] = (telaA() - h) / 2; }
+        else {
+            if (appY < 0) appY = (int) (telaA() * 0.4f);
+            out[0] = ladoDireito ? xMax() : xMin();
+            out[1] = Math.max(0, Math.min(appY, telaA() - h));
+        }
+    }
+
+    private void criarJanela() {
+        raiz = new BolhaView(this, APP_CY / APP_A, HOME_CY / HOME_A);
+        raiz.setToque(this::tratarToque);
+        raiz.setEstado(escutaPausada ? "pausado" : semPython ? "semPython" : estado);
+        raiz.setModo("home".equals(modoAtual), false);
+
+        lp = new WindowManager.LayoutParams(larg(modoAtual), alt(modoAtual),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        int[] p = new int[2];
+        alvoPosicao(modoAtual, p);
+        lp.x = p[0]; lp.y = p[1];
+        reconciliar();
+    }
+
+    private void mostrarJanela() {
+        if (visivel || raiz == null) return;
+        try {
+            int[] p = new int[2];
+            alvoPosicao(modoAtual, p);
+            lp.width = larg(modoAtual); lp.height = alt(modoAtual); lp.x = p[0]; lp.y = p[1];
+            wm.addView(raiz, lp);
+            visivel = true;
+            Log.i(TAG, "bolha visível (" + modoAtual + ")");
+            if (!micFgs && notificacao != null) {  // janela de sobreposição visível = exceção para FGS de microfone
+                try {
+                    startForeground(1, notificacao, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                    micFgs = true;
+                    Log.i(TAG, "FGS com microfone ativo");
+                } catch (SecurityException e) { Log.w(TAG, "FGS microfone recusado: " + e.getMessage()); }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "addView falhou: " + e);
+        }
+    }
+
+    private void esconderJanela() {
+        if (!visivel) return;
+        if (anim != null) anim.cancel();
+        tirarJanela();
+        Log.i(TAG, "bolha escondida");
+    }
+
+    private void tirarJanela() {
+        if (visivel && raiz != null) {
+            try { wm.removeView(raiz); } catch (Exception e) { }
+        }
+        visivel = false;
+    }
+
+    private void trocarModo(String novo) {
+        String antigo = modoAtual;
+        modoAtual = novo;
+        trocaModoMs = SystemClock.elapsedRealtime();
+        Log.i(TAG, "modo " + antigo + " -> " + novo);
+        if (raiz != null) raiz.setModo("home".equals(novo), visivel);
+        if (!visivel) return;
+        int[] p = new int[2];
+        alvoPosicao(novo, p);
+        animarJanela(p[0], p[1], larg(novo), alt(novo), 300);
+    }
+
+    private void animarJanela(int x, int y, int w, int h, long ms) {
+        if (anim != null) anim.cancel();
+        final int x0 = lp.x, y0 = lp.y, w0 = lp.width, h0 = lp.height;
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(ms);
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            lp.x = (int) (x0 + (x - x0) * f); lp.y = (int) (y0 + (y - y0) * f);
+            lp.width = (int) (w0 + (w - w0) * f); lp.height = (int) (h0 + (h - h0) * f);
+            if (visivel) { try { wm.updateViewLayout(raiz, lp); } catch (Exception e) { } }
+        });
+        anim.start();
+    }
+
+    // ------------------------------------------------------------------ toque nativo: arrastar e encaixar
+    private float downX, downY; private int iniX, iniY; private boolean arrastando;
+
+    private boolean tratarToque(MotionEvent e) {
+        boolean app = "app".equals(modoAtual);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (anim != null) anim.cancel();
+                downX = e.getRawX(); downY = e.getRawY(); iniX = lp.x; iniY = lp.y; arrastando = false;
+                longoDisparou = false;
+                ui.postDelayed(toqueLongo, 600);
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                if (!app) return true;
+                float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                if (!arrastando && Math.hypot(dx, dy) > ViewConfiguration.get(this).getScaledTouchSlop()) { arrastando = true; ui.removeCallbacks(toqueLongo); }
+                if (arrastando) {
+                    lp.x = Math.max(xMin(), Math.min((int) (iniX + dx), xMax()));
+                    lp.y = Math.max(0, Math.min((int) (iniY + dy), telaA() - lp.height));
+                    try { wm.updateViewLayout(raiz, lp); } catch (Exception ex) { }
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                ui.removeCallbacks(toqueLongo);
+                if (longoDisparou) { longoDisparou = false; arrastando = false; return true; }
+                if (arrastando) {
+                    ladoDireito = lp.x + lp.width / 2 > telaL() / 2;  // centro da janela = centro do orbe
+                    appY = lp.y;
+                    int[] p = new int[2];
+                    alvoPosicao("app", p);
+                    animarJanela(p[0], p[1], lp.width, lp.height, 250);
+                    enfileirar("{\"tipo\":\"arraste\",\"fim\":true,\"lado\":\"" + (ladoDireito ? "direita" : "esquerda")
+                            + "\",\"y\":" + appY + "}");
+                } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    enfileirar("{\"tipo\":\"toque\"}");
+                    expandida = !expandida;  // toque: abre/fecha a bolha grande
+                    reconciliar();
+                }
+                arrastando = false;
+                return true;
+        }
+        return true;
+    }
+
+    private void enfileirar(String json) {
+        synchronized (eventos) {
+            if (eventos.size() >= 100) eventos.pollFirst();
+            eventos.addLast(json);
+            eventos.notifyAll();
+        }
+    }
+
+    // ------------------------------------------------------------------ reconhecimento do comando (Google, pt-BR)
+    private SpeechRecognizer sr;
+    private String srModo = "", srEfetivo = "";
+    private boolean srOndeviceDisp = false;
+    private long srFimFalaMs = 0;
+    private boolean recAtivo = false;
+    private int recSessao = 0;
+
+    /** modo: "ondevice" (reconhecedor local do Google), "aiai" (Android System Intelligence explícito), "padrao" (serviço do sistema). */
+    private void escutarComando(String modo) {
+        if (recAtivo) return;
+        recAtivo = true;
+        final int minha = ++recSessao;
+        final long t0 = SystemClock.elapsedRealtime();
+        try {
+            if (sr != null) { try { sr.destroy(); } catch (Exception e) { } sr = null; }
+            // política: ondevice quando disponível; senão o reconhecedor padrão do Google (aceito pelo Josias)
+            srOndeviceDisp = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+            if ("ondevice".equals(modo) && srOndeviceDisp) {
+                sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+                srEfetivo = "ondevice";
+            } else if ("aiai".equals(modo)) {
+                sr = SpeechRecognizer.createSpeechRecognizer(this, new ComponentName("com.google.android.as",
+                        "com.google.android.apps.miphone.aiai.app.AiAiSpeechRecognitionService"));
+                srEfetivo = "aiai";
+            } else {
+                sr = SpeechRecognizer.createSpeechRecognizer(this);
+                srEfetivo = "padrao";
+            }
+            srModo = modo;
+            srFimFalaMs = 0; tPronto = tIniFala = tFimFala = 0; tIniRec = System.currentTimeMillis();
+            Log.i(TAG, "rec: pedido=" + modo + " efetivo=" + srEfetivo + " ondevice_disponivel=" + srOndeviceDisp);
+            sr.setRecognitionListener(new RecognitionListener() {
+                String parcial = "";
+                public void onReadyForSpeech(Bundle b) { tPronto = System.currentTimeMillis(); Log.i(TAG, "rec(" + modo + ") pronto +" + (SystemClock.elapsedRealtime() - t0) + " ms"); }
+                public void onBeginningOfSpeech() { tIniFala = System.currentTimeMillis(); Log.i(TAG, "rec fala começou"); }
+                public void onRmsChanged(float v) { }
+                public void onBufferReceived(byte[] b) { }
+                public void onEndOfSpeech() { srFimFalaMs = System.currentTimeMillis(); Log.i(TAG, "rec fim da fala"); }
+                public void onPartialResults(Bundle b) {
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) { parcial = r.get(0); Log.i(TAG, "rec parcial: " + parcial); }
+                }
+                public void onResults(Bundle b) {
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    String t = (r != null && !r.isEmpty()) ? r.get(0) : parcial;
+                    Log.i(TAG, "rec resultado (" + (SystemClock.elapsedRealtime() - t0) + " ms): " + t);
+                    terminarRec(minha, t, 0);
+                }
+                public void onError(int e) {
+                    Log.i(TAG, "rec erro " + e + " (" + (SystemClock.elapsedRealtime() - t0) + " ms), parcial=" + parcial);
+                    terminarRec(minha, parcial, e);
+                }
+                public void onEvent(int t, Bundle b) { }
+            });
+            Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+            it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
+            it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L);
+            it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            sr.startListening(it);
+            ui.postDelayed(() -> { if (recAtivo && recSessao == minha) { Log.i(TAG, "rec: tempo esgotado"); try { sr.stopListening(); } catch (Exception e) { } ui.postDelayed(() -> terminarRec(minha, "", -1), 2500); } }, 12000);
+        } catch (Throwable e) {
+            Log.w(TAG, "rec falhou ao iniciar: " + e);
+            terminarRec(minha, "", -2);
+        }
+    }
+
+    private void terminarRec(int sessao, String texto, int erro) {
+        if (!recAtivo || recSessao != sessao) return;
+        recAtivo = false;
+        try { if (sr != null) sr.destroy(); } catch (Exception e) { }
+        sr = null;
+        enfileirar("{\"tipo\":\"fala\",\"texto\":\"" + esc(texto == null ? "" : texto) + "\",\"erro\":" + erro + ",\"motor\":\"" + srModo + "\",\"motor_efetivo\":\"" + srEfetivo + "\",\"ondevice_disponivel\":" + srOndeviceDisp
+                + ",\"fim_fala_ms\":" + srFimFalaMs
+                + ",\"t_det\":" + tDet + ",\"t_inicio_rec\":" + tIniRec + ",\"t_pronto\":" + tPronto + ",\"t_inicio_fala\":" + tIniFala
+                + ",\"t_fim_fala\":" + srFimFalaMs + ",\"t_resultado\":" + System.currentTimeMillis() + "}");
+    }
+
+    // ------------------------------------------------------------------ palavra de ativação: fluxo
+    /** A cada 1 s: sem Python por mais de 5 s, solta o microfone; com o Python de volta, retoma (a menos que a pausa seja manual). */
+    private final Runnable verificarPython = new Runnable() {
+        public void run() {
+            boolean vivo = pythonVivo();
+            if (!vivo && !semPython) {
+                semPython = true; origemEstado = "app:sem_python";
+                if (palavra != null) palavra.parar();
+                aplicarVisual();
+                Log.i(TAG, "sem Python há mais de " + HEARTBEAT_MS + " ms: microfone solto (sem_python)");
+            } else if (vivo && semPython) {
+                semPython = false; origemEstado = "app:python_voltou";
+                aplicarVisual();
+                Log.i(TAG, "Python voltou" + (escutaPausada ? " (pausa manual mantida)" : ": retomando a escuta"));
+                tentarEscuta();
+            }
+            ui.postDelayed(this, 1000);
+        }
+    };
+
+    private final Runnable verificarPythonAgora = () -> {
+        if (!pythonVivo() && !semPython) {
+            semPython = true;
+            if (palavra != null) palavra.parar();
+            aplicarVisual();
+            Log.i(TAG, "Python avisou que saiu: microfone solto (sem_python)");
+        }
+    };
+
+    private void tentarEscuta() {
+        if (palavra == null || escutaPausada || semPython || aguardandoPython) return;
+        if (!palavra.escutando()) Log.i(TAG, palavra.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
+    }
+
+    private void aplicarVisual() {
+        String vis = escutaPausada ? "pausado" : semPython ? "semPython" : estado;
+        logEstado(vis);
+        if (raiz != null) raiz.setEstado(vis);
+    }
+
+    private void vibrarDuplo() {
+        try { vibrador.vibrate(VibrationEffect.createWaveform(new long[]{0, 50, 90, 50}, -1)); } catch (Exception e) { }
+    }
+
+    private void vibrar(int ms) {
+        try { vibrador.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)); } catch (Exception e) { }
+    }
+
+    /** Palavra detectada: bolha em 'ouvindo', vibração curta, evento, e o microfone é liberado na hora. */
+    private void aoDetectar(float score) {
+        Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
+        if (aguardandoPython || escutaPausada || "falando".equals(estado)) return;
+        if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
+        long t0 = SystemClock.elapsedRealtime();
+        tDet = System.currentTimeMillis(); tIniRec = tPronto = tIniFala = tFimFala = 0;
+        origemEstado = "app:deteccao";
+        if (palavra != null) palavra.parar();
+        vibrar(40);
+        estado = "ouvindo";
+        aplicarVisual();
+        aguardandoPython = true;
+        houveEstadoPython = false;
+        enfileirar("{\"tipo\":\"ativacao\",\"ts\":" + tDet + ",\"score\":" + score + ",\"auto\":true}");
+        escutarComando(prefs.getString("rec", "ondevice"));  // o app ouve o comando já, sem passar o microfone adiante
+        Log.i(TAG, "ATIVAÇÃO score=" + score + " (liberou o microfone em " + (SystemClock.elapsedRealtime() - t0) + " ms)");
+        ui.postDelayed(() -> {  // ninguém assumiu em 8 s: volta a escutar
+            if (aguardandoPython && !houveEstadoPython) { aguardandoPython = false; estado = "espera"; origemEstado = "app:timeout_8s"; aplicarVisual(); tentarEscuta(); }
+        }, 8000);
+        ui.postDelayed(() -> {  // trava de segurança
+            if (aguardandoPython) { aguardandoPython = false; estado = "espera"; origemEstado = "app:trava_120s"; aplicarVisual(); tentarEscuta(); }
+        }, 120000);
+    }
+
+    private void pausarEscuta(boolean pausar) {
+        escutaPausada = pausar;
+        origemEstado = "app:pausa";
+        prefs.edit().putBoolean("pausada", pausar).apply();
+        if (pausar) { if (palavra != null) palavra.parar(); } else tentarEscuta();
+        aplicarVisual();
+        Log.i(TAG, pausar ? "escuta pausada" : "escuta retomada");
+    }
+
+    private final Runnable toqueLongo = () -> {
+        if (!arrastando) {  // qualquer modo da bolha
+            longoDisparou = true;
+            if (semPython) {  // ninguém atenderia: não retoma; a pausa manual, se houver, continua valendo
+                vibrarDuplo();
+                toast("Jarvis desligado no Termux");
+                Log.i(TAG, "toque longo (" + modoAtual + "): sem Python, não retoma (manual=" + escutaPausada + ")");
+            } else {
+                vibrar(60);
+                pausarEscuta(!escutaPausada);
+                toast(escutaPausada ? "Escuta pausada" : "Escuta retomada");
+                Log.i(TAG, "toque longo (" + modoAtual + "): " + (escutaPausada ? "pausou" : "retomou"));
+            }
+        }
+    };
+
+    // ------------------------------------------------------------------ toast
+    private void toast(String texto) {
+        if (bloqueado) return;
+        if (toastView != null) { try { wm.removeView(toastView); } catch (Exception e) { } toastView = null; }
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(14), dp(10), dp(18), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#141B26"));
+        bg.setCornerRadius(dp(40));
+        bg.setStroke(dp(1), Color.parseColor("#26FFFFFF"));
+        pill.setBackground(bg);
+        View check = new View(this) {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                float w = getWidth(), h = getHeight();
+                p.setColor(Color.parseColor("#7CF0B0"));
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(2));
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                Path pa = new Path();
+                pa.moveTo(w * 0.2f, h * 0.55f); pa.lineTo(w * 0.42f, h * 0.75f); pa.lineTo(w * 0.8f, h * 0.28f);
+                c.drawPath(pa, p);
+            }
+        };
+        pill.addView(check, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView t = new TextView(this);
+        t.setText(texto);
+        t.setTextColor(Color.parseColor("#EAF2FA"));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setMaxLines(2);
+        t.setMaxWidth(dp(280));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.leftMargin = dp(10);
+        pill.addView(t, tl);
+        WindowManager.LayoutParams tp = new WindowManager.LayoutParams(-2, -2,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        tp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        tp.y = dp(96);
+        pill.setAlpha(0f);
+        try {
+            wm.addView(pill, tp);
+        } catch (Exception e) { Log.e(TAG, "toast: " + e); return; }
+        toastView = pill;
+        pill.animate().alpha(1f).setDuration(150).start();
+        ui.postDelayed(() -> {
+            if (toastView != pill) return;
+            pill.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+                try { wm.removeView(pill); } catch (Exception e) { }
+                if (toastView == pill) toastView = null;
+            }).start();
+        }, 1800);  // 150 ms entrada + 1800 + 200 saída ≈ 2 s na tela
+    }
+
+    // ------------------------------------------------------------------ servidor HTTP local
+    private void abrirServidor() {
+        new Thread(() -> {
+            try {
+                servidor = new ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1"));
+                servidor.setReuseAddress(true);
+                Log.i(TAG, "HTTP em 127.0.0.1:" + PORT);
+                while (!servidor.isClosed()) {
+                    Socket s = servidor.accept();
+                    new Thread(() -> atender(s), "http").start();
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "servidor: " + e);
+            }
+        }, "http-accept").start();
+    }
+
+    private static String decod(String s) {
+        try { return URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    private boolean tokenOk(String dado) {
+        String t = token;
+        if (t == null || t.length() < 16 || dado == null) return false;
+        return MessageDigest.isEqual(t.getBytes(StandardCharsets.UTF_8), dado.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private final ThreadLocal<BufferedReader> leitorAtual = new ThreadLocal<>();
+    private final ThreadLocal<Socket> sockAtual = new ThreadLocal<>();
+
+    /** Espera longa: o cliente (Python) fechou a conexão? Morte brusca do Python é percebida sem esperar os 10 s. */
+    private boolean clienteFechou() {
+        Socket sk = sockAtual.get(); BufferedReader br = leitorAtual.get();
+        if (sk == null || br == null) return false;
+        try {
+            sk.setSoTimeout(30);
+            return br.read() == -1;
+        } catch (java.net.SocketTimeoutException e) { return false; }
+        catch (Exception e) { return true; }
+    }
+
+    private void atender(Socket s) {
+        try (Socket sock = s) {
+            sock.setSoTimeout(2000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+            String linha = in.readLine();
+            if (linha == null) return;
+            leitorAtual.set(in); sockAtual.set(sock);
+            String[] partes = linha.split(" ");
+            if (partes.length < 2) return;
+            String alvo = partes[1];
+            String caminho = alvo, query = "";
+            int q = alvo.indexOf('?');
+            if (q >= 0) { caminho = alvo.substring(0, q); query = alvo.substring(q + 1); }
+            Map<String, String> par = new HashMap<>();
+            for (String kv : query.split("&")) {
+                int i = kv.indexOf('=');
+                if (i > 0) par.put(decod(kv.substring(0, i)), decod(kv.substring(i + 1)));
+            }
+            String tokenRecebido = par.get("token");
+            String h; int n = 0;
+            while ((h = in.readLine()) != null && !h.isEmpty() && n++ < 40) {
+                if (h.regionMatches(true, 0, "X-Jarvis-Token:", 0, 15)) tokenRecebido = h.substring(15).trim();
+            }
+            String corpo; int codigo = 200;
+            if (!tokenOk(tokenRecebido)) {
+                codigo = 403; corpo = "{\"erro\":\"token invalido\"}";
+            } else {
+                corpo = rota(caminho, par);
+                if (corpo == null) { codigo = 404; corpo = "{\"erro\":\"rota\"}"; }
+            }
+            byte[] b = corpo.getBytes(StandardCharsets.UTF_8);
+            OutputStream out = sock.getOutputStream();
+            out.write(("HTTP/1.1 " + codigo + (codigo == 200 ? " OK" : " ERR") + "\r\nContent-Type: application/json; charset=utf-8\r\n"
+                    + "Content-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(b);
+            out.flush();
+        } catch (Exception e) {
+            Log.w(TAG, "http: " + e);
+        }
+    }
+
+    private static String esc(String s) { return s.replace("\\", "\\\\").replace("\"", "\\\""); }
+
+    private String rota(String caminho, Map<String, String> par) {
+        switch (caminho) {
+            case "/ping":
+                return "{\"ok\":true}";
+            case "/estado": {
+                String nome = par.get("nome");
+                if (nome == null || !ESTADOS.contains(nome)) return "{\"erro\":\"estado invalido\"}";
+                estado = nome;
+                recebidoEstado = System.currentTimeMillis();
+                origemEstado = "python";
+                ui.post(() -> {
+                    aplicarVisual();
+                    if (palavra != null) palavra.ignorar("falando".equals(nome));  // não se ativa com a própria voz
+                    if (aguardandoPython) {
+                        houveEstadoPython = true;
+                        if ("espera".equals(nome)) {  // o Python terminou: volta a escutar depois de 3 s
+                            aguardandoPython = false;
+                            ui.postDelayed(this::tentarEscuta, 3000);
+                        }
+                    }
+                });
+                return "{\"ok\":true}";
+            }
+            case "/modo": {
+                String nome = par.get("nome");
+                if ("home".equals(nome) || "app".equals(nome)) modoForcado = nome;
+                else if ("auto".equals(nome)) modoForcado = null;
+                else return "{\"erro\":\"modo invalido\"}";
+                ui.post(this::reconciliar);
+                return "{\"ok\":true}";
+            }
+            case "/mostrar": quer = true; ui.post(this::reconciliar); return "{\"ok\":true}";
+            case "/esconder": quer = false; ui.post(this::reconciliar); return "{\"ok\":true}";
+            case "/toast": {
+                String texto = par.get("texto");
+                if (texto == null) return "{\"erro\":\"sem texto\"}";
+                if (texto.length() > 200) texto = texto.substring(0, 200);
+                final String tt = texto;
+                ui.post(() -> toast(tt));
+                return "{\"ok\":true}";
+            }
+            case "/eventos": {
+                ultimoEventos = SystemClock.elapsedRealtime();   // heartbeat do Python
+                saiu = false;
+                if ("1".equals(par.get("espera"))) {  // espera longa: responde ao primeiro evento, ou vazio após 10 s
+                    esperando.incrementAndGet();
+                    boolean fechou = false;
+                    try {
+                        long fim = SystemClock.elapsedRealtime() + ESPERA_LONGA_MS;
+                        synchronized (eventos) {
+                            while (eventos.isEmpty() && !saiu) {
+                                long resta = fim - SystemClock.elapsedRealtime();
+                                if (resta <= 0) break;
+                                try { eventos.wait(Math.min(resta, 400)); } catch (InterruptedException ie) { break; }
+                                if (eventos.isEmpty() && clienteFechou()) { fechou = true; break; }
+                            }
+                        }
+                    } finally {
+                        esperando.decrementAndGet();
+                        if (!saiu && !fechou) ultimoEventos = SystemClock.elapsedRealtime();
+                    }
+                }
+                StringBuilder sb = new StringBuilder("[");
+                synchronized (eventos) {
+                    while (!eventos.isEmpty()) { sb.append(eventos.pollFirst()); if (!eventos.isEmpty()) sb.append(','); }
+                }
+                return sb.append(']').toString();
+            }
+            case "/status":
+                return "{\"modo\":\"" + modoAtual + "\",\"estado\":\"" + estado + "\",\"visivel\":" + visivel
+                        + ",\"bloqueado\":" + bloqueado + ",\"fg\":\"" + esc(fgPkg) + "\",\"escuta\":" + (palavra != null && palavra.escutando()) + ",\"pausada\":" + (escutaPausada || semPython) + ",\"motivo\":\"" + (escutaPausada ? "manual" : semPython ? "sem_python" : "") + "\",\"launcher\":\"" + esc(launcher)
+                        + "\",\"troca_modo_ms\":" + trocaModoMs + ",\"agora_ms\":" + SystemClock.elapsedRealtime() + "}";
+            case "/estados": {  // estados aplicados na bolha desde o instante "desde" (epoch ms)
+                long desde = 0;
+                try { desde = Long.parseLong(par.get("desde")); } catch (Exception e) { }
+                StringBuilder sb = new StringBuilder("[");
+                synchronized (logEstados) {
+                    for (String l : logEstados) {
+                        int i = l.indexOf("\"t\":") + 4;
+                        long t = Long.parseLong(l.substring(i, l.indexOf(',', i)));
+                        if (t >= desde) { if (sb.length() > 1) sb.append(','); sb.append(l); }
+                    }
+                }
+                return sb.append(']').toString();
+            }
+            case "/escutar": {
+                String m = par.containsKey("modo") ? par.get("modo") : prefs.getString("rec", "ondevice");
+                if (par.containsKey("modo") && "1".equals(par.get("fixar"))) prefs.edit().putString("rec", m).apply();
+                ui.post(() -> escutarComando(m));
+                return "{\"ok\":true,\"modo\":\"" + m + "\"}";
+            }
+            case "/python": {  // o Python avisa que vai sair (vivo=0): solta o microfone na hora, sem esperar os 5 s
+                if ("0".equals(par.get("vivo"))) {
+                    ultimoEventos = 0; saiu = true;
+                    synchronized (eventos) { eventos.notifyAll(); }
+                    ui.post(verificarPythonAgora);
+                }
+                return "{\"ok\":true}";
+            }
+            case "/escuta": {
+                String a = par.get("ativa");
+                if (!"0".equals(a) && !"1".equals(a)) return "{\"erro\":\"use ativa=0|1\"}";
+                ui.post(() -> pausarEscuta("0".equals(a)));
+                return "{\"ok\":true}";
+            }
+            case "/config": {
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                SharedPreferences.Editor ed = prefs.edit();
+                try {
+                    if (par.containsKey("limiar")) { pa.limiar = Float.parseFloat(par.get("limiar")); ed.putFloat("dist", pa.limiar); }
+                    if (par.containsKey("vad_fator")) { pa.vadFator = Float.parseFloat(par.get("vad_fator")); ed.putFloat("vad_fator", pa.vadFator); }
+                    if (par.containsKey("vad_min")) { pa.vadMinimo = Float.parseFloat(par.get("vad_min")); ed.putFloat("vad_min", pa.vadMinimo); }
+                    if (par.containsKey("gate")) { pa.gate = "1".equals(par.get("gate")); ed.putBoolean("gate", pa.gate); }
+                    if (par.containsKey("dur_min")) { pa.durMin = Float.parseFloat(par.get("dur_min")); ed.putFloat("dur_min", pa.durMin); }
+                    if (par.containsKey("dur_max")) { pa.durMax = Float.parseFloat(par.get("dur_max")); ed.putFloat("dur_max", pa.durMax); }
+                    if (par.containsKey("zcr_min")) { pa.zcrMin = Float.parseFloat(par.get("zcr_min")); ed.putFloat("zcr_min", pa.zcrMin); }
+                    if (par.containsKey("zcr_max")) { pa.zcrMax = Float.parseFloat(par.get("zcr_max")); ed.putFloat("zcr_max", pa.zcrMax); }
+                } catch (NumberFormatException e) { return "{\"erro\":\"numero invalido\"}"; }
+                if (par.containsKey("calibracao")) pa.calibracao = "1".equals(par.get("calibracao"));  // não persiste
+                ed.apply();
+                return "{\"limiar\":" + pa.limiar + ",\"vad_fator\":" + pa.vadFator + ",\"vad_min\":" + pa.vadMinimo + ",\"calibracao\":" + pa.calibracao
+                        + ",\"gate\":" + pa.gate + ",\"dur_min\":" + pa.durMin + ",\"dur_max\":" + pa.durMax + ",\"zcr_min\":" + pa.zcrMin + ",\"zcr_max\":" + pa.zcrMax + "}";
+            }
+            case "/scores": {  // medições: menor distância e detecções por limiar (0,15/0,2/0,25/0,3), CPU do pipeline
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                String r = "{\"min\":" + pa.menorDist + ",\"chunks\":" + pa.quadrosTotal + ",\"chunks_ativos\":" + pa.quadrosAtivos
+                        + ",\"cpu_pipeline_ms\":" + (pa.cpuNs / 1000000) + ",\"modelos\":" + pa.numModelos()
+                        + ",\"gate\":{\"passou\":" + pa.passouGate + ",\"rej_dur\":" + pa.rejDur + ",\"rej_esp\":" + pa.rejEsp + ",\"ult_dur\":" + pa.ultDur + ",\"ult_zcr\":" + pa.ultZcr + "}"
+                        + ",\"abaixo\":[" + pa.acimaDe[0] + "," + pa.acimaDe[1] + "," + pa.acimaDe[2] + "," + pa.acimaDe[3] + "]}";
+                if ("1".equals(par.get("reset"))) pa.zerarMedicoes();
+                return r;
+            }
+            case "/cadastro/iniciar": {
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                if ("1".equals(par.get("limpar"))) pa.limparModelos();
+                pa.iniciarCadastro();
+                ui.post(this::tentarEscuta);
+                return "{\"ok\":true,\"modelos\":" + pa.numModelos() + "}";
+            }
+            case "/cadastro/fim": {
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                pa.fimCadastro();
+                return "{\"ok\":true,\"modelos\":" + pa.numModelos() + ",\"rejeitadas\":" + pa.rejeitadas + ",\"curtas\":" + pa.rejCurto + ",\"cortadas\":" + pa.cortadas + "}";
+            }
+            case "/cadastro/status": {
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                return "{\"cadastrando\":" + pa.cadastrando + ",\"modelos\":" + pa.numModelos() + ",\"rejeitadas\":" + pa.rejeitadas + ",\"curtas\":" + pa.rejCurto + ",\"cortadas\":" + pa.cortadas
+                        + ",\"negativo\":" + pa.negativo + ",\"neg_trechos\":" + pa.negMins.size() + "}";
+            }
+            case "/cadastro/negativo": {
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                pa.negativo = !"0".equals(par.get("ativa"));
+                if ("1".equals(par.get("zerar"))) pa.zerarNegativo();
+                return "{\"ok\":true,\"negativo\":" + pa.negativo + "}";
+            }
+            case "/cadastro/calibrar": {
+                PalavraAtivacao pa = palavra;
+                if (pa == null) return "{\"erro\":\"palavra indisponivel\"}";
+                String r = pa.calibrar();
+                prefs.edit().putFloat("dist", pa.limiar).apply();
+                return r;
+            }
+            case "/parar":
+                ui.post(this::stopSelf);
+                return "{\"ok\":true}";
+            default:
+                return null;
+        }
+    }
+}

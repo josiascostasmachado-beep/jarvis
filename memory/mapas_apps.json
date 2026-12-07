@@ -1,0 +1,38 @@
+{
+  "netflix": {
+    "perfil": {
+      "x": 225,
+      "y": 2003
+    }
+  },
+  "netflix:continuar": {
+    "passos": [
+      {
+        "acao": "esperar",
+        "segundos": 1
+      },
+      {
+        "acao": "rolar",
+        "direcao": "baixo",
+        "vezes": 1,
+        "pausa": 0.5
+      },
+      {
+        "acao": "esperar",
+        "segundos": 0.5
+      },
+      {
+        "acao": "tocar",
+        "x": 186,
+        "y": 586
+      }
+    ],
+    "confirmacao": {
+      "tipo": "foco_contem",
+      "valor": "PlayerActivity",
+      "limite": 4,
+      "sucesso": "player aberto",
+      "falha": "sem player confirmado"
+    }
+  }
+}

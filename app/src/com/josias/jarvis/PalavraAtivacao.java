@@ -1,0 +1,509 @@
+package com.josias.jarvis;
+
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
+
+import android.content.Context;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.FloatBuffer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+
+/**
+ * Palavra de ativação offline ("hey Jarvis") com o pipeline do openWakeWord, sem transcrição:
+ * melspectrograma -> embedding (96) -> classificador. Quadros de 80 ms (1280 amostras a 16 kHz).
+ * Um VAD de energia barra o pipeline em silêncio. Nada de áudio vai a disco ou à rede; os últimos 2 s
+ * de cada ativação ficam num buffer circular em memória (para a futura verificação de voz).
+ */
+public class PalavraAtivacao {
+    public interface Ouvinte { void aoDetectar(float pontuacao); }
+
+    static final int TAXA = 16000, QUADRO = 1280, CONTEXTO = 480;
+    static final int HANGOVER = 20;  // quadros (1,6 s) mantidos ligados depois da última energia
+
+    // ---- configuração (rota /config)
+    public volatile float limiar = 0.2f;      // distância máxima aos modelos (menor = mais parecido)
+    public volatile float vadFator = 2.5f;    // energia > piso * fator liga o pipeline
+    public volatile float vadMinimo = 250f;   // RMS mínimo (escala int16)
+    // segundo critério (antes do pipeline): duração da fala e ZCR médio (taxa de cruzamentos por zero ≈ centroide espectral simples)
+    public volatile boolean gate = true;
+    public volatile float durMin = 0.3f, durMax = 1.5f;     // segundos de fala (do início ao último pedaço acima do limite)
+    public volatile float zcrMin = 0.03f, zcrMax = 0.35f;   // ZCR médio por amostra dos pedaços de fala (0,03≈480 Hz; 0,35≈5,6 kHz)
+    public volatile int rejDur = 0, rejEsp = 0, passouGate = 0;
+    public volatile float ultDur = 0, ultZcr = 0;
+    public volatile boolean calibracao = false;  // só mede pontuações; não dispara o fluxo
+
+    // ---- medições (rota /scores)
+    public volatile float maxJanela = 0;
+    public volatile int quadrosTotal = 0, quadrosAtivos = 0;
+    public final int[] acimaDe = new int[4];      // detecções distintas por limiar 0.3 / 0.5 / 0.7 / 0.9
+    private final float[] LIMS = {0.1f, 0.2f, 0.3f, 0.4f};
+    private final boolean[] armado = {true, true, true, true};
+
+    private final Context ctx;
+    private final Ouvinte ouvinte;
+    private OrtEnvironment env;
+    private OrtSession mel, emb;
+    private String nMel, nEmb;
+
+    private Thread fio;
+    private volatile boolean rodando = false;
+    private AudioRecord rec;
+
+    // pipeline
+    private final float[] bruto = new float[QUADRO + CONTEXTO];
+    private final ArrayDeque<float[]> melQuadros = new ArrayDeque<>();
+    private final ArrayDeque<float[]> embQuadros = new ArrayDeque<>();
+    private long ultimaDeteccao = 0;
+    private volatile boolean ignorar = false;
+
+    // buffer circular de 2 s (memória), copiado a cada ativação
+    private final short[] anel = new short[TAXA * 2];
+    private int anelPos = 0;
+    private volatile short[] ultimoTrecho = null;
+
+    public PalavraAtivacao(Context c, Ouvinte o) { ctx = c; ouvinte = o; }
+
+    public short[] ultimoTrecho() { return ultimoTrecho; }
+
+    /** Carrega os 3 modelos (assets). Devolve o tempo gasto em ms. */
+    public long carregar() throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        env = OrtEnvironment.getEnvironment();
+        OrtSession.SessionOptions so = new OrtSession.SessionOptions();
+        so.setIntraOpNumThreads(1);
+        so.setInterOpNumThreads(1);
+        mel = env.createSession(ler("melspectrogram.onnx"), so);
+        emb = env.createSession(ler("embedding_model.onnx"), so);
+        nMel = mel.getInputNames().iterator().next();
+        nEmb = emb.getInputNames().iterator().next();
+        carregarModelos();
+        return SystemClock.elapsedRealtime() - t0;
+    }
+
+    private byte[] ler(String nome) throws Exception {
+        try (InputStream in = ctx.getAssets().open(nome); ByteArrayOutputStream o = new ByteArrayOutputStream()) {
+            byte[] b = new byte[65536]; int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return o.toByteArray();
+        }
+    }
+
+    public boolean escutando() { return rodando; }
+
+    /** Abre o microfone e começa a escutar. */
+    public synchronized boolean iniciar() {
+        if (rodando) return true;
+        if (mel == null) return false;
+        int min = AudioRecord.getMinBufferSize(TAXA, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        try {
+            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, TAXA, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, QUADRO * 2 * 4));
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); rec = null; return false; }
+            rec.startRecording();
+        } catch (Exception e) {
+            Log.w(JarvisService.TAG, "AudioRecord: " + e);
+            return false;
+        }
+        resetarPipeline();
+        rodando = true;
+        fio = new Thread(this::laco, "palavra");
+        fio.start();
+        return true;
+    }
+
+    /** Libera o microfone na hora. */
+    public synchronized void parar() {
+        rodando = false;
+        if (rec != null) {
+            try { rec.stop(); } catch (Exception e) { }
+            try { rec.release(); } catch (Exception e) { }
+            rec = null;
+        }
+        if (fio != null) { try { fio.join(500); } catch (InterruptedException e) { } fio = null; }
+    }
+
+    public void ignorar(boolean v) { ignorar = v; }
+
+    public void zerarMedicoes() {
+        rejDur = 0; rejEsp = 0; passouGate = 0; maxJanela = 0; menorDist = 9f; cpuNs = 0; quadrosTotal = 0; quadrosAtivos = 0;
+        for (int i = 0; i < acimaDe.length; i++) { acimaDe[i] = 0; armado[i] = true; }
+    }
+
+    private void resetarPipeline() {
+        melQuadros.clear(); embQuadros.clear();
+        java.util.Arrays.fill(bruto, 0f);
+    }
+
+    // ------------------------------------------------------------------ laço de áudio
+    static final int CHUNK = 320;            // 20 ms: única coisa que roda em silêncio (RMS)
+    static final int PREROLL = 12;           // quadros de 80 ms reaproveitados no início da fala (aquecem o embedding)
+    static final int FIM_SIL = 30;           // chunks (600 ms) de silêncio encerram o trecho
+    static final int MAX_ATIVO = 200;        // 4 s: trecho mais longo (TV/conversa) é cortado e o pipeline descansa
+    private final short[] pre = new short[PREROLL * QUADRO];
+    private int prePos = 0;
+    private final ArrayList<float[]> seq = new ArrayList<>();
+    private final ArrayList<Boolean> voz = new ArrayList<>();
+    private final ArrayList<Float> nivel = new ArrayList<>();
+    public volatile int rejCurto = 0, rejLongo = 0, cortadas = 0;
+    private float minTrecho = 9f;
+    public volatile long cpuNs = 0;
+    public volatile float menorDist = 9f;
+
+    private void laco() {
+        short[] c = new short[CHUNK];
+        short[] pend = new short[QUADRO];
+        int npend = 0;
+        float piso = 150f;
+        int calibrando = 60, acima = 0, silencio = 0, ativoChunks = 0;
+        boolean ativo = false;
+        long descansoAte = 0;
+        // gate: o áudio da fala fica em memória até a fala acabar; só então o pipeline roda (se passar nos dois critérios)
+        final int GATE_SIL = 12;   // 240 ms de silêncio encerram a fala do gate
+        short[] cap = new short[TAXA * 8];
+        int ncap = 0, tch = 0, lastV = 0, silG = 0, zn = 0;
+        double zsum = 0;
+        boolean capt = false, rejeitando = false;
+        while (rodando) {
+            AudioRecord r = rec;
+            if (r == null) break;
+            int lidas = 0;
+            while (lidas < CHUNK && rodando) {
+                int n = r.read(c, lidas, CHUNK - lidas);
+                if (n <= 0) { if (n < 0) rodando = false; break; }
+                lidas += n;
+            }
+            if (lidas < CHUNK) continue;
+            quadrosTotal++;
+            for (int i = 0; i < CHUNK; i++) { anel[anelPos] = c[i]; anelPos = (anelPos + 1) % anel.length; }
+            for (int i = 0; i < CHUNK; i++) { pre[prePos] = c[i]; prePos = (prePos + 1) % pre.length; }
+            double soma = 0;
+            for (int i = 0; i < CHUNK; i++) soma += (double) c[i] * c[i];
+            float rms = (float) Math.sqrt(soma / CHUNK);
+            float lim = Math.max(vadMinimo, piso * vadFator);
+            boolean forte = rms > lim && calibrando == 0;
+            if (calibrando > 0) { piso = (piso * (60 - calibrando) + rms) / (61 - calibrando); calibrando--; }
+            else if (rms < piso) piso = 0.975f * piso + 0.025f * rms; else piso = Math.min(piso * 1.001f, rms);
+            long agora = SystemClock.elapsedRealtime();
+            if (capt) {
+                if (ncap + CHUNK <= cap.length) { System.arraycopy(c, 0, cap, ncap, CHUNK); ncap += CHUNK; }
+                tch++;
+                if (forte) {
+                    lastV = tch; silG = 0;
+                    int cz = 0; for (int i = 1; i < CHUNK; i++) if ((c[i] >= 0) != (c[i - 1] >= 0)) cz++;
+                    zsum += cz / (double) (CHUNK - 1); zn++;
+                } else silG++;
+                boolean longo = lastV * 0.02f > durMax;
+                if (longo || silG >= GATE_SIL || ncap + CHUNK > cap.length) {
+                    capt = false; acima = 0;
+                    float dur = lastV * 0.02f, z = zn > 0 ? (float) (zsum / zn) : 0f;
+                    ultDur = dur; ultZcr = z;
+                    boolean okDur = dur >= durMin && dur <= durMax, okEsp = z >= zcrMin && z <= zcrMax;
+                    if (okDur && okEsp) {
+                        passouGate++;
+                        long t0 = System.nanoTime();
+                        resetarPipeline(); seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
+                        short[] blk = new short[QUADRO];
+                        for (int off = 0; off + QUADRO <= ncap && rodando; off += QUADRO) { System.arraycopy(cap, off, blk, 0, QUADRO); quadro(blk, lim); }
+                        cpuNs += System.nanoTime() - t0;
+                        fimDoTrecho();
+                    } else {
+                        if (!okDur) rejDur++; else rejEsp++;
+                        if (longo) { rejeitando = true; silG = 0; }
+                    }
+                }
+                continue;
+            }
+            if (rejeitando) {  // fala longa demais: espera ela acabar antes de ouvir de novo
+                if (forte) silG = 0; else if (++silG >= GATE_SIL) rejeitando = false;
+                continue;
+            }
+            if (!ativo) {
+                acima = forte ? acima + 1 : 0;
+                if (acima >= 2 && agora >= descansoAte && gate && !cadastrando && !negativo) {
+                    capt = true; ncap = 0; tch = 2; lastV = 2; silG = 0; zn = 0; zsum = 0;
+                    for (int k = 0; k < pre.length; k++) cap[ncap++] = pre[(prePos + k) % pre.length];  // pré-rolo (≈1 s) como antes
+                } else if (acima >= 2 && agora >= descansoAte) {
+                    ativo = true; silencio = 0; ativoChunks = 0; npend = 0;
+                    resetarPipeline(); seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
+                    long t0 = System.nanoTime();
+                    short[] blk = new short[QUADRO];
+                    for (int f = 0; f < PREROLL; f++) {
+                        for (int i = 0; i < QUADRO; i++) blk[i] = pre[(prePos + f * QUADRO + i) % pre.length];
+                        quadro(blk, lim);
+                    }
+                    cpuNs += System.nanoTime() - t0;
+                }
+                continue;
+            }
+            quadrosAtivos++;
+            ativoChunks++;
+            silencio = forte ? 0 : silencio + 1;
+            System.arraycopy(c, 0, pend, npend, CHUNK); npend += CHUNK;
+            if (npend >= QUADRO) {
+                long t0 = System.nanoTime();
+                quadro(pend, lim);
+                cpuNs += System.nanoTime() - t0;
+                npend = 0;
+            }
+            if (silencio >= FIM_SIL || ativoChunks >= MAX_ATIVO) {
+                fimDoTrecho();
+                ativo = false; acima = 0;
+                if (ativoChunks >= MAX_ATIVO) descansoAte = agora + 2000;
+            }
+        }
+    }
+
+    private void quadro(short[] q, float lim) {
+        try {
+            double soma = 0;
+            for (int i = 0; i < QUADRO; i++) soma += (double) q[i] * q[i];
+            float rq = (float) Math.sqrt(soma / QUADRO);
+            boolean vz = rq > lim;
+            float[] e = embedding(q);
+            if (e == null) return;
+            seq.add(e); voz.add(vz); nivel.add(rq);
+            if (!cadastrando && !negativo) avaliarJanela();
+        } catch (Exception ex) {
+            Log.w(JarvisService.TAG, "pipeline: " + ex);
+        }
+    }
+
+    // ------------------------------------------------------------------ modelos (embeddings do Josias) e DTW
+    private final ArrayList<float[][]> modelos = new ArrayList<>();
+    public volatile boolean cadastrando = false, negativo = false;
+    public volatile int rejeitadas = 0;
+    public final ArrayList<Float> negMins = new ArrayList<>();
+    private java.io.File arqModelos() { return new java.io.File(ctx.getFilesDir(), "jarvis_modelos.bin"); }
+
+    private final float[] mu = new float[96], sg = new float[96];
+    private boolean temStats = false;
+    private final ArrayList<float[][]> negSeqs = new ArrayList<>();   // só em memória, só embeddings (nunca áudio)
+    private ArrayList<float[][]> modelosT = new ArrayList<>();
+
+    private float[] feat(float[] e) {
+        float[] o = new float[96]; double n = 0;
+        for (int i = 0; i < 96; i++) { o[i] = (e[i] - mu[i]) / sg[i]; n += o[i] * o[i]; }
+        float inv = (float) (1.0 / Math.sqrt(n + 1e-9));
+        for (int i = 0; i < 96; i++) o[i] *= inv;
+        return o;
+    }
+
+    private float[][] featSeq(float[][] a) { float[][] o = new float[a.length][]; for (int i = 0; i < a.length; i++) o[i] = feat(a[i]); return o; }
+
+    private void recalcT() {
+        ArrayList<float[][]> t = new ArrayList<>();
+        if (temStats) for (float[][] m : modelos) t.add(featSeq(m));
+        modelosT = t;
+    }
+
+    public int negTrechos() { return negSeqs.size(); }
+    public void zerarNegativo() { negSeqs.clear(); negMins.clear(); }
+
+    public int numModelos() { return modelos.size(); }
+
+    public synchronized void carregarModelos() {
+        modelos.clear();
+        java.io.File f = arqModelos();
+        if (!f.exists()) return;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
+            int n = in.readInt();
+            for (int k = 0; k < n; k++) {
+                int len = in.readInt();
+                float[][] m = new float[len][96];
+                for (int i = 0; i < len; i++) for (int j = 0; j < 96; j++) m[i][j] = in.readFloat();
+                modelos.add(m);
+            }
+            if (in.available() > 0) { for (int j = 0; j < 96; j++) mu[j] = in.readFloat(); for (int j = 0; j < 96; j++) sg[j] = in.readFloat(); temStats = true; }
+            recalcT();
+        } catch (Exception e) { Log.w(JarvisService.TAG, "modelos: " + e); modelos.clear(); }
+    }
+
+    private synchronized void salvarModelos() {
+        try (java.io.DataOutputStream o = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(arqModelos())))) {
+            o.writeInt(modelos.size());
+            for (float[][] m : modelos) { o.writeInt(m.length); for (float[] v : m) for (float x : v) o.writeFloat(x); }
+            if (temStats) { for (float x : mu) o.writeFloat(x); for (float x : sg) o.writeFloat(x); }
+        } catch (Exception e) { Log.w(JarvisService.TAG, "salvar: " + e); }
+    }
+
+    public synchronized void limparModelos() { modelos.clear(); negMins.clear(); negSeqs.clear(); temStats = false; modelosT = new ArrayList<>(); rejeitadas = 0; arqModelos().delete(); }
+
+    private float[] embedding(short[] q) throws Exception {
+        float[] e = processarQuadro(q);
+        if (e == null) return null;
+        return e;
+    }
+
+    private float melhorDistancia() {
+        int n = seq.size();
+        float best = 9f;
+        for (float[][] m : modelosT) {
+            int L = m.length;
+            for (int d : new int[]{-2, 0, 2}) {
+                int w = L + d;
+                if (w < 3 || w > n) continue;
+                float dist = dtw(featSeq(seq.subList(n - w, n).toArray(new float[0][])), m);
+                if (dist < best) best = dist;
+            }
+        }
+        return best;
+    }
+
+    static float dtw(float[][] a, float[][] b) {
+        int n = a.length, m = b.length;
+        float[][] D = new float[n + 1][m + 1];
+        for (float[] r : D) java.util.Arrays.fill(r, 1e9f);
+        D[0][0] = 0;
+        for (int i = 1; i <= n; i++) for (int j = 1; j <= m; j++) {
+            float dot = 0; for (int k = 0; k < 96; k++) dot += a[i - 1][k] * b[j - 1][k];
+            D[i][j] = (1f - dot) + Math.min(D[i - 1][j - 1], Math.min(D[i - 1][j], D[i][j - 1]));
+        }
+        return D[n][m] / (n + m);
+    }
+
+    private void avaliarJanela() {
+        if (modelosT.isEmpty()) return;
+        float d = melhorDistancia();
+        if (d < minTrecho) minTrecho = d;
+        if (d < menorDist) menorDist = d;
+        avaliar(d);
+    }
+
+    private void fimDoTrecho() {
+        if (cadastrando) {
+            int a = -1, b = -1;
+            for (int i = 0; i < voz.size(); i++) if (voz.get(i)) { if (a < 0) a = i; b = i; }
+            if (a >= 0) {
+                a = Math.max(0, a - 1); b = Math.min(seq.size() - 1, b + 2);
+                int len = b - a + 1;
+                if (len > 24) {  // trecho longo (ruído/fala colada): janela de 14 quadros em torno do pico de energia
+                    int pk = a; for (int i = a; i <= b; i++) if (nivel.get(i) > nivel.get(pk)) pk = i;
+                    a = Math.max(0, Math.min(pk - 7, seq.size() - 14)); b = Math.min(seq.size() - 1, a + 13);
+                    len = b - a + 1; cortadas++;
+                }
+                if (len < 4) rejCurto++;
+                if (len >= 4 && len <= 24) {
+                    float[][] m = new float[len][];
+                    for (int i = 0; i < len; i++) m[i] = seq.get(a + i);
+                    synchronized (this) { modelos.add(m); }
+                    Log.i(JarvisService.TAG, "cadastro: amostra " + modelos.size() + " (" + len + " quadros)");
+                } else { rejeitadas++; Log.i(JarvisService.TAG, "cadastro: amostra rejeitada (" + len + " quadros)"); }
+            }
+        } else if (negativo && seq.size() >= 4) {
+            negSeqs.add(seq.toArray(new float[0][]));
+        }
+        seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
+        resetarPipeline();
+    }
+
+    public void iniciarCadastro() { rejeitadas = 0; rejCurto = 0; rejLongo = 0; cortadas = 0; cadastrando = true; }
+    public void fimCadastro() { cadastrando = false; salvarModelos(); }
+
+    /** Padroniza com a fala vista (positivos + negativos), faz leave-one-out e mede o negativo offline. */
+    public synchronized String calibrar() {
+        int n = modelos.size();
+        if (n < 3) return "{\"erro\":\"poucas amostras (" + n + ")\"}";
+        // média/desvio por dimensão sobre todos os quadros de fala
+        double[] sm = new double[96], sq = new double[96]; long cnt = 0;
+        for (float[][] m : modelos) for (float[] v : m) { for (int j = 0; j < 96; j++) { sm[j] += v[j]; sq[j] += (double) v[j] * v[j]; } cnt++; }
+        for (float[][] m : negSeqs) for (float[] v : m) { for (int j = 0; j < 96; j++) { sm[j] += v[j]; sq[j] += (double) v[j] * v[j]; } cnt++; }
+        for (int j = 0; j < 96; j++) { mu[j] = (float) (sm[j] / cnt); sg[j] = (float) Math.sqrt(Math.max(1e-8, sq[j] / cnt - (double) mu[j] * mu[j])); }
+        temStats = true; recalcT(); salvarModelos();
+        float[] pos = new float[n];
+        for (int i = 0; i < n; i++) {
+            float best = 9f;
+            for (int j = 0; j < n; j++) if (j != i) best = Math.min(best, dtw(modelosT.get(i), modelosT.get(j)));
+            pos[i] = best;
+        }
+        // negativo: para cada trecho, menor distância entre todas as janelas finais (como na detecção)
+        negMins.clear();
+        for (float[][] sq2 : negSeqs) {
+            float[][] t = featSeq(sq2); float mn = 9f;
+            for (int end = 4; end <= t.length; end++) {
+                for (float[][] m : modelosT) for (int d : new int[]{-2, 0, 2}) {
+                    int w = m.length + d; if (w < 3 || w > end) continue;
+                    mn = Math.min(mn, dtw(java.util.Arrays.copyOfRange(t, end - w, end), m));
+                }
+            }
+            negMins.add(mn);
+        }
+        float[] ps = pos.clone(); java.util.Arrays.sort(ps);
+        float[] ns = new float[negMins.size()]; for (int i = 0; i < ns.length; i++) ns[i] = negMins.get(i);
+        java.util.Arrays.sort(ns);
+        float negMin = ns.length > 0 ? ns[0] : 9f;
+        float p90 = ps[Math.min(n - 1, (int) Math.ceil(0.9 * n) - 1)];
+        float thr;
+        if (ns.length == 0) thr = p90;
+        else if (p90 < negMin) thr = (p90 + negMin) / 2f;
+        else thr = negMin * 0.97f;
+        int acertos = 0; for (float f : pos) if (f < thr) acertos++;
+        limiar = thr;
+        StringBuilder sb = new StringBuilder("{\"limiar\":" + thr + ",\"amostras\":" + n + ",\"acerto_loo\":" + acertos + ",\"neg_trechos\":" + ns.length
+                + ",\"neg_min\":" + (ns.length == 0 ? "null" : String.valueOf(negMin)) + ",\"pos\":[");
+        for (int i = 0; i < ps.length; i++) sb.append(i > 0 ? "," : "").append(String.format(java.util.Locale.US, "%.3f", ps[i]));
+        sb.append("],\"neg_menores\":[");
+        for (int i = 0; i < Math.min(8, ns.length); i++) sb.append(i > 0 ? "," : "").append(String.format(java.util.Locale.US, "%.3f", ns[i]));
+        return sb.append("]}").toString();
+    }
+
+    private void avaliar(float d) {
+        for (int i = 0; i < LIMS.length; i++) {
+            if (d <= LIMS[i]) { if (armado[i]) { acimaDe[i]++; armado[i] = false; } }
+            else if (d > LIMS[i] * 1.3f) armado[i] = true;
+        }
+        long agora = SystemClock.elapsedRealtime();
+        if (d <= limiar && !ignorar && agora - ultimaDeteccao > 3000) {
+            ultimaDeteccao = agora;
+            short[] c = new short[anel.length];  // últimos 2 s só em memória (futura verificação de voz)
+            for (int i = 0; i < c.length; i++) c[i] = anel[(anelPos + i) % anel.length];
+            ultimoTrecho = c;
+            Log.i(JarvisService.TAG, "palavra: distância " + d + (calibracao ? " (calibração)" : ""));
+            if (!calibracao) ouvinte.aoDetectar(1f - d);
+        }
+    }
+
+    /** Alimenta o pipeline com um quadro de 80 ms; devolve o embedding (96) ou null enquanto aquece. */
+    private float[] processarQuadro(short[] q) throws Exception {
+        System.arraycopy(bruto, QUADRO, bruto, 0, CONTEXTO);
+        for (int i = 0; i < QUADRO; i++) bruto[CONTEXTO + i] = q[i];
+        float[] m;
+        try (OnnxTensor t = OnnxTensor.createTensor(env, FloatBuffer.wrap(bruto), new long[]{1, bruto.length});
+             OrtSession.Result r = mel.run(Collections.singletonMap(nMel, t))) {
+            FloatBuffer fb = ((OnnxTensor) r.get(0)).getFloatBuffer();
+            m = new float[fb.remaining()];
+            fb.get(m);
+        }
+        int quadros = m.length / 32;
+        for (int i = 0; i < quadros; i++) {
+            float[] f = new float[32];
+            for (int j = 0; j < 32; j++) f[j] = m[i * 32 + j] / 10f + 2f;
+            melQuadros.addLast(f);
+        }
+        while (melQuadros.size() > 76) melQuadros.pollFirst();
+        if (melQuadros.size() < 76) return null;
+        float[] entrada = new float[76 * 32];
+        int k = 0;
+        for (float[] f : melQuadros) { System.arraycopy(f, 0, entrada, k, 32); k += 32; }
+        float[] e = new float[96];
+        try (OnnxTensor t = OnnxTensor.createTensor(env, FloatBuffer.wrap(entrada), new long[]{1, 76, 32, 1});
+             OrtSession.Result r = emb.run(Collections.singletonMap(nEmb, t))) {
+            ((OnnxTensor) r.get(0)).getFloatBuffer().get(e);
+        }
+        return e;
+    }
+
+    public void fechar() {
+        parar();
+        try { if (mel != null) mel.close(); if (emb != null) emb.close(); } catch (Exception e) { }
+    }
+}

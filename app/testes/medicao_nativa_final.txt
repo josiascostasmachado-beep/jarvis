@@ -1,0 +1,6 @@
+espera: CPU média 1.7% de 1 núcleo em 65s
+  PSS ? kB; VmRSS:	  151320 kB
+ouvindo: CPU média 9.2% de 1 núcleo em 63s
+  PSS ? kB; VmRSS:	  153532 kB
+falando: CPU média 8.5% de 1 núcleo em 64s
+  PSS 39655 kB; VmRSS:	  145072 kB

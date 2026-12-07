@@ -1,0 +1,74 @@
+import re
+import unicodedata
+
+import camada_acoes
+
+
+def normalizar(texto: str) -> str:
+    """Minúsculas, sem acentos, "wi-fi"/"wi fi" -> "wifi", sem pontuação."""
+    t = unicodedata.normalize("NFKD", texto.casefold())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"\bwi[\s-]*fi\b", "wifi", t)
+    t = re.sub(r"[^\w\s]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+class Rota(str):
+    """A rota como texto ("acao:<nome>"), com os parâmetros vindos do 0.6B."""
+
+    def __new__(cls, texto, parametros=None):
+        rota = super().__new__(cls, texto)
+        rota.parametros = parametros or {}
+        return rota
+
+
+# aplicados ao texto já normalizado (sem acentos nem pontuação)
+PADROES_ACAO = {
+    r"\bcontinu[ae] (a )?(minha )?(serie|assistindo|de onde parei)": "continuar_netflix",
+    r"\b(?:abre|abra|abri|abrir)\b (o |a )?(.+)": "abrir_app",
+    r"\b(?:liga|ligue|ligar|desliga|desligue|desligar)\b (o |a )?wifi\b": "toggle_wifi",
+    r"\b(?:toca|toque|tocar|pausa|pause|pausar)\b|\bproxim[oa]\b|\b(?:musica|faixa) anterior\b|\bvolta (?:a |para a |pra )?(?:musica|faixa)\b": "controle_midia",
+    r"\bque horas sao\b": "hora_atual",
+}
+
+PALAVRAS_COMPLEXIDADE = [  # comparadas ao texto normalizado
+    "compare",
+    "explique",
+    "por que",
+    "analis",
+    "codigo",
+    "planeje",
+    "escreva um",
+    "resuma",
+    "calcule",
+]
+
+
+def classificar(query: str) -> str:
+    q = normalizar(query)
+
+    # Camada 0: regex de ação (prioridade máxima)
+    negado = False
+    for padrao, acao in PADROES_ACAO.items():
+        if re.search(padrao, q):
+            # "não desliga o wifi" casa com o regex, mas não é para executar
+            if acao in camada_acoes.PALAVRAS and camada_acoes.comando_negado(query, padrao):
+                negado = True
+                break
+            return Rota(f"acao:{acao}")
+
+    # Camada 0.6B: ação em linguagem natural
+    achado = None if negado else camada_acoes.classificar_acao(query.strip())
+    if achado:
+        return Rota(f"acao:{achado['acao']}", achado["parametros"])
+
+    # Camada 1: heurística de complexidade
+    num_palavras = len(q.split())
+    eh_complexa = num_palavras > 25 or any(
+        palavra in q for palavra in PALAVRAS_COMPLEXIDADE
+    )
+    if eh_complexa:
+        return "modelo:3b"
+
+    # Camada 2: fallback padrão
+    return "modelo:1_5b"

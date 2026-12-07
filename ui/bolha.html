@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Jarvis</title>
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+.wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;--s:1}
+.grow{transition:transform .5s cubic-bezier(.2,.8,.2,1),margin .5s cubic-bezier(.2,.8,.2,1),font-size .5s}
+.scale{transform:scale(var(--s))}
+.orb{position:relative;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 50% 42%,#12263A,#060B14 72%);box-shadow:0 0 0 1px rgba(61,217,255,.35),0 6px 18px rgba(0,0,0,.4)}
+.core{position:absolute;inset:22px;border-radius:50%;background:#3DD9FF;box-shadow:0 0 16px 4px rgba(61,217,255,.65);transition:background .3s}
+.ring{position:absolute;inset:0;border-radius:50%;border:2px solid #3DD9FF;opacity:0}
+.arc{position:absolute;inset:7px;border-radius:50%;border:2px solid transparent;border-top-color:#FFB547;border-right-color:#FFB547;opacity:0}
+.idle .core{opacity:.45;box-shadow:0 0 8px 1px rgba(61,217,255,.4);animation:breathe 4s ease-in-out infinite}
+.listen .ring{animation:ping 1.6s ease-out infinite}.listen .r2{animation-delay:.8s}
+.think .core{background:#FFB547;box-shadow:0 0 16px 4px rgba(255,181,71,.55)}.think .arc{opacity:1;animation:spin 1s linear infinite}
+.speak .core{animation:talk .45s ease-in-out infinite alternate}.speak .r1{opacity:.5;animation:ping 1.2s ease-out infinite}
+.exec .core{background:#7CF0B0;box-shadow:0 0 16px 4px rgba(124,240,176,.55)}
+.label{margin-top:8px;padding:3px 9px;border-radius:999px;background:rgba(8,13,22,.82);color:#A9BDD1;font-size:11px;font-weight:500;letter-spacing:.02em;white-space:nowrap}
+.home .label{margin-top:66px;font-size:13px}
+@keyframes breathe{50%{transform:scale(.82)}}
+@keyframes ping{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.9);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes talk{from{transform:scale(.78)}to{transform:scale(1.18)}}
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="grow scale" id="escala">
+    <div class="orb listen" id="orb"><span class="ring r1"></span><span class="ring r2"></span><span class="arc"></span><span class="core"></span></div>
+  </div>
+  <div class="label grow" id="label">ouvindo…</div>
+</div>
+<script>
+// API chamada pelo Python (evaluateJS):
+//   setEstado('espera'|'ouvindo'|'pensando'|'falando'|'executando')
+//   setModo('home'|'app')   -> home: grande (escala 2.6); app: pequena (escala 1)
+// Eventos enviados de volta ao Python por enviar(): {tipo:'toque'} e {tipo:'arraste',dx,dy,fim}
+var ESTADOS = {
+  espera:     ['idle',   'em espera'],
+  ouvindo:    ['listen', 'ouvindo…'],
+  pensando:   ['think',  'pensando…'],
+  falando:    ['speak',  'falando'],
+  executando: ['exec',   'executando']
+};
+function setEstado(nome) {
+  var e = ESTADOS[nome] || ESTADOS.espera;
+  document.getElementById('orb').className = 'orb ' + e[0];
+  document.getElementById('label').textContent = e[1];
+}
+function setModo(m) {
+  var w = document.getElementById('wrap');
+  w.classList.toggle('home', m === 'home');
+  w.style.setProperty('--s', m === 'home' ? '2.6' : '1');
+}
+// Canal de volta: adaptar ao mecanismo que o Termux:GUI oferecer.
+function enviar(msg) {
+  try {
+    if (window.JarvisBridge && JarvisBridge.post) { JarvisBridge.post(JSON.stringify(msg)); return; }
+    document.title = JSON.stringify(msg) + '#' + Date.now();
+  } catch (err) {}
+}
+(function () {
+  var w = document.getElementById('wrap'), d = null;
+  w.addEventListener('pointerdown', function (e) { d = { x: e.screenX, y: e.screenY, moveu: false }; });
+  w.addEventListener('pointermove', function (e) {
+    if (!d) return;
+    var dx = e.screenX - d.x, dy = e.screenY - d.y;
+    if (!d.moveu && Math.abs(dx) + Math.abs(dy) < 6) return;
+    d.moveu = true;
+    enviar({ tipo: 'arraste', dx: dx, dy: dy, fim: false });
+    d.x = e.screenX; d.y = e.screenY;
+  });
+  function solta() {
+    if (!d) return;
+    enviar(d.moveu ? { tipo: 'arraste', dx: 0, dy: 0, fim: true } : { tipo: 'toque' });
+    d = null;
+  }
+  w.addEventListener('pointerup', solta);
+  w.addEventListener('pointercancel', solta);
+})();
+</script>
+</body>
+</html>

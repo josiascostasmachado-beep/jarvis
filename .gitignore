@@ -1,0 +1,64 @@
+# segredos
+app/.token
+app/.senha
+.senha
+.token
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env
+*senha*
+*password*
+*secret*
+
+# modelos e pesos
+*.gguf
+*.onnx
+*.bin
+*.safetensors
+*.pt
+*.tflite
+models/
+app/modelos/
+app/assets/
+
+# gerado / pesado / dependências / terceiros
+app/build/
+app/sdk/
+app/lib/
+logs/
+tmp_voz/
+amostras_voz/
+__pycache__/
+*.pyc
+.venv/
+whisper.cpp/
+openjarvis/
+openjarvis_adaptado/
+tools/
+termux-api-work/
+resign/
+*.apk
+*.aar
+*.dex
+*.log
+*.bak
+*.out
+*.audio
+
+# Kali / proot
+kali*/
+*kali*/
+proot*/
+*proot*/
+
+# dados pessoais de uso
+memory/historico.jsonl
+memory/*backup*
+
+# artefatos de teste
+app/testes/*.stt
+app/testes/*.cad
+app/testes/*.fase
