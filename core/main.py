@@ -1,5 +1,6 @@
 import json
 import os
+import queue
 import re
 import sys
 import threading
@@ -10,6 +11,7 @@ from pathlib import Path
 import android_bridge
 import camada_acoes
 import clima
+import conversa
 import llm_client
 import mapas
 import memoria
@@ -205,8 +207,7 @@ def processar(texto):
         acao = rota.split(":", 1)[1]
         return dizer(f"[ação reconhecida: {acao}, execução ainda não implementada]")
 
-    contexto = memoria.carregar_contexto()
-    resposta = _conversar(PORTAS[rota], texto, contexto)
+    resposta = _conversar(PORTAS[rota], texto)
     if resposta is None:
         print(AVISO_DEMOROU)
         return AVISO_DEMOROU
@@ -220,31 +221,53 @@ AVISO_DEMOROU = "Demorei demais, tenta de novo daqui a pouco."
 LIMITE_AVISO_S = 3     # sem resposta do modelo de conversa em tanto tempo, fala o aviso
 LIMITE_TOTAL_S = 45    # passou disso, desiste (o modelo segue subindo em segundo plano)
 _por_voz = False       # só o atendimento por voz fala os avisos
+_falado_em = None      # instante em que a conversa começou a ser falada aos trechos
 
 
-def _conversar(porta, texto, contexto):
-    """Pergunta ao modelo de conversa sem deixar a voz em silêncio: aos 3 s fala "Deixa eu pensar...",
-    aos 45 s desiste e devolve None."""
-    resultado = []
+def _conversar(porta, texto):
+    """Gera em streaming; na voz, fala cada trecho assim que ele fecha, enquanto o resto é gerado.
+    Sem nada em 3 s, fala "Deixa eu pensar..."; em 45 s desiste e devolve None."""
+    global _falado_em
+    fila = queue.Queue()
+
+    def gerar():
+        try:
+            for trecho in conversa.trechos(llm_client.stream(porta, conversa.mensagens(texto))):
+                fila.put(trecho)
+        finally:
+            fila.put(None)
+
     t0 = time.time()
-    worker = threading.Thread(target=lambda: resultado.append(llm_client.chamar_modelo(porta, texto, contexto)),
-                              daemon=True, name="conversa")
-    worker.start()
-    worker.join(LIMITE_AVISO_S)
-    if worker.is_alive() and _por_voz:
-        print(f"[modelo {porta}] demorando; avisando por voz", flush=True)
-        _bolha("estado", "pensando")
-        voz.falar(AVISO_PENSANDO)
-        _bolha("estado", "pensando")
-    worker.join(max(0.0, LIMITE_TOTAL_S - (time.time() - t0)))
-    return resultado[0] if resultado else None
+    threading.Thread(target=gerar, daemon=True, name="conversa").start()
+    try:
+        try:
+            trecho = fila.get(timeout=LIMITE_AVISO_S)
+        except queue.Empty:
+            if _por_voz:
+                print(f"[modelo {porta}] demorando; avisando por voz", flush=True)
+                _bolha("estado", "pensando")
+                voz.falar(AVISO_PENSANDO)
+                _bolha("estado", "pensando")
+            trecho = fila.get(timeout=max(0.0, LIMITE_TOTAL_S - (time.time() - t0)))
+        partes = []
+        while trecho is not None:
+            partes.append(trecho)
+            if _por_voz:  # a bolha fica "pensando" até aqui e "falando" daqui em diante
+                _falado_em = _falado_em or time.time()
+                _bolha("estado", "falando")
+                voz.falar(trecho)
+            trecho = fila.get(timeout=LIMITE_TOTAL_S)
+    except queue.Empty:
+        return None
+    return " ".join(partes) or None
 
 
 def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
     """Uma fala: ouve, executa pelo mesmo caminho do texto e responde falando.
     texto_inicial: o que já foi dito junto com a chamada ("Jarvis, abre o Netflix"), sem ouvir de novo."""
-    global _por_voz
+    global _por_voz, _falado_em
     _por_voz = True
+    _falado_em = None
     print("[voz] fale agora...", flush=True)
     inicio = time.time()
     _bolha("estado", "ouvindo")
@@ -272,10 +295,13 @@ def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
         registro["t_exec_fim"] = time.time()
     registro["resposta"] = resposta
     registro["t_texto"] = t_texto
-    _bolha("estado", "falando")
-    registro["t_resposta_ini"] = time.time()  # a fala começa logo a seguir
     try:
-        registro["falou"] = voz.falar(resposta)
+        if _falado_em and resposta != AVISO_DEMOROU:  # a conversa já foi falada enquanto era gerada
+            registro["t_resposta_ini"], registro["falou"] = _falado_em, True
+        else:
+            _bolha("estado", "falando")
+            registro["t_resposta_ini"] = time.time()  # a fala começa logo a seguir
+            registro["falou"] = voz.falar(resposta)
     finally:
         registro["t_tts_fim"] = time.time()
         _bolha("estado", "espera")
@@ -519,6 +545,7 @@ def main():
         camada_acoes.subir_em_segundo_plano()
         print("[0.6B] fora do ar; subindo em segundo plano (a voz segue sem ele até ficar pronto)", flush=True)
     camada_acoes.iniciar_watchdog()
+    threading.Thread(target=conversa.aquecer, daemon=True, name="aquecer-conversa").start()
     if "--chamar" in sys.argv[1:]:
         modo_chamada()
         return

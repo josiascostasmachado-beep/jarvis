@@ -80,3 +80,29 @@ def chamar_modelo(porta: int, prompt: str, contexto: str = "") -> str:
         return f"Erro ao conectar na porta {porta}: {erro}"
     except (ValueError, KeyError, IndexError, TypeError) as erro:
         return f"Erro ao ler resposta: {erro}"
+
+
+def stream(porta: int, mensagens: list, max_tokens: int = 120, temperatura: float = 0.7):
+    """Como chamar_modelo, mas entrega o texto aos pedaços. Um erro vem como um único pedaço "Erro...". """
+    erro = _garantir_modelo(porta)
+    if erro:
+        yield erro
+        return
+    corpo = {"messages": mensagens, "max_tokens": max_tokens, "temperature": temperatura,
+             "stream": True, "cache_prompt": True}
+    req = urllib.request.Request(f"http://127.0.0.1:{porta}/v1/chat/completions", json.dumps(corpo).encode("utf-8"),
+                                 {"Content-Type": "application/json"})
+    entregou = False
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            for linha in resp:
+                if not linha.startswith(b"data: ") or linha.strip() == b"data: [DONE]":
+                    continue
+                escolhas = json.loads(linha[6:].decode("utf-8")).get("choices") or []
+                pedaco = (escolhas[0].get("delta") or {}).get("content") if escolhas else None
+                if pedaco:
+                    entregou = True
+                    yield pedaco
+    except (OSError, ValueError) as falha:
+        if not entregou:
+            yield f"Erro ao conectar na porta {porta}: {falha}"

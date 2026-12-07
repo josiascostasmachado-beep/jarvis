@@ -35,6 +35,7 @@ __pycache__/
 *.pyc
 .venv/
 whisper.cpp/
+llama.cpp/
 openjarvis/
 openjarvis_adaptado/
 tools/

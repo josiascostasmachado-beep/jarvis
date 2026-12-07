@@ -39,6 +39,9 @@ if [ "$1" = 0_5b ]; then  # prompt fixo salvo em disco: o aquecimento não repro
   mkdir -p "$MODELS_DIR/cache_05b"
   # mmap+mlock: o modelo fica travado na RAM; sem isso ele vai para o swap quando o celular fica parado
   EXTRA=(--slot-save-path "$MODELS_DIR/cache_05b/" --load-mode mmap+mlock)
+else  # conversa: o prompt fixo também fica salvo em disco
+  mkdir -p "$MODELS_DIR/cache_conversa"
+  EXTRA=(--slot-save-path "$MODELS_DIR/cache_conversa/")
 fi
 
 setsid nohup llama-server -m "$MODELS_DIR/$ARQ" --port $PORTA --host 127.0.0.1 \
