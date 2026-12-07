@@ -146,6 +146,36 @@ public class JarvisService extends Service {
 
     private ServerSocket servidor;
     private View toastView;
+    private volatile String palavraErro = "";  // modelos da palavra não carregaram (vai no /status)
+    private boolean avisouPalavra = false;
+
+    // ------------------------------------------------------------------ log de erros em arquivo (rota /log)
+    private static final long LOG_MAX = 200_000;
+    private java.io.File arqLog() { return new java.io.File(getFilesDir(), "jarvis.log"); }
+
+    /** Erro que precisa ser diagnosticado depois: vai para o logcat e para o arquivo (com uma rotação). */
+    synchronized void registrarErro(String msg) {
+        Log.w(TAG, msg);
+        try {
+            java.io.File f = arqLog();
+            if (f.length() > LOG_MAX) f.renameTo(new java.io.File(getFilesDir(), "jarvis.log.1"));
+            String linha = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())
+                    + " " + msg.replace('\n', ' ') + "\n";
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f, true)) { o.write(linha.getBytes(StandardCharsets.UTF_8)); }
+        } catch (Exception e) { Log.w(TAG, "log em arquivo: " + e); }
+    }
+
+    private synchronized String ultimasLinhas(int n) {
+        ArrayDeque<String> ult = new ArrayDeque<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(arqLog()), StandardCharsets.UTF_8))) {
+            String l;
+            while ((l = r.readLine()) != null) { if (ult.size() >= n) ult.pollFirst(); ult.addLast(l); }
+        } catch (java.io.FileNotFoundException e) { /* nada registrado ainda */ }
+        catch (IOException e) { Log.w(TAG, "ler log: " + e); }
+        StringBuilder sb = new StringBuilder("{\"linhas\":[");
+        for (String l : ult) { if (sb.charAt(sb.length() - 1) != '[') sb.append(','); sb.append(org.json.JSONObject.quote(l)); }
+        return sb.append("]}").toString();
+    }
 
     // ------------------------------------------------------------------ ciclo de vida
     @Override
@@ -183,8 +213,9 @@ public class JarvisService extends Service {
                 escutaPausada = prefs.getBoolean("pausada", false);
                 ui.post(() -> { aplicarVisual(); tentarEscuta(); });
             } catch (Throwable e) {
-                Log.e(TAG, "palavra de ativação indisponível: " + e);
                 palavra = null;
+                palavraErro = String.valueOf(e);
+                registrarErro("palavra de ativação indisponível: " + e);
             }
         }, "carregar-modelos").start();
         ui.postDelayed(ciclo, 1000);
@@ -260,6 +291,11 @@ public class JarvisService extends Service {
             try {
                 bloqueado = km.isKeyguardLocked() || !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
                 reconciliar();
+                if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
+                    avisouPalavra = true;
+                    toast("Palavra 'Jarvis' indisponível");
+                    Log.i(TAG, "aviso mostrado: palavra indisponível");
+                }
             } catch (Exception e) {
                 Log.w(TAG, "ciclo: " + e);
             }
@@ -735,7 +771,7 @@ public class JarvisService extends Service {
         pill.setAlpha(0f);
         try {
             wm.addView(pill, tp);
-        } catch (Exception e) { Log.e(TAG, "toast: " + e); return; }
+        } catch (Exception e) { registrarErro("toast: " + e); return; }
         toastView = pill;
         pill.animate().alpha(1f).setDuration(150).start();
         ui.postDelayed(() -> {
@@ -783,7 +819,7 @@ public class JarvisService extends Service {
                     } catch (RuntimeException e) { vagas.release(); try { s.close(); } catch (IOException e2) { } }
                 }
             } catch (IOException e) {
-                Log.w(TAG, "servidor: " + e);
+                if (servidor == null || !servidor.isClosed()) registrarErro("servidor HTTP: " + e);  // fechado = serviço parando
             }
         }, "http-accept").start();
     }
@@ -851,7 +887,7 @@ public class JarvisService extends Service {
             out.write(b);
             out.flush();
         } catch (Exception e) {
-            Log.w(TAG, "http: " + e);
+            registrarErro("http: " + e);
         }
     }
 
@@ -928,7 +964,13 @@ public class JarvisService extends Service {
             case "/status":
                 return "{\"modo\":\"" + modoAtual + "\",\"estado\":\"" + estado + "\",\"visivel\":" + visivel
                         + ",\"bloqueado\":" + bloqueado + ",\"fg\":\"" + esc(fgPkg) + "\",\"escuta\":" + (palavra != null && palavra.escutando()) + ",\"pausada\":" + (escutaPausada || semPython) + ",\"motivo\":\"" + (escutaPausada ? "manual" : semPython ? "sem_python" : "") + "\",\"launcher\":\"" + esc(launcher)
-                        + "\",\"troca_modo_ms\":" + trocaModoMs + ",\"agora_ms\":" + SystemClock.elapsedRealtime() + "}";
+                        + "\",\"troca_modo_ms\":" + trocaModoMs + ",\"agora_ms\":" + SystemClock.elapsedRealtime()
+                        + ",\"palavra_erro\":" + org.json.JSONObject.quote(palavraErro) + "}";
+            case "/log": {  // últimas n linhas do log de erros
+                int n = 50;
+                try { n = Math.max(1, Math.min(500, Integer.parseInt(par.get("n")))); } catch (Exception e) { }
+                return ultimasLinhas(n);
+            }
             case "/falar": {  // fala pelo TextToSpeech do app; o fim vem como evento "fim_fala" (e "inicio_fala")
                 if ("1".equals(par.get("parar"))) { try { if (tts != null) tts.stop(); } catch (Exception e) { } return "{\"ok\":true}"; }
                 String texto = par.get("texto");

@@ -16,10 +16,24 @@ import memoria
 import router
 import voz
 
+LOG_BOLHA = Path(__file__).resolve().parent.parent / "logs" / "bolha.log"
+
+
+def _registrar_erro_bolha(onde, erro):
+    """A bolha nunca derruba a voz, mas o erro fica em logs/bolha.log."""
+    try:
+        LOG_BOLHA.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_BOLHA, "a", encoding="utf-8") as arquivo:
+            arquivo.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} ERRO em {onde}: {type(erro).__name__}: {erro}\n")
+    except OSError:
+        pass
+
+
 try:
     import bolha
-except Exception:  # a bolha é opcional
+except Exception as erro:  # a bolha é opcional
     bolha = None
+    _registrar_erro_bolha("import bolha", erro)
 
 LOG_VOZ = Path(__file__).resolve().parent.parent / "logs" / "voz.jsonl"
 PORTAS = {"modelo:1_5b": 8081, "modelo:3b": 8080}
@@ -45,8 +59,8 @@ def _bolha(funcao, *args):
         return
     try:
         getattr(bolha, funcao)(*args)
-    except Exception:
-        pass
+    except Exception as erro:
+        _registrar_erro_bolha(funcao, erro)
 
 
 def _ok(mensagem):

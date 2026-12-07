@@ -311,6 +311,11 @@ public class PalavraAtivacao {
 
     public int numModelos() { return modelos.size(); }
 
+    private void registrar(String msg) {
+        if (ctx instanceof JarvisService) ((JarvisService) ctx).registrarErro(msg);
+        else Log.w(JarvisService.TAG, msg);
+    }
+
     public synchronized void carregarModelos() {
         modelos.clear();
         java.io.File f = arqModelos();
@@ -325,7 +330,7 @@ public class PalavraAtivacao {
             }
             if (in.available() > 0) { for (int j = 0; j < 96; j++) mu[j] = in.readFloat(); for (int j = 0; j < 96; j++) sg[j] = in.readFloat(); temStats = true; }
             recalcT();
-        } catch (Exception e) { Log.w(JarvisService.TAG, "modelos: " + e); modelos.clear(); }
+        } catch (Exception e) { registrar("modelos do cadastro: " + e); modelos.clear(); }
     }
 
     private synchronized void salvarModelos() {
