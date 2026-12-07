@@ -265,7 +265,9 @@ def _vigiar():
     while True:
         time.sleep(5)
         try:
-            if slot_preso():
+            if not llm_client._pronto(PORTA, 2):  # caiu: sobe de novo, sem bloquear a voz
+                subir_em_segundo_plano()
+            elif slot_preso():
                 reiniciar_servidor(f"slot preso (is_processing > {PRESO_S}s)")
         except Exception as erro:
             _registrar("watchdog_erro", erro=str(erro))
@@ -283,8 +285,9 @@ def _falhou(motivo: str, texto: str, t0: float):
     global _falhas
     _falhas += 1
     _registrar("falha", motivo=motivo, texto=texto, s=round(time.time() - t0, 2), seguidas=_falhas)
-    if _falhas >= FALHAS_SEGUIDAS:
-        reiniciar_servidor(f"{_falhas} falhas seguidas ({motivo})")
+    if _falhas >= FALHAS_SEGUIDAS:  # em segundo plano: a voz não espera o reinício
+        threading.Thread(target=reiniciar_servidor, args=(f"{_falhas} falhas seguidas ({motivo})",),
+                         daemon=True, name="reinicia-0.6B").start()
 
 
 def classificar_acao(texto: str):

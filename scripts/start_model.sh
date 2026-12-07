@@ -33,8 +33,9 @@ esac
 
 [ -z "$ARQ" ] && { echo "Servidores parados ($1)."; exit 0; }
 
-nohup llama-server -m "$MODELS_DIR/$ARQ" --port $PORTA --host 127.0.0.1 \
-  --ctx-size $CTX --parallel 1 --threads 4 > "$LOGS_DIR/server_$PORTA.log" 2>&1 &
+# setsid: o servidor vira líder da própria sessão e sobrevive ao main.py, ao Ctrl+C e ao fim do terminal
+setsid nohup llama-server -m "$MODELS_DIR/$ARQ" --port $PORTA --host 127.0.0.1 \
+  --ctx-size $CTX --parallel 1 --threads 4 > "$LOGS_DIR/server_$PORTA.log" 2>&1 < /dev/null &
 PID=$!
 
 for i in $(seq 1 90); do

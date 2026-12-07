@@ -517,10 +517,16 @@ def main():
             print(f"[bolha] falhou: {erro}; seguindo sem a bolha")
     print("[preparando o classificador de ações...]", flush=True)
     inicio = time.time()
-    erro = camada_acoes.aquecer()  # o 0.6B fica no ar o tempo todo
-    print(f"[0.6B] pronto em {time.time() - inicio:.2f}s", flush=True)
-    if erro:
-        print(erro)
+    # o servidor do 0.6B é independente do Python: aqui só se confere. Se estiver fora, sobe em segundo plano
+    if llm_client._pronto(camada_acoes.PORTA, 2):
+        erro = camada_acoes.aquecer()
+        print(f"[0.6B] pronto em {time.time() - inicio:.2f}s", flush=True)
+        if erro:
+            print(erro)
+    else:
+        camada_acoes.subir_em_segundo_plano()
+        print("[0.6B] fora do ar; subindo em segundo plano (a voz segue sem ele até ficar pronto)", flush=True)
+    camada_acoes.iniciar_watchdog()
     if "--chamar" in sys.argv[1:]:
         modo_chamada()
         return

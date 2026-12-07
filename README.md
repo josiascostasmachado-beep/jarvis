@@ -86,6 +86,14 @@ python3 ~/jarvis/core/main.py --voz --bolha
 ```
 O token do app (`app/.token`) é gerado pelo Python na primeira execução.
 
+## Servidor do classificador (0.6B, porta 8001)
+
+- Ele é **independente do Python**: `scripts/start_model.sh 0_5b` o inicia com `setsid nohup`, em sessão própria. Sobe uma vez e continua no ar quando o `main.py` sai ou leva Ctrl+C.
+- O `main.py` só **confere** `/health`. Se estiver fora, a voz segue sem ele (regra fixa e heurística) e o 0.6B sobe em segundo plano para a próxima fala. Nada espera o modelo.
+- O watchdog (thread do modo de ativação) verifica a cada 5 s: servidor caído → sobe de novo em segundo plano; slot preso por mais de 30 s → reinicia (no máximo 1 vez por minuto). Log em `logs/classificador.jsonl`.
+- Modelos de conversa (1.5B/3B): a voz fala "Deixa eu pensar..." se não houver resposta em 3 s e desiste em 45 s ("Demorei demais, tenta de novo daqui a pouco"); o modelo continua subindo.
+- **Subir com o celular:** o Termux:Boot **não está instalado**. Se instalar (app Termux:Boot, aberto uma vez), basta criar `~/.termux/boot/jarvis.sh` com `termux-wake-lock; bash ~/jarvis/scripts/start_model.sh 0_5b`. Hoje o servidor sobe na primeira fala após o boot.
+
 ## Backup das chaves
 `jarvis-termux.jks`, `jarvis-app.jks` e `app/.senha` estão num pacote criptografado com `gpg --symmetric`:
 `/sdcard/Download/jarvis-chaves.tar.gpg`. **Guarde uma cópia FORA do celular** (Google Drive ou e-mail). A senha do gpg não está em nenhum arquivo — só com o dono. Restaurar:
