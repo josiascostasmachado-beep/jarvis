@@ -208,6 +208,7 @@ public class JarvisService extends Service {
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
+        pool.shutdownNow();
         if (palavra != null) palavra.fechar();
         try { if (tts != null) tts.shutdown(); } catch (Exception e) { }
         tirarJanela();
@@ -747,15 +748,39 @@ public class JarvisService extends Service {
     }
 
     // ------------------------------------------------------------------ servidor HTTP local
+    // limites do servidor HTTP local
+    private static final int MAX_CONEXOES = 4, MAX_LINHA_REQ = 2048, MAX_CABECALHOS = 40, MAX_CABECALHO = 1024, LEITURA_MS = 2000;
+    private final java.util.concurrent.Semaphore vagas = new java.util.concurrent.Semaphore(MAX_CONEXOES);
+    private final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(MAX_CONEXOES);
+
+    /** Lê uma linha com teto de tamanho e prazo total de leitura (contra linhas enormes e conexões que pingam devagar). */
+    private static String lerLinha(BufferedReader in, int max, long prazo) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        int c;
+        while ((c = in.read()) != -1) {
+            if (SystemClock.elapsedRealtime() > prazo) throw new java.net.SocketTimeoutException("leitura lenta");
+            if (c == '\n') { int n = sb.length(); if (n > 0 && sb.charAt(n - 1) == '\r') sb.setLength(n - 1); return sb.toString(); }
+            if (sb.length() >= max) throw new IOException("linha maior que " + max);
+            sb.append((char) c);
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
     private void abrirServidor() {
         new Thread(() -> {
             try {
-                servidor = new ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1"));
+                servidor = new ServerSocket(PORT, 4, InetAddress.getByName("127.0.0.1"));
                 servidor.setReuseAddress(true);
                 Log.i(TAG, "HTTP em 127.0.0.1:" + PORT);
                 while (!servidor.isClosed()) {
                     Socket s = servidor.accept();
-                    new Thread(() -> atender(s), "http").start();
+                    if (!vagas.tryAcquire()) {  // já há MAX_CONEXOES em atendimento: recusa o resto na hora
+                        try { s.close(); } catch (IOException e) { }
+                        continue;
+                    }
+                    try {
+                        pool.execute(() -> { try { atender(s); } finally { vagas.release(); } });
+                    } catch (RuntimeException e) { vagas.release(); try { s.close(); } catch (IOException e2) { } }
                 }
             } catch (IOException e) {
                 Log.w(TAG, "servidor: " + e);
@@ -789,9 +814,10 @@ public class JarvisService extends Service {
 
     private void atender(Socket s) {
         try (Socket sock = s) {
-            sock.setSoTimeout(2000);
+            sock.setSoTimeout(LEITURA_MS);
+            long prazo = SystemClock.elapsedRealtime() + LEITURA_MS;
             BufferedReader in = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
-            String linha = in.readLine();
+            String linha = lerLinha(in, MAX_LINHA_REQ, prazo);
             if (linha == null) return;
             leitorAtual.set(in); sockAtual.set(sock);
             String[] partes = linha.split(" ");
@@ -807,7 +833,8 @@ public class JarvisService extends Service {
             }
             String tokenRecebido = null;  // só pelo cabeçalho X-Jarvis-Token (nunca pela URL)
             String h; int n = 0;
-            while ((h = in.readLine()) != null && !h.isEmpty() && n++ < 40) {
+            while ((h = lerLinha(in, MAX_CABECALHO, prazo)) != null && !h.isEmpty()) {
+                if (++n > MAX_CABECALHOS) throw new IOException("cabeçalhos demais");
                 if (h.regionMatches(true, 0, "X-Jarvis-Token:", 0, 15)) tokenRecebido = h.substring(15).trim();
             }
             String corpo; int codigo = 200;
