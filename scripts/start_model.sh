@@ -39,7 +39,8 @@ EXTRA=()
 if [ "$1" = 0_5b ]; then  # prompt fixo salvo em disco: o aquecimento não reprocessa os exemplos
   N=$(nproc); THREADS=$(( N < 6 ? N : 6 ))  # medido no Helio G99: 6 é o mais rápido; com menos núcleos, só eles
   mkdir -p "$MODELS_DIR/cache_05b"
-  EXTRA=(--slot-save-path "$MODELS_DIR/cache_05b/")
+  # mmap+mlock: o modelo fica travado na RAM; sem isso ele vai para o swap quando o celular fica parado
+  EXTRA=(--slot-save-path "$MODELS_DIR/cache_05b/" --load-mode mmap+mlock)
 fi
 
 setsid nohup llama-server -m "$MODELS_DIR/$ARQ" --port $PORTA --host 127.0.0.1 \
