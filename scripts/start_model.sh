@@ -35,12 +35,15 @@ esac
 
 # setsid: o servidor vira líder da própria sessão e sobrevive ao main.py, ao Ctrl+C e ao fim do terminal
 THREADS=4
-if [ "$1" = 0_5b ]; then  # medido no Helio G99: 6 threads é o mais rápido; com menos núcleos liberados, usa só eles
-  N=$(nproc); THREADS=$(( N < 6 ? N : 6 ))
+EXTRA=()
+if [ "$1" = 0_5b ]; then  # prompt fixo salvo em disco: o aquecimento não reprocessa os exemplos
+  N=$(nproc); THREADS=$(( N < 6 ? N : 6 ))  # medido no Helio G99: 6 é o mais rápido; com menos núcleos, só eles
+  mkdir -p "$MODELS_DIR/cache_05b"
+  EXTRA=(--slot-save-path "$MODELS_DIR/cache_05b/")
 fi
 
 setsid nohup llama-server -m "$MODELS_DIR/$ARQ" --port $PORTA --host 127.0.0.1 \
-  --ctx-size $CTX --parallel 1 --threads $THREADS > "$LOGS_DIR/server_$PORTA.log" 2>&1 < /dev/null &
+  --ctx-size $CTX --parallel 1 --threads $THREADS "${EXTRA[@]}" > "$LOGS_DIR/server_$PORTA.log" 2>&1 < /dev/null &
 PID=$!
 
 for i in $(seq 1 90); do

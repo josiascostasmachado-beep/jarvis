@@ -1,4 +1,5 @@
 """Camada 0.6B: reconhece ações em linguagem natural com o qwen2.5-0.5b."""
+import hashlib
 import json
 import re
 import subprocess
@@ -229,15 +230,59 @@ def interpretar(resposta: str, texto: str):
     return {"acao": acao, "parametros": {}}
 
 
+# ---- cache do prompt fixo em disco (--slot-save-path no start_model.sh): o aquecimento não reprocessa os exemplos
+MODELO = Path(__file__).resolve().parent.parent / "models" / "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+DIR_CACHE = Path(__file__).resolve().parent.parent / "models" / "cache_05b"
+
+
+def _arquivo_cache() -> str:
+    """Nome que muda junto com o prompt ou o modelo: cache velho nunca é reaproveitado."""
+    try:
+        tamanho = MODELO.stat().st_size
+    except OSError:
+        tamanho = 0
+    base = json.dumps([SISTEMA, EXEMPLOS, tamanho], ensure_ascii=False)
+    return f"prompt-{hashlib.sha1(base.encode()).hexdigest()[:12]}.bin"
+
+
+def _slot(operacao: str, arquivo: str) -> dict:
+    req = urllib.request.Request(f"http://127.0.0.1:{PORTA}/slots/0?action={operacao}",
+                                 data=json.dumps({"filename": arquivo}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def restaurar_cache() -> bool:
+    try:
+        return _slot("restore", _arquivo_cache()).get("n_restored", 0) > 0
+    except (OSError, ValueError, AttributeError):
+        return False  # sem arquivo, servidor sem suporte ou arquivo estragado: processa o prompt
+
+
+def salvar_cache() -> None:
+    arquivo = _arquivo_cache()
+    try:
+        _slot("save", arquivo)
+        for velho in DIR_CACHE.glob("prompt-*.bin"):
+            if velho.name != arquivo:
+                velho.unlink()
+    except (OSError, ValueError) as erro:
+        _registrar("cache_nao_salvo", erro=str(erro))
+
+
 def aquecer() -> str:
-    """Sobe o 0.6B e faz uma classificação descartável, para o prompt ficar em cache."""
+    """Sobe o 0.6B e deixa o prompt fixo em cache (do disco, se houver; senão processa e salva)."""
     erro = garantir_classificador()
     if erro:
         return erro
+    restaurado = restaurar_cache()
     try:
         _perguntar("oi")
     except (OSError, ValueError, KeyError, IndexError, TypeError) as erro:
         return f"[0.6B] falha ao aquecer: {erro}"
+    if not restaurado:
+        salvar_cache()
     return ""
 
 
