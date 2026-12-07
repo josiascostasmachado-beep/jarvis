@@ -5,6 +5,7 @@ Fala com o serviço por HTTP em 127.0.0.1:8765, com token em todas as chamadas.
 Se o app não responder, a bolha fica desligada e o Jarvis segue normalmente:
 nenhuma função da API lança exceção nem bloqueia o loop de voz (as chamadas vão para uma fila).
 """
+import collections
 import json
 import logging
 import os
@@ -42,6 +43,59 @@ def _configurar_log():
     log.setLevel(logging.INFO)
 
 
+# um "fala" ou "ativacao" que ninguém leu a tempo não pode virar comando mais tarde
+VALIDADE_S = {"fala": 30.0, "ativacao": 30.0}
+
+
+class Despachante:
+    """Uma fila por tipo de evento: quem espera um tipo nunca consome (nem descarta) os dos outros."""
+
+    def __init__(self, maximo=100):
+        self._cond = threading.Condition()
+        self._filas = collections.defaultdict(lambda: collections.deque(maxlen=maximo))  # tipo -> (ordem, chegada, evento)
+        self._ordem = 0
+
+    def put(self, ev):
+        with self._cond:
+            self._ordem += 1
+            self._filas[ev.get("tipo")].append((self._ordem, time.monotonic(), ev))
+            self._cond.notify_all()
+
+    def _retirar(self, tipos, filtro):
+        """Tira e devolve o evento mais antigo dos tipos pedidos que passe no filtro (None se não houver)."""
+        agora, melhor = time.monotonic(), None
+        for tipo in tipos:
+            fila = self._filas.get(tipo)
+            if not fila:
+                continue
+            validade = VALIDADE_S.get(tipo)
+            while validade and fila and agora - fila[0][1] > validade:
+                log.info("evento vencido, ignorado: %s", fila.popleft()[2])
+            for item in fila:
+                if (filtro is None or filtro(item[2])) and (melhor is None or item[0] < melhor[0][0]):
+                    melhor = (item, fila)
+                    break
+        if melhor is None:
+            return None
+        melhor[1].remove(melhor[0])
+        return melhor[0][2]
+
+    def pegar(self, tipos, timeout=0.0, filtro=None):
+        """Próximo evento dos tipos pedidos, esperando até 'timeout' segundos. None se não chegar."""
+        fim = time.monotonic() + timeout
+        with self._cond:
+            while True:
+                ev = self._retirar(tipos, filtro)
+                resta = fim - time.monotonic()
+                if ev is not None or resta <= 0:
+                    return ev
+                self._cond.wait(resta)
+
+    def limpar(self, tipo):
+        with self._cond:
+            self._filas.pop(tipo, None)
+
+
 class Bolha:
     def __init__(self):
         self.ativa = False
@@ -51,7 +105,7 @@ class Bolha:
         self.envios = []  # /estado enviados: instantes de enfileirar, de iniciar o HTTP e de terminar (epoch s)
         self._estado = "espera"
         self._thread = None
-        self.eventos = queue.Queue()  # fala / erro vindos do reconhecimento do app
+        self.eventos = Despachante()  # eventos do app, uma fila por tipo
 
     # ---- HTTP
     def _chamar(self, rota, _timeout=1.5, **params):
@@ -161,9 +215,8 @@ class Bolha:
                 falhas = 0
                 for ev in r:
                     log.info("evento da bolha: %s", ev)
-                    if ev.get("tipo") in ("fala", "erro", "ativacao", "inicio_fala", "fim_fala"):
-                        ev["_t_recebido"] = time.time()  # instante em que o Python recebeu o evento
-                        self.eventos.put(ev)
+                    ev["_t_recebido"] = time.time()  # instante em que o Python recebeu o evento
+                    self.eventos.put(ev)
             except Exception as erro:
                 falhas += 1
                 log.info("falha na espera de eventos: %s", erro)
@@ -198,13 +251,11 @@ class Bolha:
                 try: self._chamar("/falar", parar="1")
                 except Exception: pass
                 return False
-            try:
-                ev = self.eventos.get(timeout=min(restante, 0.5))
-            except queue.Empty:
+            ev = self.eventos.pegar(("inicio_fala", "fim_fala"), min(restante, 0.5),
+                                    lambda e: e.get("id") == fala_id)
+            if ev is None:
                 if not self.ativa:
                     return None if not comecou else False
-                continue
-            if ev.get("id") != fala_id:
                 continue
             if ev.get("tipo") == "inicio_fala":
                 comecou = True
@@ -245,9 +296,8 @@ class Bolha:
                 if rota == "/eventos":
                     for ev in r:
                         log.info("evento da bolha: %s", ev)  # toque rápido: só registra
-                        if ev.get("tipo") in ("fala", "erro", "ativacao"):
-                            ev["_t_recebido"] = time.time()
-                            self.eventos.put(ev)
+                        ev["_t_recebido"] = time.time()
+                        self.eventos.put(ev)
             except Exception as erro:
                 falhas += 1
                 log.info("falha em %s: %s", rota, erro)
@@ -276,26 +326,22 @@ class Bolha:
         threading.Timer(2.0, volta).start()
 
     # ---- reconhecimento de fala do Google (dentro do app)
-    def aguardar(self, tipos=("fala",), timeout=None):
-        """Próximo evento de reconhecimento dos tipos pedidos, ou None se esgotar o tempo / app caiu."""
+    def aguardar(self, tipos=("fala",), timeout=None, filtro=None):
+        """Próximo evento dos tipos pedidos (ou "erro"), ou None se esgotar o tempo / app caiu."""
         fim = None if timeout is None else time.time() + timeout
         while self.ativa:
             restante = 1.0 if fim is None else min(1.0, fim - time.time())
             if restante <= 0:
                 return None
-            try:
-                ev = self.eventos.get(timeout=restante)
-            except queue.Empty:
-                continue
-            if ev.get("tipo") in tipos or ev.get("tipo") == "erro":
+            ev = self.eventos.pegar(tuple(tipos) + ("erro",), restante, filtro)
+            if ev is not None:
                 return ev
         return None
 
     def escutar(self, timeout=20.0):
         """Um reconhecimento pelo Google: devolve o texto, ou None se não entendeu / falhou."""
         try:
-            while not self.eventos.empty():
-                self.eventos.get_nowait()
+            self.eventos.limpar("fala")  # só o resultado deste pedido interessa
             self._chamar("/escutar")
         except Exception:
             return None
@@ -381,8 +427,8 @@ def retomar_escuta():
     return _b.retomar_escuta()
 
 
-def aguardar(tipos=("fala",), timeout=None):
-    return _b.aguardar(tipos, timeout)
+def aguardar(tipos=("fala",), timeout=None, filtro=None):
+    return _b.aguardar(tipos, timeout, filtro)
 
 
 def escutar(timeout=20.0):

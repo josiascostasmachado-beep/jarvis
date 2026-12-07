@@ -305,9 +305,12 @@ EXTRA_LAT = {}    # campos extras do registro de latência (o script de latênci
 ULTIMA_FALA = {}  # último evento "fala" do app (motor pedido/efetivo, instante do fim da fala)
 
 
-def ouvir_do_app():
-    """O app já está ouvindo o comando (reconhecimento do Google); espera o texto. Sem Whisper."""
-    ev = bolha.aguardar(("fala",), timeout=20)
+def ouvir_do_app(t_det=None):
+    """O app já está ouvindo o comando (reconhecimento do Google); espera o texto. Sem Whisper.
+    t_det: instante da ativação; só vale a fala dela (o "erro" não tem t_det)."""
+    def desta_ativacao(e):
+        return not t_det or e.get("tipo") != "fala" or e.get("t_det") in (t_det, None)
+    ev = bolha.aguardar(("fala",), timeout=20, filtro=desta_ativacao)
     ULTIMA_FALA.clear()
     if not ev or ev.get("tipo") != "fala":
         return None
@@ -392,7 +395,7 @@ def atender_ativacao(ev, latencia=False):
             estado_bloq.append(android_bridge.esta_bloqueado())
         return estado_bloq[0]
     try:
-        registro = atender_por_voz(ouvidor=ouvir_do_app if ev.get('auto') else None, executor=executor_ativacao(bloqueado_fn)) or {}
+        registro = atender_por_voz(ouvidor=(lambda: ouvir_do_app(ev.get('ts'))) if ev.get('auto') else None, executor=executor_ativacao(bloqueado_fn)) or {}
     except KeyboardInterrupt:
         raise
     except Exception as erro:
