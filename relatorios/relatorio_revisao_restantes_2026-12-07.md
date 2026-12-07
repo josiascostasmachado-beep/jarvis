@@ -24,7 +24,7 @@
 - "Broken pipe" aparece no `/log` quando o Python é encerrado no meio de uma consulta. É esperado.
 
 ## 2.7 — pendente
-**A causa não está confirmada.** Não consegui reproduzir nem medir: a janela "Instalar via USB" do Xiaomi cancelou as instalações do APK de medição.
+**A causa não está confirmada.** Não consegui reproduzir nem medir: as instalações do APK de medição falharam com "Install canceled by user", sem você ver janela nenhuma. No log de uma tentativa, a janela de confirmação do Xiaomi é criada e o processo dela (`com.miui.securitycenter`) morre em menos de 1 s; cerca de 25 s depois o Android desiste. Observado em uma tentativa; não sei por que o sistema encerra o processo. Reiniciar o celular é a primeira coisa a tentar.
 
 Na branch:
 - `palavra.parar()`, `palavra.iniciar()`, `fechar()` e `sr.destroy()` vão para uma thread "audio" (a ordem entre parar e iniciar é mantida). O visual continua na thread principal.
@@ -32,7 +32,7 @@ Na branch:
 - Risco a conferir: o Android pede que o `SpeechRecognizer` seja usado na thread principal. Se o `destroy()` em segundo plano der erro, aparece em `/log` como "destroy do reconhecedor".
 - Compila; nunca rodou no aparelho.
 
-Para terminar (tela desbloqueada, tocar em "Instalar" em cada janela):
+Para terminar (tela desbloqueada; se aparecer a janela, tocar em "Instalar"):
 
 ```bash
 cd ~/jarvis && git checkout revisao-2.7-engasgo && cd app
