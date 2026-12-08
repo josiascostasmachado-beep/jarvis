@@ -13,6 +13,9 @@ case "$1" in
   *) echo "Uso: $0 1_5b|0_5b|stop|stop_all"; exit 1 ;;
 esac
 
+# o Jarvis tem prioridade: rebaixa (nice +10) os outros processos do Termux; llama-server e main.py ficam de fora
+python3 "$HOME/jarvis/core/prioridade.py" >> "$LOGS_DIR/prioridade.log" 2>&1
+
 # se o modelo pedido ja esta pronto, nao recarrega
 if [ -n "$ARQ" ] && pgrep -f "^llama-server .*$ARQ .*--port $PORTA" >/dev/null && curl -sf -m 3 "http://127.0.0.1:$PORTA/health" >/dev/null; then
   echo "$1 ja esta pronto na porta $PORTA"; exit 0

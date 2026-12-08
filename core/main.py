@@ -15,6 +15,7 @@ import conversa
 import llm_client
 import mapas
 import memoria
+import prioridade
 import router
 import voz
 
@@ -525,6 +526,11 @@ def modo_chamada():
 
 
 def main():
+    try:  # o Jarvis tem prioridade: os outros processos do Termux cedem CPU (sem root; ver core/prioridade.py)
+        mudados = prioridade.rebaixar_outros()
+        print(f"[prioridade] {len(mudados)} processos do Termux com nice {prioridade.NICE_ALVO}", flush=True)
+    except Exception as erro:
+        print(f"[prioridade] não consegui rebaixar: {erro}", flush=True)
     modo_voz = "--voz" in sys.argv[1:]
     if "--chamar" in sys.argv[1:]:
         sys.argv.append("--bolha")  # chamar o Jarvis aciona o app da bolha
