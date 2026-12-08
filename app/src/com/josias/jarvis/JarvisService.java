@@ -606,8 +606,11 @@ public class JarvisService extends Service {
         aplicarVisual();
     }
 
+    /** Estados em que a escuta da palavra fica desligada (o microfone já foi solto antes de qualquer reconhecimento). */
+    private static boolean escutaSuspensa(String e) { return "pensando".equals(e) || "falando".equals(e); }
+
     private void tentarEscuta() {
-        if (palavra == null || escutaPausada || semPython || aguardandoPython) return;
+        if (palavra == null || escutaPausada || semPython || aguardandoPython || escutaSuspensa(estado)) return;
         if (!palavra.escutando()) Log.i(TAG, palavra.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
     }
 
@@ -628,7 +631,7 @@ public class JarvisService extends Service {
     /** Palavra detectada: bolha em 'ouvindo', vibração curta, evento, e o microfone é liberado na hora. */
     private void aoDetectar(float score) {
         Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
-        if (aguardandoPython || escutaPausada || "falando".equals(estado)) return;
+        if (aguardandoPython || escutaPausada || escutaSuspensa(estado)) return;
         if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
         long t0 = SystemClock.elapsedRealtime();
         tDet = System.currentTimeMillis(); tIniRec = tPronto = tIniFala = tFimFala = 0;
@@ -906,12 +909,15 @@ public class JarvisService extends Service {
                 ui.post(() -> {
                     aplicarVisual();
                     if (palavra != null) palavra.ignorar("falando".equals(nome));  // não se ativa com a própria voz
+                    if (escutaSuspensa(nome) && palavra != null) palavra.parar();  // pensando/falando: microfone solto, sem escuta da palavra
                     if (aguardandoPython) {
                         houveEstadoPython = true;
                         if ("espera".equals(nome)) {  // o Python terminou: volta a escutar depois de 3 s
                             aguardandoPython = false;
                             ui.postDelayed(this::tentarEscuta, 3000);
                         }
+                    } else if ("espera".equals(nome)) {  // sem ativação em curso (o microfone foi solto no pensando/falando): volta já
+                        ui.post(this::tentarEscuta);
                     }
                 });
                 return "{\"ok\":true}";
