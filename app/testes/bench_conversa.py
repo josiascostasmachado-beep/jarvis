@@ -81,9 +81,9 @@ def post(caminho, corpo, timeout=300):
         {"Content-Type": "application/json"}), timeout=timeout)
 
 
-def perguntar(modo, pergunta, max_tokens):
+def perguntar(modo, pergunta, max_tokens, extra=None):
     corpo = {"messages": mensagens(modo, pergunta), "max_tokens": max_tokens, "temperature": 0.7, "seed": 42,
-             "stream": True, "cache_prompt": True, "timings_per_token": True}
+             "stream": True, "cache_prompt": True, "timings_per_token": True, **(extra or {})}
     t0, ttft, t_frase, texto, tempos = time.time(), None, None, "", {}
     with post("/v1/chat/completions", corpo) as r:
         for linha in r:
@@ -132,7 +132,7 @@ def bateria(cfg, saida):
         carga = time.time() - inicio
         modo, max_tokens = cfg.get("modo", "voz"), 256 if cfg.get("modo") == "antes" else 120
         t0 = time.time()
-        perguntar(modo, "oi", 1)
+        perguntar(modo, "oi", 1, cfg.get("corpo_extra"))
         aquecimento = time.time() - t0
         restaurado_s = None
         if cfg.get("cache"):  # salva o prompt fixo, zera o servidor e mede a volta pelo disco
@@ -142,7 +142,7 @@ def bateria(cfg, saida):
             post("/slots/0?action=restore", {"filename": "p.bin"}).read()
             perguntar(modo, "oi", 1)
             restaurado_s = round(time.time() - t0, 2)
-        respostas = [perguntar(modo, p, max_tokens) for p, _ in PERGUNTAS[:cfg.get("perguntas", 20)]]
+        respostas = [perguntar(modo, p, max_tokens, cfg.get("corpo_extra")) for p, _ in PERGUNTAS[:cfg.get("perguntas", 20)]]
         factuais = [bool(re.search(r, x["resposta"], re.I)) for (_, r), x in zip(PERGUNTAS, respostas) if r]
         # o classificador continua na memória?
         p05 = pid_da_porta(8001)
