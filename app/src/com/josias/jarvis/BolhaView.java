@@ -26,6 +26,7 @@ public class BolhaView extends View {
     public static final float ESCALA_HOME = 2.6f;
     static final int FPS_ATIVO_MS = 100;  // ~10 fps nos estados ativos (teto pedido: 30 fps; ver relatório)
     static final int FPS_ESPERA_MS = 500; // 2 fps na respiração
+    static final int FPS_PENSANDO_MS = 83; // ~12 fps no "pensando" (só o arco gira; os outros estados ativos seguem em ~10 fps)
 
     public interface Toque { boolean aoTocar(MotionEvent e); }
 
@@ -113,10 +114,14 @@ public class BolhaView extends View {
         @Override public void run() {
             if (!rodando) return;
             invalidate();
-            if (!estatico()) postDelayed(this, "espera".equals(estado) ? FPS_ESPERA_MS : FPS_ATIVO_MS);
+            if (!estatico()) postDelayed(this, intervaloQuadro());
             else rodando = false;  // estático: nada a animar
         }
     };
+
+    private int intervaloQuadro() {
+        return "espera".equals(estado) ? FPS_ESPERA_MS : "pensando".equals(estado) ? FPS_PENSANDO_MS : FPS_ATIVO_MS;
+    }
 
     private void reiniciarLoop() {
         removeCallbacks(tick);
