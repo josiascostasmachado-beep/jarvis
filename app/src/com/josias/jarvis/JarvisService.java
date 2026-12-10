@@ -118,6 +118,12 @@ public class JarvisService extends Service {
     private final java.util.concurrent.atomic.AtomicInteger esperando = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean saiu = false;
     static final long ESPERA_LONGA_MS = 10000;
+    /** O serviço em execução (null se parado): a tela do app (MainActivity) lê o estado por aqui. */
+    static volatile JarvisService instancia;
+    boolean pythonConectado() { return pythonVivo(); }
+    boolean escutaEstaPausada() { return escutaPausada; }
+    void definirEscuta(boolean ativa) { ui.post(() -> pausarEscuta(!ativa)); }
+
     private boolean pythonVivo() {
         if (saiu) return false;
         return esperando.get() > 0 || (ultimoEventos > 0 && SystemClock.elapsedRealtime() - ultimoEventos <= HEARTBEAT_MS);
@@ -181,6 +187,7 @@ public class JarvisService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instancia = this;
         iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         dens = getResources().getDisplayMetrics().density;
@@ -236,6 +243,7 @@ public class JarvisService extends Service {
 
     @Override
     public void onDestroy() {
+        instancia = null;
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
@@ -257,6 +265,8 @@ public class JarvisService extends Service {
         Notification n = new Notification.Builder(this, "jarvis")
                 .setSmallIcon(Icon.createWithBitmap(b))
                 .setContentTitle("Jarvis")
+                .setContentIntent(android.app.PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                        android.app.PendingIntent.FLAG_IMMUTABLE))  // tocar na notificação abre a tela do Jarvis
                 .setOngoing(true)
                 .build();
         try {
@@ -1081,6 +1091,18 @@ public class JarvisService extends Service {
                 String r = pa.calibrar();
                 prefs.edit().putFloat("dist", pa.limiar).apply();
                 return r;
+            }
+            case "/api": {  // API escolhida na tela do app; o Python lê a cada pergunta (a chave só sai com o token)
+                SharedPreferences a = getSharedPreferences(MainActivity.PREFS_API, MODE_PRIVATE);
+                try {
+                    return new org.json.JSONObject()
+                            .put("uso", a.getString("uso", "local"))
+                            .put("nome", a.getString("nome", ""))
+                            .put("url", a.getString("url", ""))
+                            .put("modelo", a.getString("modelo", ""))
+                            .put("chave", a.getString("chave", ""))
+                            .toString();
+                } catch (org.json.JSONException e) { return "{\"uso\":\"local\"}"; }
             }
             case "/parar":
                 ui.post(this::stopSelf);

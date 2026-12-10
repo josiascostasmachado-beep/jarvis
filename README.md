@@ -86,6 +86,15 @@ Termux e seus plugins devem ser assinados **com a mesma chave**, para a família
 6. Conceda as permissões do Termux:API (microfone etc.).
 
 ### 7. Subir e rodar
+**Pelo app (sem abrir o Termux):** toque no ícone **Jarvis** → *Ligar Jarvis*. O app pede ao Termux (intent `RUN_COMMAND`) para rodar `scripts/jarvis.sh ligar`, que sobe o `main.py --voz --bolha` em segundo plano (saída em `logs/jarvis.out`). Uma vez só, no Termux:
+```bash
+echo "allow-external-apps = true" >> ~/.termux/termux.properties && termux-reload-settings
+```
+e conceda no app a permissão "Executar comandos no Termux" (o `install.sh` já faz isso).
+
+**Troca de API:** no cartão *Cérebro da conversa* escolha o modelo do celular, a API só nas perguntas difíceis ou a API sempre, e o provedor (Gemini, Groq, OpenRouter, OpenAI ou um VPS, todos no formato OpenAI). A chave fica guardada no app; o Python a lê pela rota `/api` a cada pergunta (`core/provedor.py`), então a troca vale na hora. Se a API falhar, responde o 1.5B.
+
+À mão, como antes:
 ```bash
 ~/jarvis/scripts/start_model.sh 0_5b     # classificador sempre no ar (porta 8001)
 python3 ~/jarvis/core/main.py --voz --bolha
