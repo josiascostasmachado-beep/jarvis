@@ -7,6 +7,7 @@ from pathlib import Path
 
 import llm_client
 import memoria
+import tarefas
 
 PORTA = 8081
 MODELO = Path(__file__).resolve().parent.parent / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
@@ -38,7 +39,14 @@ def mensagens(pergunta, trocas=None, perfil=None):
         historico[:0] = [{"role": "user", "content": troca["pergunta"]},
                          {"role": "assistant", "content": troca["resposta"]}]
     atual = f"(Sobre Josias: {perfil})\n{pergunta}" if perfil else pergunta
+    if FALA_DE_MENSAGENS.search(tarefas.normalizar(pergunta)):  # só quando a pergunta é sobre isso: cada token custa no 1.5B
+        coletado = tarefas.resumo_coletas()
+        if coletado:
+            atual = f"(Últimas notificações coletadas: {coletado})\n{atual}"
     return [{"role": "system", "content": SISTEMA}, *historico, {"role": "user", "content": atual}]
+
+
+FALA_DE_MENSAGENS = re.compile(r"\b(?:whatsapp|zap|email|mensage\w*|recado\w*|notificac\w*|me mandou|mandaram)\b")
 
 
 def _perfil():

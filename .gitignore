@@ -57,6 +57,9 @@ proot*/
 
 # dados pessoais de uso
 memory/historico.jsonl
+memory/tarefas.json
+memory/tarefas.*.json
+memory/coletas/
 memory/*backup*
 
 # artefatos de teste
