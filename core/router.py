@@ -6,6 +6,7 @@ from pathlib import Path
 
 import camada_acoes
 import clima
+import loop_trabalho
 import tarefas
 
 
@@ -60,6 +61,8 @@ def classificar(query: str) -> str:
     # lista de tarefas antes de tudo: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
     if tarefas.eh_comando(query):
         return Rota("acao:tarefa")
+    if loop_trabalho.eh_comando(query):
+        return Rota("acao:trabalho")
 
     # Camada 0: regex de ação (prioridade máxima)
     # clima vem antes: "vai chover no próximo sábado" casaria com o "próximo" da mídia
