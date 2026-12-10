@@ -14,5 +14,6 @@ r "/system/bin/cmd appops set $PKG 10008 allow"            # autoinício (Xiaomi
 r "/system/bin/cmd appops set $PKG RUN_ANY_IN_BACKGROUND allow"
 r "/system/bin/pm grant $PKG android.permission.POST_NOTIFICATIONS"
 r "/system/bin/pm grant $PKG android.permission.RECORD_AUDIO"
+r "/system/bin/pm grant $PKG com.termux.permission.RUN_COMMAND"   # botão Ligar/Desligar do app
 r "/system/bin/cmd deviceidle whitelist +$PKG"
 echo "ok"

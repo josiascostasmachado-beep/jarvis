@@ -75,13 +75,13 @@ def classificar(query: str) -> str:
     if achado:
         return Rota(f"acao:{achado['acao']}", achado["parametros"])
 
-    # Camada 1: conversa. A "complexidade" só é registrada: será o critério para mandar à nuvem quando houver uma API
+    # Camada 1: conversa. A "complexidade" decide se vai para a API quando o app está em "API só nas perguntas difíceis"
     num_palavras = len(q.split())
     eh_complexa = num_palavras > 25 or any(
         palavra in q for palavra in PALAVRAS_COMPLEXIDADE
     )
     _registrar_conversa(query, eh_complexa, num_palavras)
-    return "modelo:1_5b"
+    return Rota("modelo:1_5b", {"complexa": eh_complexa})  # complexa: a API do app pode responder (ver provedor.py)
 
 
 def _registrar_conversa(texto: str, complexa: bool, palavras: int) -> None:

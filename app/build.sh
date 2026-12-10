@@ -15,7 +15,8 @@ CLASSES=$(find "$B/classes" -name '*.class')
 java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SDK/android.jar" \
      --output "$B/dex" $CLASSES $ORT; t "d8"
 
-aapt2 link --manifest AndroidManifest.xml -I "$SDK/android.jar" -A assets \
+aapt2 compile --dir res -o "$B/res.zip"; t "aapt2 compile"   # ícone do app
+aapt2 link --manifest AndroidManifest.xml -I "$SDK/android.jar" -A assets "$B/res.zip" \
      --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name 1.0 \
      -o "$B/base.apk"; t "aapt2 link"
 

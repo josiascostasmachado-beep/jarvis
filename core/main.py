@@ -16,6 +16,7 @@ import llm_client
 import mapas
 import memoria
 import prioridade
+import provedor
 import router
 import voz
 
@@ -208,12 +209,12 @@ def processar(texto):
         acao = rota.split(":", 1)[1]
         return dizer(f"[ação reconhecida: {acao}, execução ainda não implementada]")
 
-    resposta = _conversar(PORTAS[rota], texto)
+    resposta = _conversar(PORTAS[rota], texto, parametros.get("complexa", False))
     if resposta is None:
         print(AVISO_DEMOROU)
         return AVISO_DEMOROU
     print(resposta)
-    memoria.salvar_troca(texto, resposta, rota.split(":", 1)[1])
+    memoria.salvar_troca(texto, resposta, provedor.ultimo)
     return resposta
 
 
@@ -225,7 +226,7 @@ _por_voz = False       # só o atendimento por voz fala os avisos
 _falado_em = None      # instante em que a conversa começou a ser falada aos trechos
 
 
-def _conversar(porta, texto):
+def _conversar(porta, texto, complexa=False):
     """Gera em streaming; na voz, fala cada trecho assim que ele fecha, enquanto o resto é gerado.
     Sem nada em 3 s, fala "Deixa eu pensar..."; em 45 s desiste e devolve None."""
     global _falado_em
@@ -233,7 +234,8 @@ def _conversar(porta, texto):
 
     def gerar():
         try:
-            for trecho in conversa.trechos(llm_client.stream(porta, conversa.mensagens(texto))):
+            # a API escolhida no app ou o modelo local da porta (ver provedor.py)
+            for trecho in conversa.trechos(provedor.stream_conversa(conversa.mensagens(texto), complexa, porta)):
                 fila.put(trecho)
         finally:
             fila.put(None)
