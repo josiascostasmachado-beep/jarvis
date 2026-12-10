@@ -610,7 +610,7 @@ public class JarvisService extends Service {
     private static boolean escutaSuspensa(String e) { return "pensando".equals(e) || "falando".equals(e); }
 
     private void tentarEscuta() {
-        if (palavra == null || escutaPausada || semPython || aguardandoPython || escutaSuspensa(estado)) return;
+        if (palavra == null || escutaPausada || semPython || aguardandoPython || recAtivo || escutaSuspensa(estado)) return;  // recAtivo: o reconhecimento do comando está com o microfone
         if (!palavra.escutando()) Log.i(TAG, palavra.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
     }
 
@@ -1002,7 +1002,7 @@ public class JarvisService extends Service {
             case "/escutar": {
                 String m = par.containsKey("modo") ? par.get("modo") : prefs.getString("rec", "ondevice");
                 if (par.containsKey("modo") && "1".equals(par.get("fixar"))) prefs.edit().putString("rec", m).apply();
-                ui.post(() -> escutarComando(m));
+                ui.post(() -> { if (palavra != null) palavra.parar(); escutarComando(m); });  // solta o microfone da palavra antes (conversa seguida / Enter)
                 return "{\"ok\":true,\"modo\":\"" + m + "\"}";
             }
             case "/python": {  // o Python avisa que vai sair (vivo=0): solta o microfone na hora, sem esperar os 5 s

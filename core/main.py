@@ -263,9 +263,10 @@ def _conversar(porta, texto):
     return " ".join(partes) or None
 
 
-def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
+def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None, estado_final="espera"):
     """Uma fala: ouve, executa pelo mesmo caminho do texto e responde falando.
-    texto_inicial: o que já foi dito junto com a chamada ("Jarvis, abre o Netflix"), sem ouvir de novo."""
+    texto_inicial: o que já foi dito junto com a chamada ("Jarvis, abre o Netflix"), sem ouvir de novo.
+    estado_final: estado da bolha no fim ("ouvindo" quando a conversa segue sem a palavra de ativação)."""
     global _por_voz, _falado_em
     _por_voz = True
     _falado_em = None
@@ -305,7 +306,7 @@ def atender_por_voz(texto_inicial=None, ouvidor=None, executor=None):
             registro["falou"] = voz.falar(resposta)
     finally:
         registro["t_tts_fim"] = time.time()
-        _bolha("estado", "espera")
+        _bolha("estado", estado_final)
     LOG_VOZ.parent.mkdir(parents=True, exist_ok=True)
     with open(LOG_VOZ, "a", encoding="utf-8") as arquivo:
         arquivo.write(json.dumps(registro, ensure_ascii=False) + "\n")
@@ -424,6 +425,44 @@ def _registrar_detalhe(ev, registro, t_ini):
         print(f"[latência] não registrou o detalhe: {erro}", flush=True)
 
 
+# ---- conversa seguida: depois da resposta, ouve de novo sem precisar dizer "Jarvis" ----
+SEGUIR = os.environ.get("JARVIS_SEGUIR", "1") != "0" and "--sem-seguimento" not in sys.argv[1:]
+SEGUIR_MAX = int(os.environ.get("JARVIS_SEGUIR_MAX", "5"))         # falas seguidas, no máximo, por ativação
+SEGUIR_ESPERA_S = float(os.environ.get("JARVIS_SEGUIR_ESPERA", "15"))  # tempo para ouvir a próxima fala
+ENCERRAR_CONVERSA = re.compile(
+    r"^\s*(obrigad[oa]|valeu|(é |e )?s[oó] isso|tchau|at[eé] (mais|logo)|pode (parar|ir)|chega|era isso)\b",
+    re.IGNORECASE)
+
+
+def _seguir_conversa(executor, t_det=None):
+    """Ouve as próximas falas sem a palavra de ativação. Para no silêncio, num "obrigado/tchau", no "para de ouvir"
+    ou depois de SEGUIR_MAX falas. A bolha fica em "ouvindo" entre as falas e volta a "espera" no fim."""
+    feitas = []
+    try:
+        for n in range(1, SEGUIR_MAX + 1):
+            _bolha("estado", "ouvindo")
+            print(f"[conversa] ouvindo sem a palavra ({n}/{SEGUIR_MAX})...", flush=True)
+            texto = bolha.escutar(timeout=SEGUIR_ESPERA_S) if bolha is not None else None
+            if not texto:
+                print("[conversa] silêncio: volta a esperar 'Jarvis'", flush=True)
+                break
+            texto = CHAMADA.sub("", texto).strip() or texto
+            if ENCERRAR_CONVERSA.search(texto):
+                print(f"[conversa] encerrada: {texto!r}", flush=True)
+                break
+            ultima = n == SEGUIR_MAX
+            registro = atender_por_voz(texto_inicial=texto, executor=executor,
+                                       estado_final="espera" if ultima else "ouvindo") or {}
+            feitas.append(registro)
+            _registrar_ativacao({"ts": datetime.now().isoformat(timespec="seconds"), "seguimento": n, "t_det": t_det,
+                                 "comando": registro.get("transcrito"), "resposta": registro.get("resposta")})
+            if str(registro.get("resposta") or "").startswith("Pronto, parei de ouvir"):
+                break
+    finally:
+        _bolha("estado", "espera")
+    return feitas
+
+
 def atender_ativacao(ev, latencia=False):
     """Uma ativação por "Jarvis": ouve o comando no app, executa, fala, registra em ativacao.jsonl (e em latencia.jsonl se pedido)."""
     t0 = time.time()
@@ -431,12 +470,16 @@ def atender_ativacao(ev, latencia=False):
     registro = {}
     estado_bloq = []
     ULTIMA_FALA.clear(); TEMPOS.clear()
+    seguir = False
     def bloqueado_fn():
         if not estado_bloq:
             estado_bloq.append(android_bridge.esta_bloqueado())
         return estado_bloq[0]
     try:
-        registro = atender_por_voz(ouvidor=(lambda: ouvir_do_app(ev.get('ts'))) if ev.get('auto') else None, executor=executor_ativacao(bloqueado_fn)) or {}
+        seguir = SEGUIR and not latencia and bolha is not None
+        registro = atender_por_voz(ouvidor=(lambda: ouvir_do_app(ev.get('ts'))) if ev.get('auto') else None,
+                                   executor=executor_ativacao(bloqueado_fn),
+                                   estado_final="ouvindo" if seguir else "espera") or {}
     except KeyboardInterrupt:
         raise
     except Exception as erro:
@@ -449,6 +492,16 @@ def atender_ativacao(ev, latencia=False):
                          "ondevice_disponivel": ULTIMA_FALA.get("ondevice_disponivel"),
                          "total_s": round(time.time() - t0, 2)})
     _registrar_detalhe(ev, registro, t0)
+    if seguir and not str(registro.get("resposta") or "").startswith("Pronto, parei de ouvir"):
+        try:  # a cada fala o bloqueio é lido de novo (pode mudar no meio da conversa)
+            _seguir_conversa(executor_ativacao(android_bridge.esta_bloqueado), ev.get("ts"))
+        except KeyboardInterrupt:
+            raise
+        except Exception as erro:
+            print(f"[conversa] erro ao seguir: {erro}")
+            _bolha("estado", "espera")
+    elif seguir:
+        _bolha("estado", "espera")
     if latencia:
         linha = _linha_latencia(ev, registro, t0)
         _registrar_latencia(linha)
@@ -558,6 +611,26 @@ def main():
     if modo_voz and bolha is not None and getattr(bolha._b, "ativa", False) and "--sem-ativacao" not in sys.argv[1:]:
         modo_ativacao()
         return
+    ouvidor = None
+    restaurar_escuta = False
+    if modo_voz and bolha is not None and getattr(bolha._b, "ativa", False):
+        # sem a palavra de ativação: o Enter abre o reconhecimento do Google no app (o mesmo que funciona no modo
+        # ativação). O termux-speech-to-text volta vazio neste aparelho e o Whisper é lento.
+        try:
+            restaurar_escuta = bolha._b._chamar("/status").get("motivo") != "manual"
+        except Exception:
+            restaurar_escuta = False
+        bolha.pausar_escuta()  # a escuta da palavra solta o microfone para o reconhecimento
+        ouvidor = lambda: bolha.escutar(timeout=20)
+        print("[voz] modo sem palavra de ativação: Enter para falar (reconhecimento do app)", flush=True)
+    try:
+        _loop_teclado(modo_voz, ouvidor)
+    finally:
+        if restaurar_escuta:
+            bolha.retomar_escuta()
+
+
+def _loop_teclado(modo_voz, ouvidor=None):
     while True:
         try:
             texto = input("[Enter para falar] > " if modo_voz else "> ").strip()
@@ -574,7 +647,7 @@ def main():
             if texto:  # digitar continua valendo no modo de voz
                 processar(texto)
             else:
-                atender_por_voz()
+                atender_por_voz(ouvidor=ouvidor)
         except KeyboardInterrupt:
             print("\n[interrompido]")
 
