@@ -18,6 +18,7 @@ import memoria
 import prioridade
 import provedor
 import router
+import tarefas
 import voz
 
 LOG_BOLHA = Path(__file__).resolve().parent.parent / "logs" / "bolha.log"
@@ -161,8 +162,16 @@ def _acao_midia(texto):
     return "play_pause"
 
 
+OCUPADO = threading.RLock()  # um atendimento por vez; o agendador de recorrências só roda com ela livre
+
+
 def processar(texto):
     """Classifica, executa e imprime. Retorna a resposta, para ser falada."""
+    with OCUPADO:  # reentrante: os passos de uma tarefa voltam a passar por aqui
+        return _processar(texto)
+
+
+def _processar(texto):
     t0 = time.time()
     rota = router.classificar(texto)
     TEMPOS["classificacao_s"] = round(time.time() - t0, 3)
@@ -184,6 +193,9 @@ def processar(texto):
 
     if rota == "acao:continuar_netflix":
         return continuar_netflix()
+
+    if rota == "acao:tarefa":
+        return dizer(tarefas.responder(texto, processar))
 
     if rota == "acao:hora_atual":
         return _ok(dizer(android_bridge.hora_atual()))
@@ -607,6 +619,14 @@ def main():
         print("[0.6B] fora do ar; subindo em segundo plano (a voz segue sem ele até ficar pronto)", flush=True)
     camada_acoes.iniciar_watchdog()
     threading.Thread(target=conversa.aquecer, daemon=True, name="aquecer-conversa").start()
+    try:  # lista de tarefas: avisa o que ficou pela metade e liga as recorrências
+        for tarefa in tarefas.pendentes():
+            feitos = sum(p["estado"] == "feito" for p in tarefa["passos"])
+            print(f"[tarefas] {tarefa['id']} pela metade ({feitos}/{len(tarefa['passos'])}): {tarefa['titulo']}", flush=True)
+        tarefas.iniciar_agendador(processar, OCUPADO)
+        print(f"[tarefas] {len(tarefas.recorrencias())} recorrências ativas", flush=True)
+    except Exception as erro:
+        print(f"[tarefas] agendador não iniciou: {erro}", flush=True)
     if "--chamar" in sys.argv[1:]:
         modo_chamada()
         return
