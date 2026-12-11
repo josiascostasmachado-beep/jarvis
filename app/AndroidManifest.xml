@@ -11,14 +11,19 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- ligar/desligar o Jarvis pelo app: o Termux roda scripts/jarvis.sh (exige allow-external-apps no Termux) -->
-    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
-
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
-        <package android:name="com.termux" />
+        <!-- apps com ícone no lançador: abrir qualquer app pelo nome -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -26,6 +31,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/rede"
         android:usesCleartextTraffic="false">
 
         <!-- exportado só para o shell (rish2) conseguir iniciar; android.permission.DUMP é do shell,
@@ -39,6 +45,38 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Bolha flutuante do assistente por cima de outros apps" />
         </service>
+
+        <!-- olhos e mãos do Jarvis na tela (no lugar do Shizuku) -->
+        <service
+            android:name=".JarvisAcessibilidade"
+            android:exported="true"
+            android:label="Jarvis"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/acessibilidade" />
+        </service>
+
+        <!-- notificações (coleta de WhatsApp/e-mail) e sessão de mídia ativa (no lugar do Termux:API) -->
+        <service
+            android:name=".JarvisNotificacoes"
+            android:exported="true"
+            android:label="Jarvis"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- depois de reiniciar o celular: notificação "toque para ligar o Jarvis" -->
+        <receiver android:name=".InicioReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- tela do ícone: ativação, API da conversa e permissões -->
         <activity

@@ -37,15 +37,13 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Tela do Jarvis (ícone na gaveta de apps): ligar/desligar sem abrir o Termux, escolher a API da conversa
- * e conferir as permissões. Ligar e desligar mandam o Termux rodar scripts/jarvis.sh pelo intent RUN_COMMAND.
- * A API escolhida fica nas preferências "api"; o Python a lê pela rota /api do serviço a cada pergunta.
+ * Tela do Jarvis (ícone na gaveta de apps): ligar/desligar o serviço (o Jarvis roda inteiro dentro do app,
+ * sem Termux), escolher a API da conversa e liberar o que ele precisa (acessibilidade, notificações...).
+ * A API escolhida fica nas preferências "api" e o cérebro (cerebro/Conversa.java) a lê a cada pergunta.
  */
 public class MainActivity extends Activity {
     static final String PREFS_API = "api";
-    static final String PERM_TERMUX = "com.termux.permission.RUN_COMMAND";
-    static final String SCRIPT = "/data/data/com.termux/files/home/jarvis/scripts/jarvis.sh";
-    static final long ESPERA_LIGAR_MS = 40000;
+    static final long ESPERA_LIGAR_MS = 8000;
 
     private static final int FUNDO = 0xFF060B14, CARTAO = 0xFF0E1A2A, CIAN = 0xFF3DD9FF, TEXTO = 0xFFE6EEF6,
             SUAVE = 0xFFA9BDD1, AMBAR = 0xFFFFB547, VERDE = 0xFF7CF0B0, VERMELHO = 0xFFFF6B6B;
@@ -112,7 +110,7 @@ public class MainActivity extends Activity {
         LinearLayout cartaoApi = cartao(raiz, "Cérebro da conversa");
         cartaoApi.addView(texto("Ações (abrir app, wifi, mídia) continuam no celular. Isto escolhe quem responde as perguntas.", 13, SUAVE));
         uso = new RadioGroup(this);
-        uso.addView(radio("local", "Só o modelo do celular (1.5B, offline)"));
+        uso.addView(radio("local", "Só o modelo do celular (opcional, ainda não incluído)"));
         uso.addView(radio("complexas", "API só nas perguntas difíceis"));
         uso.addView(radio("nuvem", "API em todas as perguntas"));
         cartaoApi.addView(uso, cheio(dp(8)));
@@ -156,12 +154,36 @@ public class MainActivity extends Activity {
         Button pedir = botao("Conceder permissões", false);
         pedir.setOnClickListener(v -> pedirPermissoes());
         conf.addView(pedir, cheio(dp(10)));
-        conf.addView(texto("No Termux, uma vez só:\n"
-                + "echo \"allow-external-apps = true\" >> ~/.termux/termux.properties\n"
-                + "termux-reload-settings\n\n"
-                + "O Shizuku precisa estar ativo: é por ele que o Python mostra a bolha e executa as ações.", 13, SUAVE), cheio(dp(12)));
+        Button acess = botao("Ligar a acessibilidade do Jarvis", false);
+        acess.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        conf.addView(acess, cheio(dp(8)));
+        Button notifs = botao("Liberar acesso às notificações", false);
+        notifs.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        conf.addView(notifs, cheio(dp(8)));
+        Button bateria = botao("Tirar a restrição de bateria", false);
+        bateria.setOnClickListener(v -> pedirSemRestricaoDeBateria());
+        conf.addView(bateria, cheio(dp(8)));
+        Button uso = botao("Liberar acesso ao uso de apps", false);
+        uso.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        conf.addView(uso, cheio(dp(8)));
+        Button auto = botao("Início automático (Xiaomi/HyperOS)", false);
+        auto.setOnClickListener(v -> abrirInicioAutomatico());
+        conf.addView(auto, cheio(dp(8)));
+        Button infoApp = botao("Abrir os ajustes do app (configurações restritas)", false);
+        infoApp.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        conf.addView(infoApp, cheio(dp(8)));
+        conf.addView(texto("A acessibilidade é o que deixa o Jarvis ver a tela e tocar nela (no lugar do Shizuku). "
+                + "Se o Android disser \"configuração restrita\", abra os ajustes do app, toque nos três pontos e escolha "
+                + "\"Permitir configurações restritas\". Nada de Termux é necessário.", 13, SUAVE), cheio(dp(12)));
 
         carregarTela();
+        if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
+    }
+
+    @Override
+    protected void onNewIntent(Intent it) {
+        super.onNewIntent(it);
+        if (it != null && it.getBooleanExtra("ligar", false)) ui.post(this::ligar);
     }
 
     @Override
@@ -180,27 +202,23 @@ public class MainActivity extends Activity {
     private final Runnable atualizar = new Runnable() {
         public void run() {
             JarvisService s = JarvisService.instancia;
-            boolean conectado = s != null && s.pythonConectado();
+            boolean conectado = s != null;
             long agora = SystemClock.elapsedRealtime();
             boolean ligando = !conectado && pedidoLigarEm > 0 && agora - pedidoLigarEm < ESPERA_LIGAR_MS;
-            boolean desligando = pedidoDesligarEm > 0 && agora - pedidoDesligarEm < 5000 && conectado;
             if (conectado) pedidoLigarEm = 0;
 
-            if (desligando) {
-                status.setText("Desligando…"); status.setTextColor(AMBAR); dica.setText("");
-            } else if (conectado) {
+            if (conectado) {
                 boolean pausada = s.escutaEstaPausada();
                 status.setText(pausada ? "● Ligado (escuta pausada)" : "● Ligado, esperando \"Jarvis\"");
                 status.setTextColor(pausada ? AMBAR : VERDE);
-                dica.setText("Pode fechar esta tela; o Jarvis continua rodando.");
+                String falta = faltaAlgo();
+                dica.setText(falta.isEmpty() ? "Pode fechar esta tela; o Jarvis continua rodando." : falta);
             } else if (ligando) {
-                status.setText("Ligando…"); status.setTextColor(AMBAR);
-                dica.setText("O Termux está subindo o Python e os modelos (até ~30 s).");
+                status.setText("Ligando…"); status.setTextColor(AMBAR); dica.setText("");
             } else {
                 status.setText("○ Desligado"); status.setTextColor(SUAVE);
-                dica.setText(pedidoLigarEm > 0
-                        ? "Não conectou. Confira o Shizuku ativo, o allow-external-apps no Termux e o log em ~/jarvis/logs/jarvis.out."
-                        : "Toque em Ligar: o Termux roda o Jarvis em segundo plano.");
+                dica.setText(pedidoLigarEm > 0 ? "Não consegui ligar. Confira o microfone e a permissão de sobreposição abaixo."
+                        : "Toque em Ligar. O Jarvis roda inteiro dentro do app.");
             }
             botaoLigar.setText(conectado || ligando ? "Desligar Jarvis" : "Ligar Jarvis");
             escuta.setEnabled(conectado);
@@ -212,61 +230,83 @@ public class MainActivity extends Activity {
         }
     };
 
+    /** O que ainda falta liberar para o Jarvis funcionar por inteiro ("" se está tudo certo). */
+    private String faltaAlgo() {
+        if (JarvisAcessibilidade.instancia == null) return "Falta ligar a acessibilidade do Jarvis (abaixo): sem ela eu não vejo nem toco na tela.";
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Falta a permissão do microfone.";
+        return "";
+    }
+
     private void alternarLigado() {
-        JarvisService s = JarvisService.instancia;
-        boolean conectado = s != null && s.pythonConectado();
-        boolean ligando = pedidoLigarEm > 0 && SystemClock.elapsedRealtime() - pedidoLigarEm < ESPERA_LIGAR_MS;
-        if (conectado || ligando) {
-            if (rodarNoTermux("desligar")) {
-                pedidoLigarEm = 0;
-                pedidoDesligarEm = SystemClock.elapsedRealtime();
-                // o Python solta o microfone ao sair; depois a bolha e a notificação saem também
-                ui.postDelayed(() -> stopService(new Intent(this, JarvisService.class)), 2500);
-            }
-        } else if (rodarNoTermux("ligar")) {
-            pedidoLigarEm = SystemClock.elapsedRealtime();
-            pedidoDesligarEm = 0;
-        }
+        if (JarvisService.instancia != null) desligar(); else ligar();
         ui.removeCallbacks(atualizar);
         ui.post(atualizar);
     }
 
-    /** Pede ao Termux para rodar scripts/jarvis.sh em segundo plano (intent RUN_COMMAND). */
-    private boolean rodarNoTermux(String acao) {
-        if (checkSelfPermission(PERM_TERMUX) != PackageManager.PERMISSION_GRANTED) {
-            dica.setText("Falta a permissão \"Executar comandos no Termux\". Toque em Conceder permissões.");
+    private void ligar() {
+        if (JarvisService.instancia != null) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED || !Settings.canDrawOverlays(this)) {
+            dica.setText("Antes de ligar: conceda o microfone e a sobreposição (botão Conceder permissões).");
             pedirPermissoes();
-            return false;
+            return;
         }
-        Intent it = new Intent("com.termux.RUN_COMMAND");
-        it.setClassName("com.termux", "com.termux.app.RunCommandService");
-        it.putExtra("com.termux.RUN_COMMAND_PATH", SCRIPT);
-        it.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{acao});
-        it.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home/jarvis");
-        it.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
         try {
-            startForegroundService(it);
-            return true;
-        } catch (Exception e) {
-            dica.setText("O Termux não aceitou o pedido: " + e.getMessage());
-            return false;
+            startForegroundService(new Intent(this, JarvisService.class));
+            pedidoLigarEm = SystemClock.elapsedRealtime();
+        } catch (RuntimeException e) {
+            dica.setText("O Android não deixou ligar o serviço: " + e.getMessage());
+        }
+    }
+
+    private void desligar() {
+        getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("ligado", false).apply();  // desligado de propósito: não oferece ligar depois do reinício
+        pedidoLigarEm = 0;
+        stopService(new Intent(this, JarvisService.class));
+    }
+
+    /** Xiaomi/HyperOS: sem "início automático" o sistema mata o Jarvis em segundo plano. Tenta a tela certa; senão, a do app. */
+    private void abrirInicioAutomatico() {
+        try {
+            Intent it = new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity");
+            startActivity(it);
+        } catch (RuntimeException e) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    private boolean temAcessoAoUso() {
+        android.app.AppOpsManager ops = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+        return ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), getPackageName())
+                == android.app.AppOpsManager.MODE_ALLOWED;
+    }
+
+    private void pedirSemRestricaoDeBateria() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        } catch (RuntimeException e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
         }
     }
 
     // ------------------------------------------------------------------ permissões
     private String textoPermissoes() {
-        boolean termux = checkSelfPermission(PERM_TERMUX) == PackageManager.PERMISSION_GRANTED;
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean sobrepor = Settings.canDrawOverlays(this);
         boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        return marca(termux) + " Executar comandos no Termux\n" + marca(mic) + " Microfone\n"
-                + marca(sobrepor) + " Mostrar sobre outros apps (bolha)\n" + marca(notif) + " Notificações";
+        boolean acess = JarvisAcessibilidade.instancia != null;
+        String ouvinte = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        boolean leitor = ouvinte != null && ouvinte.contains(getPackageName());
+        boolean bateria = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
+        return marca(mic) + " Microfone\n" + marca(sobrepor) + " Mostrar sobre outros apps (bolha)\n"
+                + marca(notif) + " Notificações do Jarvis\n" + marca(acess) + " Acessibilidade (ver e tocar na tela)\n"
+                + marca(leitor) + " Acesso às notificações (WhatsApp, e-mail, mídia)\n" + marca(temAcessoAoUso()) + " Acesso ao uso de apps (saber qual app está aberto)\n"
+                + marca(bateria) + " Sem restrição de bateria\n(Xiaomi/HyperOS: ligue também o início automático)";
     }
 
     private static String marca(boolean ok) { return ok ? "✓" : "✗"; }
 
     private void pedirPermissoes() {
-        requestPermissions(new String[]{PERM_TERMUX, Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 1);
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 1);
         if (!Settings.canDrawOverlays(this)) {
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
         }

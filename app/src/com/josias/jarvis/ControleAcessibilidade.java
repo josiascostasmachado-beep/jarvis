@@ -1,0 +1,47 @@
+package com.josias.jarvis;
+
+import android.accessibilityservice.AccessibilityService;
+
+import com.josias.jarvis.cerebro.Controle;
+
+import java.util.List;
+
+/** {@link Controle} sobre o serviço de acessibilidade; sem o serviço ligado, nada funciona e {@link #disponivel()} diz isso. */
+public final class ControleAcessibilidade implements Controle {
+    private JarvisAcessibilidade s() { return JarvisAcessibilidade.instancia; }
+
+    @Override public boolean disponivel() { return s() != null; }
+
+    @Override public List<Elemento> lerTela() {
+        JarvisAcessibilidade a = s();
+        if (a == null) throw new RuntimeException("acessibilidade desligada");
+        return a.lerTela();
+    }
+
+    @Override public String foco() { JarvisAcessibilidade a = s(); return a == null ? "" : a.foco(); }
+
+    @Override public boolean tocar(int x, int y) { JarvisAcessibilidade a = s(); return a != null && a.tocar(x, y); }
+
+    @Override public boolean deslizar(int x1, int y1, int x2, int y2, int ms) { JarvisAcessibilidade a = s(); return a != null && a.deslizar(x1, y1, x2, y2, ms); }
+
+    @Override public boolean voltar() { JarvisAcessibilidade a = s(); return a != null && a.global(AccessibilityService.GLOBAL_ACTION_BACK); }
+
+    @Override public boolean home() { JarvisAcessibilidade a = s(); return a != null && a.global(AccessibilityService.GLOBAL_ACTION_HOME); }
+
+    @Override public boolean digitar(String texto) { JarvisAcessibilidade a = s(); return a != null && a.digitar(texto); }
+
+    @Override public boolean abrir(String pacote) {
+        JarvisAcessibilidade a = s();
+        if (a != null && a.abrir(pacote)) return true;
+        JarvisService j = JarvisService.instancia;  // reserva: o serviço da bolha (tem a permissão de sobreposição)
+        return j != null && j.abrirApp(pacote);
+    }
+
+    @Override public boolean abrirPainelWifi() { JarvisAcessibilidade a = s(); return a != null && a.abrirPainelWifi(); }
+
+    @Override public int alternarSwitch(String contem, boolean ligar) { JarvisAcessibilidade a = s(); return a == null ? -1 : a.alternarSwitch(contem, ligar); }
+
+    @Override public int largura() { JarvisAcessibilidade a = s(); return a == null ? 1080 : a.tamanho()[0]; }
+
+    @Override public int altura() { JarvisAcessibilidade a = s(); return a == null ? 2400 : a.tamanho()[1]; }
+}

@@ -1,0 +1,260 @@
+package com.josias.jarvis.cerebro;
+
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** O "cérebro" do Jarvis dentro do app: recebe o texto do comando, decide, executa e responde.
+ *  Porta de core/main.py (processar, atender_por_voz, conversa seguida) sem Python nem Termux. */
+public final class Cerebro {
+    static final String TAG = "Cerebro";
+
+    public static final String AVISO_PENSANDO = "Deixa eu pensar...";
+    public static final String AVISO_DEMOROU = "Demorei demais, tenta de novo daqui a pouco.";
+    static final int LIMITE_AVISO_S = 3;
+    static final int LIMITE_TOTAL_S = 45;
+    static final String RECUSA_DESBLOQUEIO = "Não desbloqueio por voz. Desbloqueia o celular você mesmo e me pede de novo.";
+    static final String BLOQUEADO = "O celular está bloqueado. Desbloqueia e me pede de novo.";
+
+    private static final Pattern NOME_APP = Pattern.compile("\\babr(?:e|i|a|ir)\\b\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern CORTESIA = Pattern.compile("(?:[\\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /** O reconhecedor às vezes escreve "Jarvis" de formas diferentes ("Jarves", "Jarvis,"). */
+    public static final Pattern CHAMADA = Pattern.compile("^\\W*(?:\\w+\\s+)?\\w*arv[ie]s\\b[\\s,.!?:;-]*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PARAR_DE_OUVIR = Pattern.compile("\\bpara de (me )?ouvir\\b|\\bpausa a escuta\\b|\\bdesliga a escuta\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DESBLOQUEAR = Pattern.compile("desbloque|destranc|libera (o )?(celular|aparelho|tela)|abre o celular", Pattern.CASE_INSENSITIVE);
+    public static final Pattern ENCERRAR_CONVERSA = Pattern.compile(
+            "^\\s*(obrigad[oa]|valeu|(é |e )?s[oó] isso|tchau|at[eé] (mais|logo)|pode (parar|ir)|chega|era isso)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final java.util.Set<String> PERMITIDAS_BLOQUEADO = new java.util.HashSet<>(java.util.Arrays.asList(
+            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima"));
+
+    public static final int SEGUIR_MAX = 5;
+    public static final int SEGUIR_ESPERA_S = 15;
+
+    public final ReentrantLock ocupado = new ReentrantLock();  // um atendimento por vez
+    /** Roda os atendimentos (nunca na thread principal). */
+    public final ExecutorService fila = Executors.newSingleThreadExecutor(r -> new Thread(r, "jarvis-cerebro"));
+    private ScheduledExecutorService agendador;
+
+    private final Ambiente amb;
+    private final Ponte ponte;
+    private volatile boolean porVoz;
+    private volatile boolean falouConversa;
+
+    public Cerebro(Ambiente amb, Controle controle) {
+        this.amb = amb;
+        this.ponte = new Ponte(controle, amb);
+    }
+
+    // ------------------------------------------------------------------ agendador de recorrências
+    public synchronized void iniciarAgendador() {
+        if (agendador != null) return;
+        agendador = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "jarvis-agendador"));
+        agendador.scheduleWithFixedDelay(() -> {
+            try { Tarefas.checarAgora(this::processar, ocupado); }
+            catch (Throwable t) { Log.w(TAG, "agendador: " + t); }
+        }, 20, Tarefas.CHECAR_A_CADA_S, TimeUnit.SECONDS);
+    }
+
+    public synchronized void parar() {
+        if (agendador != null) { agendador.shutdownNow(); agendador = null; }
+    }
+
+    // ------------------------------------------------------------------ comandos
+    static String limparNome(String nome) {
+        nome = nome.replaceAll("^[ ,.!?]+|[ ,.!?]+$", "");
+        return CORTESIA.matcher(nome).replaceAll("").replaceAll("^[ ,.!?]+|[ ,.!?]+$", "");
+    }
+
+    private String ok(String mensagem) {
+        if (mensagem != null && !mensagem.matches("(?s)^(Erro|Não|O celular|App não).*")
+                && Pattern.compile("confirmad|^Pronto|^Agora são").matcher(mensagem).find()) amb.executado(mensagem);
+        return mensagem;
+    }
+
+    /** Classifica, executa e devolve a resposta para ser falada. */
+    public String processar(String texto) {
+        ocupado.lock();
+        try { return processarSemTrava(texto); }
+        finally { ocupado.unlock(); }
+    }
+
+    private String processarSemTrava(String texto) {
+        Router.Rota rota = Router.classificar(texto);
+        Map<String, String> par = rota.parametros;
+        switch (rota.nome) {
+            case "acao:abrir_app": {
+                Matcher m = NOME_APP.matcher(texto);
+                String nome = par.containsKey("nome_app") ? par.get("nome_app") : (m.find() ? m.group(1) : "");
+                if (nome == null || nome.isEmpty()) return "Não entendi qual app abrir.";
+                Object[] r = ponte.abrirELer(limparNome(nome), true);
+                String mensagem = (String) r[0];
+                ok(mensagem);
+                return mensagem;
+            }
+            case "acao:continuar_netflix": return continuarNetflix();
+            case "acao:tarefa": return Tarefas.responder(texto, this::processar);
+            case "acao:hora_atual": return ok(ponte.horaAtual());
+            case "acao:clima": return Clima.responder(texto, par);
+            case "acao:toggle_wifi": {
+                boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
+                return ok(ponte.toggleWifi(ligar));
+            }
+            case "acao:controle_midia": {
+                String acao;
+                if (par.containsKey("acao")) acao = par.get("acao").equals("proxima") ? "proximo" : par.get("acao");
+                else {
+                    String t = Texto.normalizar(texto);
+                    acao = Pattern.compile("\\bproxim").matcher(t).find() ? "proximo"
+                            : Pattern.compile("\\banterior\\b|\\bvolta\\b").matcher(t).find() ? "anterior" : "play_pause";
+                }
+                return ok(ponte.controleMidia(acao));
+            }
+            default:
+                if (rota.nome.startsWith("acao:")) return "[ação reconhecida: " + rota.nome.substring(5) + ", execução ainda não implementada]";
+        }
+        String resposta = conversar(texto, rota.complexa);
+        if (resposta == null) return AVISO_DEMOROU;
+        Memoria.salvarTroca(texto, resposta, Conversa.ultimo);
+        return resposta;
+    }
+
+    private String continuarNetflix() {
+        String aviso = ponte.recusaPorBloqueio();
+        if (aviso != null) return aviso;
+        Object[] r = ponte.abrirELer("netflix", false);
+        String mensagem = (String) r[0];
+        @SuppressWarnings("unchecked") List<Controle.Elemento> elementos = (List<Controle.Elemento>) r[1];
+        if (elementos == null) return mensagem;
+        JSONObject mapa = Mapas.carregar("netflix");
+        if (mapa == null) mapa = new JSONObject();
+        JSONObject perfil = mapa.optJSONObject("perfil");
+        boolean novoPerfil = false;
+        boolean escolher = false, minha = false;
+        for (Controle.Elemento e : elementos) {
+            if (e.texto.startsWith("Escolha o seu perfil")) escolher = true;
+            if (e.texto.equals("Minha Netflix")) minha = true;
+        }
+        if (escolher) {
+            Controle.Elemento atual = null;
+            for (Controle.Elemento e : elementos) if (e.texto.toLowerCase().contains("josias")) { atual = e; break; }
+            if (atual == null) return "Perfil Josias não encontrado; nada foi tocado.";
+            try {
+                if (perfil == null || perfil.optInt("x") != atual.x || perfil.optInt("y") != atual.y) {
+                    perfil = new JSONObject().put("x", atual.x).put("y", atual.y); novoPerfil = true;
+                }
+                String res = ponte.tocarPerfilEEsperar(perfil.getInt("x"), perfil.getInt("y"), "Josias", elementos);
+                if (!res.startsWith("Toque confirmado")) return "Não consegui entrar no perfil da Netflix.";
+                if (novoPerfil) { mapa.put("perfil", perfil); Mapas.salvar("netflix", mapa); }
+            } catch (JSONException e) { return "Erro: " + e.getMessage(); }
+        } else if (!minha) {
+            return "Não reconheci a tela da Netflix; nada foi tocado.";
+        }
+        String resultado = ponte.continuarAssistindoPeloMapa();
+        if (resultado.startsWith("Toque confirmado")) return ok("Pronto, continuando a sua série.");
+        if (resultado.startsWith("Toque em")) return "Não consegui abrir o episódio.";
+        return resultado;
+    }
+
+    // ------------------------------------------------------------------ conversa (streaming, fala por trechos)
+    private static final Object FIM = new Object();
+
+    /** Gera em streaming; na voz, fala cada trecho assim que ele fecha. Sem nada em 3 s fala "Deixa eu pensar...";
+     *  em 45 s desiste e devolve null. */
+    private String conversar(String texto, boolean complexa) {
+        BlockingQueue<Object> fila = new LinkedBlockingQueue<>();
+        Thread gerador = new Thread(() -> {
+            try {
+                Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
+                Conversa.stream(Conversa.mensagens(texto), complexa, f::add);
+                f.fim();
+            } catch (Throwable t) {
+                Log.w(TAG, "conversa: " + t);
+                fila.add("Erro ao conversar.");
+            } finally { fila.add(FIM); }
+        }, "jarvis-conversa");
+        gerador.setDaemon(true);
+        gerador.start();
+        long t0 = System.currentTimeMillis();
+        List<String> partes = new ArrayList<>();
+        try {
+            Object trecho = fila.poll(LIMITE_AVISO_S, TimeUnit.SECONDS);
+            if (trecho == null) {
+                if (porVoz) { amb.estado("pensando"); amb.falar(AVISO_PENSANDO); amb.aguardarFala(8000); amb.estado("pensando"); }
+                long resta = Math.max(0, LIMITE_TOTAL_S * 1000L - (System.currentTimeMillis() - t0));
+                trecho = fila.poll(resta, TimeUnit.MILLISECONDS);
+            }
+            while (trecho != null && trecho != FIM) {
+                String s = (String) trecho;
+                partes.add(s);
+                if (porVoz) { falouConversa = true; amb.estado("falando"); amb.falar(s); }
+                trecho = fila.poll(LIMITE_TOTAL_S, TimeUnit.SECONDS);
+            }
+            if (trecho == null) return null;
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        return partes.isEmpty() ? null : String.join(" ", partes);
+    }
+
+    // ------------------------------------------------------------------ atendimento por voz
+    public static final class Resultado {
+        public final String texto, resposta; public final boolean parouDeOuvir;
+        Resultado(String texto, String resposta) {
+            this.texto = texto; this.resposta = resposta;
+            this.parouDeOuvir = resposta != null && resposta.startsWith("Pronto, parei de ouvir");
+        }
+    }
+
+    /** Comando dito depois de "Jarvis": voz nunca desbloqueia; bloqueado só vale o que dispensa a tela. */
+    String executarAtivacao(String texto) {
+        if (PARAR_DE_OUVIR.matcher(texto).find()) {
+            amb.pausarEscuta();
+            return "Pronto, parei de ouvir. Para voltar, toque e segure a bolha.";
+        }
+        if (DESBLOQUEAR.matcher(texto).find()) return RECUSA_DESBLOQUEIO;
+        Boolean b = amb.bloqueado();
+        if (b == null || b) {  // na dúvida, bloqueado
+            if (!PERMITIDAS_BLOQUEADO.contains(Router.classificar(texto).nome)) return BLOQUEADO;
+        }
+        return processar(texto);
+    }
+
+    /** Uma fala: executa pelo mesmo caminho do texto e responde falando. {@code seguimento}: sem a palavra de ativação
+     *  (silêncio não gera "Não entendi"). Chamar na thread de {@link #fila}. */
+    public Resultado atenderPorVoz(String texto, boolean seguimento) {
+        porVoz = true; falouConversa = false;
+        amb.estado("pensando");
+        String resposta;
+        if (texto == null || texto.trim().isEmpty()) {
+            porVoz = false;
+            if (seguimento) return new Resultado(null, null);
+            resposta = "Não entendi. Pode repetir?";
+        } else {
+            Matcher m = CHAMADA.matcher(texto);
+            String limpo = m.find() ? texto.substring(m.end()).trim() : texto.trim();
+            if (limpo.isEmpty()) limpo = texto.trim();
+            texto = limpo;
+            try { resposta = executarAtivacao(texto); }
+            catch (Exception e) { Log.w(TAG, "erro ao executar: " + e, e); resposta = "Deu um erro ao executar o comando."; }
+            finally { porVoz = false; }
+        }
+        if (resposta != null && (!falouConversa || resposta.equals(AVISO_DEMOROU))) {
+            amb.estado("falando");
+            amb.falar(resposta);
+        }
+        amb.aguardarFala(90000);
+        return new Resultado(texto, resposta);
+    }
+}
