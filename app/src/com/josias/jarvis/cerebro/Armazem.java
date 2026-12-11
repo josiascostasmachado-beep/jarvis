@@ -72,4 +72,23 @@ public final class Armazem {
         while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
         return b.toByteArray();
     }
+
+    /** Importa um zip de backup (memory/historico.jsonl, memory/tarefas.json, memory/coletas/*). Só aceita esses caminhos. */
+    public static int importarZip(InputStream in) throws IOException {
+        int n = 0;
+        try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(in)) {
+            java.util.zip.ZipEntry e;
+            while ((e = z.getNextEntry()) != null) {
+                String nome = e.getName();
+                boolean ok = !e.isDirectory() && !nome.contains("..") && (nome.equals("memory/historico.jsonl")
+                        || nome.equals("memory/tarefas.json") || (nome.startsWith("memory/coletas/") && nome.indexOf('/', 15) < 0));
+                if (!ok) continue;
+                File destino = new File(raiz, nome);
+                destino.getParentFile().mkdirs();
+                gravar(destino, lerTudo(z));
+                n++;
+            }
+        }
+        return n;
+    }
 }
