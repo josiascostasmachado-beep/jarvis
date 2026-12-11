@@ -123,3 +123,9 @@ Se a chave do Termux for perdida, é preciso reinstalar a família inteira com u
 ## Regras
 - Desbloqueio do celular **nunca** por voz.
 - Um commit por tarefa concluída, em português; push no fim da tarefa.
+
+## Loop de trabalho autônomo (`core/loop_trabalho.py`)
+
+O Jarvis segue tarefas de projetos sozinho, em rodadas, usando Termux, `gh`, Claude Code (`claude -p`) e a API de chat.
+Desligado por padrão: diga "liga o modo trabalho". Limites, pausa em falha e confirmação do Jorge para ação
+irreversível ou que gasta créditos estão descritos no topo do arquivo. Teste: `python3 app/testes/teste_loop_trabalho.py`.
