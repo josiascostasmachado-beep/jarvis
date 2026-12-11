@@ -1,0 +1,412 @@
+package com.josias.jarvis.cerebro;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.wifi.WifiManager;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Ações no celular (abrir app, ler/tocar a tela, Wi-Fi, hora, mídia, Netflix). Porta de core/android_bridge.py,
+ *  trocando o rish/Shizuku (uiautomator, input, dumpsys) pelo {@link Controle} (acessibilidade) e pelas APIs do Android. */
+public final class Ponte {
+    static final String TAG = "Ponte";
+
+    public static final Map<String, String> MAPA_APPS = new LinkedHashMap<>();
+    static {
+        MAPA_APPS.put("instagram", "com.instagram.android");
+        MAPA_APPS.put("netflix", "com.netflix.mediaclient");
+        MAPA_APPS.put("whatsapp", "com.whatsapp");
+        MAPA_APPS.put("youtube", "com.google.android.youtube");
+        MAPA_APPS.put("chrome", "com.android.chrome");
+        MAPA_APPS.put("gmail", "com.google.android.gm");
+        MAPA_APPS.put("maps", "com.google.android.apps.maps");
+        MAPA_APPS.put("spotify", "com.spotify.music");
+        MAPA_APPS.put("telegram", "org.telegram.messenger");
+        MAPA_APPS.put("facebook", "com.facebook.katana");
+        MAPA_APPS.put("tiktok", "com.zhiliaoapp.musically");
+        MAPA_APPS.put("mercado livre", "com.mercadolibre");
+        MAPA_APPS.put("shopee", "com.shopee.br");
+    }
+
+    static final String TELA_CARREGANDO = "Inicializando o aplicativo Netflix";
+    static final String CHAVE_CONTINUAR = "netflix:continuar";
+    static final String NETFLIX = "com.netflix.mediaclient";
+
+    // medidas da Netflix em tela de 1080x2400 (escalam com a altura)
+    static final double BARRA_INFERIOR_Y = 2219 / 2400.0, ALTURA_FILEIRA = 500 / 2400.0, TOPO_Y = 500 / 2400.0;
+
+    final Controle c;
+    final Ambiente amb;
+
+    public Ponte(Controle c, Ambiente amb) { this.c = c; this.amb = amb; }
+
+    static void dormir(long ms) { try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
+
+    private int px(double fracaoAltura) { return (int) Math.round(fracaoAltura * c.altura()); }
+
+    // ------------------------------------------------------------------ bloqueio, hora
+    /** Chamar antes de qualquer ação que leia ou toque a tela. Devolve o aviso, ou null se pode seguir. */
+    public String recusaPorBloqueio() {
+        Boolean b = amb.bloqueado();
+        if (b == null) return "Não consegui verificar se o celular está bloqueado; não mexi na tela. Tenta de novo.";
+        if (b) return "O celular está bloqueado, desbloqueia pra eu continuar.";
+        return null;
+    }
+
+    private String semAcessibilidade() {
+        return c.disponivel() ? null : "A acessibilidade do Jarvis está desligada. Ative em Ajustes > Acessibilidade > Jarvis, ou pela tela do app.";
+    }
+
+    public String horaAtual() { return "Agora são " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")) + "."; }
+
+    // ------------------------------------------------------------------ apps
+    /** Pacote do app pelo nome: o mapa fixo primeiro, depois o nome que aparece no lançador. */
+    String resolverPacote(String nome) {
+        String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
+        String p = MAPA_APPS.get(chave);
+        if (p != null) return p;
+        try {
+            PackageManager pm = amb.contexto().getPackageManager();
+            Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            String alvo = Texto.normalizar(chave);
+            String melhor = null;
+            for (ResolveInfo ri : pm.queryIntentActivities(it, 0)) {
+                String rotulo = Texto.normalizar(String.valueOf(ri.loadLabel(pm)));
+                if (rotulo.equals(alvo)) return ri.activityInfo.packageName;
+                if (melhor == null && !alvo.isEmpty() && (rotulo.startsWith(alvo) || rotulo.contains(" " + alvo))) melhor = ri.activityInfo.packageName;
+            }
+            return melhor;
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private boolean esperarFoco(String pacote, int tentativas, long intervaloMs) {
+        for (int i = 0; i < tentativas; i++) {
+            if (c.foco().startsWith(pacote + "/")) return true;
+            dormir(intervaloMs);
+        }
+        return c.foco().startsWith(pacote + "/");
+    }
+
+    public String abrirApp(String nome) {
+        String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
+        String pacote = resolverPacote(nome);
+        if (pacote == null) return "App não mapeado: " + nome;
+        String aviso = recusaPorBloqueio();
+        if (aviso != null) return aviso;
+        aviso = semAcessibilidade();
+        if (aviso != null) return aviso;
+        if (!c.abrir(pacote)) return "Erro ao abrir " + chave + ": o Android não deixou iniciar o app.";
+        if (esperarFoco(pacote, 6, 1000)) return chave + " aberto e confirmado na tela (" + pacote + ").";
+        String foco = c.foco();
+        if (!foco.isEmpty()) return "Erro ao abrir " + chave + ": a tela em foco é outra: " + foco;
+        return "Não foi possível confirmar se " + chave + " abriu.";
+    }
+
+    /** Abre o app, confere o foco e lê a tela. {mensagem, elementos}; elementos null se não deu certo. */
+    public Object[] abrirELer(String nome, boolean verificarBloqueio) {
+        String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
+        String pacote = resolverPacote(nome);
+        if (pacote == null) return new Object[]{"App não mapeado: " + nome, null};
+        if (verificarBloqueio) {
+            String aviso = recusaPorBloqueio();
+            if (aviso != null) return new Object[]{aviso, null};
+        }
+        String semAc = semAcessibilidade();
+        if (semAc != null) return new Object[]{semAc, null};
+        String motivo = "";
+        for (int tentativa = 1; tentativa <= 3; tentativa++) {
+            long t0 = System.currentTimeMillis();
+            if (!c.abrir(pacote)) { motivo = "o Android não deixou iniciar o app"; continue; }
+            if (!esperarFoco(pacote, 6, 500)) { motivo = "foco em outra tela: " + c.foco(); continue; }
+            // repete a leitura enquanto a tela estiver carregando ou sem nenhum texto (até ~8 s)
+            long fim = System.currentTimeMillis() + 8000;
+            List<Controle.Elemento> els = new ArrayList<>();
+            while (true) {
+                try { els = c.lerTela(); } catch (RuntimeException e) { els = new ArrayList<>(); }
+                boolean carregando = false;
+                for (Controle.Elemento e : els) if (e.texto.contains(TELA_CARREGANDO)) carregando = true;
+                if (!els.isEmpty() && !carregando) break;
+                if (System.currentTimeMillis() >= fim) break;
+                dormir(1000);
+            }
+            Log.i(TAG, "abrir_e_ler tentativa " + tentativa + ": " + (System.currentTimeMillis() - t0) + " ms, " + els.size() + " elementos");
+            if (els.isEmpty()) { motivo = "tela sem texto legível"; continue; }
+            return new Object[]{chave + " aberto e confirmado na tela (" + pacote + ").", els};
+        }
+        return new Object[]{"Não foi possível abrir e ler " + chave + ": " + motivo, null};
+    }
+
+    // ------------------------------------------------------------------ Wi-Fi
+    public String toggleWifi(boolean ligar) {
+        String verbo = ligar ? "ligar" : "desligar";
+        Context ctx = amb.contexto();
+        WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm.isWifiEnabled() == ligar) return "Wifi " + (ligar ? "ligado" : "desligado") + " (confirmado).";
+        // o Android não deixa um app comum ligar/desligar o Wi-Fi: abre o painel do sistema e toca no interruptor
+        String aviso = recusaPorBloqueio();
+        if (aviso != null) return aviso;
+        aviso = semAcessibilidade();
+        if (aviso != null) return aviso;
+        if (!c.abrirPainelWifi()) return "Não consegui abrir o painel de Wi-Fi para " + verbo + ".";
+        int r = -1;
+        for (int i = 0; i < 8 && r < 0; i++) {  // o painel leva um instante para aparecer
+            dormir(500);
+            r = c.alternarSwitch("wi-fi", ligar);
+            if (r < 0) r = c.alternarSwitch("wifi", ligar);
+        }
+        boolean ok = false;
+        for (int i = 0; i < 6 && r >= 0; i++) {
+            if (wm.isWifiEnabled() == ligar) { ok = true; break; }
+            dormir(1000);
+        }
+        c.voltar(); dormir(300);
+        if (c.foco().startsWith("com.android.settings") || c.foco().contains("Panel")) c.voltar();
+        if (r < 0) return "Não achei o interruptor do Wi-Fi no painel; nada foi alterado.";
+        if (ok) return "Wifi " + (ligar ? "ligado" : "desligado") + " (confirmado).";
+        return "Erro ao " + verbo + " o wifi: ele continua " + (wm.isWifiEnabled() ? "ligado" : "desligado") + ".";
+    }
+
+    public String controleMidia(String acao) { return Midia.controle(amb.contexto(), acao); }
+
+    // ------------------------------------------------------------------ tela
+    public List<Controle.Elemento> lerTela() {
+        RuntimeException ultimo = null;
+        for (int t = 1; t <= 3; t++) {
+            try { return c.lerTela(); } catch (RuntimeException e) { ultimo = e; dormir(300); }
+        }
+        throw new RuntimeException("Não foi possível ler a tela" + (ultimo != null ? ": " + ultimo.getMessage() : ""));
+    }
+
+    static boolean telaMudou(List<Controle.Elemento> antes, List<Controle.Elemento> depois) {
+        if (antes.size() != depois.size()) return true;
+        for (int i = 0; i < antes.size(); i++) {
+            Controle.Elemento a = antes.get(i), b = depois.get(i);
+            if (!a.texto.equals(b.texto) || a.x != b.x || a.y != b.y) return true;
+        }
+        return false;
+    }
+
+    /** Toca uma única vez e confirma pelo efeito: foco ou conteúdo da tela mudou. */
+    String tocarEConfirmar(String nome, int x, int y, List<Controle.Elemento> antes) {
+        String focoAntes = c.foco();
+        c.tocar(x, y);
+        for (int i = 0; i < 2; i++) {
+            dormir(1000);
+            String depois = c.foco();
+            if (!focoAntes.isEmpty() && !depois.isEmpty() && !depois.equals(focoAntes))
+                return "Toque confirmado em '" + nome + "' (" + x + ", " + y + "): o foco mudou.";
+            try {
+                if (telaMudou(antes, lerTela())) return "Toque confirmado em '" + nome + "' (" + x + ", " + y + "): a tela mudou.";
+            } catch (RuntimeException e) { /* tenta de novo */ }
+        }
+        return "Toque em '" + nome + "' (" + x + ", " + y + ") sem efeito confirmado.";
+    }
+
+    public String tocarPerfilEEsperar(int x, int y, String rotulo, List<Controle.Elemento> elementos) {
+        String a = c.foco();
+        c.tocar(x, y);
+        String b = a;
+        long fim = System.currentTimeMillis() + 2000;
+        while (System.currentTimeMillis() < fim) {
+            b = c.foco();
+            if (b.startsWith(NETFLIX + "/") && !b.equals(a)) break;
+            dormir(200);
+        }
+        if (!a.isEmpty() && !b.isEmpty() && !a.equals(b)) return "Toque confirmado em '" + rotulo + "' (" + x + ", " + y + "): o foco mudou.";
+        try {
+            if (telaMudou(elementos, lerTela())) return "Toque confirmado em '" + rotulo + "' (" + x + ", " + y + "): a tela mudou.";
+        } catch (RuntimeException e) { /* sem leitura */ }
+        return "Toque em '" + rotulo + "' (" + x + ", " + y + ") sem efeito confirmado.";
+    }
+
+    static final class Toque { boolean ok; String mensagem; String foco; }
+
+    /** Toca uma vez e confirma pelo foco passar a conter "valor", sem ler a tela. "antes" roda antes do toque. */
+    Toque tocarEEsperarFoco(String nome, int x, int y, List<Runnable> antes, String valor, int limiteS, String sucesso, String falha) {
+        for (Runnable r : antes) r.run();
+        c.tocar(x, y);
+        String foco = c.foco();
+        long fim = System.currentTimeMillis() + limiteS * 1000L;
+        while (!foco.contains(valor) && System.currentTimeMillis() < fim) { dormir(300); foco = c.foco(); }
+        Toque t = new Toque();
+        t.foco = foco;
+        t.ok = foco.contains(valor);
+        t.mensagem = t.ok ? "Toque confirmado em '" + nome + "' (" + x + ", " + y + "): " + sucesso + "."
+                : "Toque em '" + nome + "' (" + x + ", " + y + ") " + falha + ". Foco: " + (foco.isEmpty() ? "não lido" : foco) + ".";
+        return t;
+    }
+
+    // confirmação da Netflix: o foco vira o player
+    static JSONObject confirmaPlayer() {
+        try {
+            return new JSONObject().put("tipo", "foco_contem").put("valor", "PlayerActivity").put("limite", 4)
+                    .put("sucesso", "player aberto").put("falha", "sem player confirmado");
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    public String tocarElemento(String busca, List<Controle.Elemento> elementos) {
+        if (busca.trim().isEmpty()) return "Texto de busca vazio.";
+        if (elementos == null) {
+            try { elementos = lerTela(); } catch (RuntimeException e) { return "Erro: " + e.getMessage(); }
+        }
+        for (Controle.Elemento e : elementos)
+            if (e.texto.toLowerCase().contains(busca.toLowerCase())) return tocarEConfirmar(e.texto, e.x, e.y, elementos);
+        return "Elemento não encontrado: " + busca;
+    }
+
+    // ------------------------------------------------------------------ rolagem
+    public boolean rolar1(String direcao) {
+        int w = c.largura(), h = c.altura();
+        int x = w / 2, de = (int) (h * 0.75), ate = (int) (h * 0.25);
+        return "baixo".equals(direcao) ? c.deslizar(x, de, x, ate, 300) : c.deslizar(x, ate, x, de, 300);
+    }
+
+    public void rolarVarias(String direcao, int vezes) {
+        for (int i = 0; i < vezes; i++) { rolar1(direcao); dormir(1000); }
+    }
+
+    /** Rola várias vezes e lê. null se a leitura falhou. */
+    List<Controle.Elemento> rolarVariasELer(String direcao, int vezes) {
+        rolarVarias(direcao, vezes);
+        try { return lerTela(); } catch (RuntimeException e) { return null; }
+    }
+
+    /** {mudou, elementos depois} */
+    Object[] rolarELer(String direcao, List<Controle.Elemento> antes) {
+        List<Controle.Elemento> depois = rolarVariasELer(direcao, 1);
+        if (depois == null) return new Object[]{false, new ArrayList<Controle.Elemento>()};
+        return new Object[]{telaMudou(antes, depois), depois};
+    }
+
+    public String rolar(String direcao) {
+        if (!direcao.equals("baixo") && !direcao.equals("cima")) return "Direção desconhecida: " + direcao;
+        List<Controle.Elemento> antes;
+        try { antes = lerTela(); } catch (RuntimeException e) { return "Erro: " + e.getMessage(); }
+        boolean mudou = (Boolean) rolarELer(direcao, antes)[0];
+        return mudou ? "Rolagem para " + direcao + " confirmada." : "Rolagem para " + direcao + " sem efeito confirmado.";
+    }
+
+    // ------------------------------------------------------------------ Netflix
+    Controle.Elemento primeiroItemDaFileira(List<Controle.Elemento> els, Controle.Elemento titulo) {
+        int barra = px(BARRA_INFERIOR_Y), altura = px(ALTURA_FILEIRA);
+        List<Controle.Elemento> abaixo = new ArrayList<>();
+        for (Controle.Elemento e : els) if (e.y > titulo.y && e.y <= titulo.y + altura) abaixo.add(e);
+        abaixo.sort((a, b) -> Integer.compare(a.y, b.y));
+        List<Controle.Elemento> capas = new ArrayList<>();
+        for (Controle.Elemento e : abaixo) {
+            if (!capas.isEmpty() && e.origem.equals("text") && e.y > capas.get(0).y + 100) break;
+            if (e.origem.equals("content-desc") && e.y < barra) capas.add(e);
+        }
+        if (capas.isEmpty()) return null;
+        Controle.Elemento melhor = null;
+        for (Controle.Elemento e : capas) if (e.y - capas.get(0).y <= 60 && (melhor == null || e.x < melhor.x)) melhor = e;
+        return melhor;
+    }
+
+    private static Controle.Elemento tituloContinuar(List<Controle.Elemento> els) {
+        for (Controle.Elemento e : els) if (e.origem.equals("text") && e.texto.toLowerCase().startsWith("continuar assistindo")) return e;
+        return null;
+    }
+
+    String tocarEEsperarPlayer(Controle.Elemento e) {
+        return tocarEEsperarFoco(e.texto, e.x, e.y, new ArrayList<>(), "PlayerActivity", 4, "player aberto", "sem player confirmado").mensagem;
+    }
+
+    String buscarContinuarAssistindo(int maxRolagens) {
+        dormir(1000);
+        List<Controle.Elemento> els;
+        try { els = lerTela(); } catch (RuntimeException e) { return "Erro: " + e.getMessage(); }
+        for (int rolagens = 0; rolagens <= maxRolagens; rolagens++) {
+            Controle.Elemento titulo = tituloContinuar(els);
+            if (titulo != null) {
+                Controle.Elemento item = primeiroItemDaFileira(els, titulo);
+                if (item != null) return tocarEEsperarPlayer(item) + " Rolagens: " + rolagens + ".";
+                Log.i(TAG, "busca: capas ainda não estão acima da barra inferior");
+            }
+            if (rolagens < maxRolagens) {
+                Object[] r = rolarELer("baixo", els);
+                els = castLista(r[1]);
+            }
+        }
+        return "Fileira 'Continuar assistindo' não encontrada após " + maxRolagens + " rolagens.";
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Controle.Elemento> castLista(Object o) { return (List<Controle.Elemento>) o; }
+
+    boolean ehTelaInicial(List<Controle.Elemento> els) {
+        for (Controle.Elemento e : els) if (e.texto.equals("Para cima")) return false;
+        int topo = px(TOPO_Y);
+        boolean inicio = false, series = false, filmes = false;
+        for (Controle.Elemento e : els) {
+            if (e.y >= topo) continue;
+            if (e.texto.equals("Início")) inicio = true;
+            if (e.texto.equals("Séries")) series = true;
+            if (e.texto.equals("Filmes")) filmes = true;
+        }
+        return inicio || (series && filmes);
+    }
+
+    Controle.Elemento itemContinuarAssistindo(List<Controle.Elemento> els) {
+        Controle.Elemento t = tituloContinuar(els);
+        return t == null ? null : primeiroItemDaFileira(els, t);
+    }
+
+    static JSONObject receitaContinuar(int rolagens, int x, int y) {
+        try {
+            org.json.JSONArray passos = new org.json.JSONArray()
+                    .put(new JSONObject().put("acao", "esperar").put("segundos", 1))
+                    .put(new JSONObject().put("acao", "rolar").put("direcao", "baixo").put("vezes", rolagens).put("pausa", 0.5))
+                    .put(new JSONObject().put("acao", "esperar").put("segundos", 0.5))
+                    .put(new JSONObject().put("acao", "tocar").put("x", x).put("y", y));
+            return new JSONObject().put("passos", passos).put("confirmacao", confirmaPlayer());
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private static final Pattern RESULTADO_BUSCA = Pattern.compile("\\((\\d+), (\\d+)\\): player aberto\\. Rolagens: (\\d+)");
+
+    /** Busca lendo a tela. {mensagem, receita aprendida ou null} */
+    Object[] buscaNormalNetflix() {
+        String r = buscarContinuarAssistindo(5);
+        Matcher m = RESULTADO_BUSCA.matcher(r);
+        if (!(r.startsWith("Toque confirmado") && m.find())) return new Object[]{r, null};
+        return new Object[]{r, receitaContinuar(Integer.parseInt(m.group(3)), Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)))};
+    }
+
+    /** Toca no primeiro item de "Continuar assistindo" pela receita, aprendendo se preciso. */
+    public String continuarAssistindoPeloMapa() {
+        Aprendizado ap = new Aprendizado(this);
+        Aprendizado.TelaBase base = new Aprendizado.TelaBase(NETFLIX, this::ehTelaInicial, this::itemContinuarAssistindo,
+                "Não consegui voltar à tela inicial da Netflix; busca cancelada.");
+        Object[] r = ap.executarReceita(CHAVE_CONTINUAR, this::buscaNormalNetflix, base);
+        boolean ok = (Boolean) r[0];
+        String mensagem = (String) r[1];
+        if (ok && !mensagem.contains("Rolagens:")) {
+            JSONObject receita = Mapas.carregar(CHAVE_CONTINUAR);
+            int total = 0;
+            org.json.JSONArray ps = receita == null ? null : receita.optJSONArray("passos");
+            for (int i = 0; ps != null && i < ps.length(); i++) if ("rolar".equals(ps.optJSONObject(i).optString("acao"))) total += ps.optJSONObject(i).optInt("vezes");
+            mensagem += " Rolagens: " + total + ".";
+        }
+        return mensagem;
+    }
+
+    public String digitarTexto(String texto) {
+        String semAc = semAcessibilidade();
+        if (semAc != null) return semAc;
+        return c.digitar(texto) ? "Texto enviado." : "Erro ou sem confirmação ao digitar: nenhum campo de texto em foco.";
+    }
+}

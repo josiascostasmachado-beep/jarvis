@@ -112,6 +112,8 @@ public class JarvisService extends Service {
     private volatile boolean escutaPausada = false;   // pausa MANUAL (toque longo, "para de ouvir", /escuta); persiste
     // heartbeat: o Python chama /eventos pelo menos a cada 2 s; sem isso por 5 s o app solta o microfone ("sem_python")
     static final long HEARTBEAT_MS = 5000;
+    /** O Jarvis roda sozinho no app (sem Termux/Python). false só para depurar com o Python antigo. */
+    static final boolean AUTONOMO = true;
     private volatile long ultimoEventos = 0;
     private volatile boolean semPython = true;
     // /eventos?espera=1 (espera longa): enquanto houver uma chamada pendente, o Python está vivo; vivo=0 derruba na hora
@@ -125,6 +127,7 @@ public class JarvisService extends Service {
     void definirEscuta(boolean ativa) { ui.post(() -> pausarEscuta(!ativa)); }
 
     private boolean pythonVivo() {
+        if (AUTONOMO) return true;   // o cérebro roda aqui dentro (cerebro/Cerebro.java): não há mais Python para esperar
         if (saiu) return false;
         return esperando.get() > 0 || (ultimoEventos > 0 && SystemClock.elapsedRealtime() - ultimoEventos <= HEARTBEAT_MS);
     }
@@ -188,6 +191,9 @@ public class JarvisService extends Service {
     public void onCreate() {
         super.onCreate();
         instancia = this;
+        com.josias.jarvis.cerebro.Armazem.iniciar(this);
+        cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade());
+        cerebro.iniciarAgendador();
         iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         dens = getResources().getDisplayMetrics().density;
@@ -195,6 +201,7 @@ public class JarvisService extends Service {
         km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         launcher = achaLauncher();
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
+        prefs.edit().putBoolean("ligado", true).apply();  // depois de reiniciar o celular, o Jarvis oferece ligar de novo
         vibrador = (Vibrator) getSystemService(VIBRATOR_SERVICE);
         iniciarForeground();
         IntentFilter f = new IntentFilter();
@@ -244,6 +251,7 @@ public class JarvisService extends Service {
     @Override
     public void onDestroy() {
         instancia = null;
+        if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
@@ -487,6 +495,7 @@ public class JarvisService extends Service {
     }
 
     private void enfileirar(String json) {
+        if (AUTONOMO) return;   // ninguém lê a fila: o cérebro está no próprio app
         synchronized (eventos) {
             if (eventos.size() >= 100) eventos.pollFirst();
             eventos.addLast(json);
@@ -570,6 +579,7 @@ public class JarvisService extends Service {
         recAtivo = false;
         try { if (sr != null) sr.destroy(); } catch (Exception e) { }
         sr = null;
+        if (AUTONOMO) { atenderAutonomo(texto == null ? "" : texto); return; }
         enfileirar("{\"tipo\":\"fala\",\"texto\":\"" + esc(texto == null ? "" : texto) + "\",\"erro\":" + erro + ",\"motor\":\"" + srModo + "\",\"motor_efetivo\":\"" + srEfetivo + "\",\"ondevice_disponivel\":" + srOndeviceDisp
                 + ",\"fim_fala_ms\":" + srFimFalaMs
                 + ",\"t_det\":" + tDet + ",\"t_inicio_rec\":" + tIniRec + ",\"t_pronto\":" + tPronto + ",\"t_inicio_fala\":" + tIniFala
@@ -651,7 +661,8 @@ public class JarvisService extends Service {
         estado = "ouvindo";
         aplicarVisual();
         aguardandoPython = true;
-        houveEstadoPython = false;
+        houveEstadoPython = AUTONOMO;   // sem Python: quem assume é o cérebro do app (não precisa do timeout de 8 s)
+        seguindo = 0;
         enfileirar("{\"tipo\":\"ativacao\",\"ts\":" + tDet + ",\"score\":" + score + ",\"auto\":true}");
         escutarComando(prefs.getString("rec", "ondevice"));  // o app ouve o comando já, sem passar o microfone adiante
         Log.i(TAG, "ATIVAÇÃO score=" + score + " (liberou o microfone em " + (SystemClock.elapsedRealtime() - t0) + " ms)");
@@ -677,7 +688,7 @@ public class JarvisService extends Service {
             longoDisparou = true;
             if (semPython) {  // ninguém atenderia: não retoma; a pausa manual, se houver, continua valendo
                 vibrarDuplo();
-                toast("Jarvis desligado no Termux");
+                toast("Jarvis desligado");
                 Log.i(TAG, "toque longo (" + modoAtual + "): sem Python, não retoma (manual=" + escutaPausada + ")");
             } else {
                 vibrar(60);
@@ -723,6 +734,9 @@ public class JarvisService extends Service {
     }
 
     private void fimTts(String id, int erro) {
+        if (id != null && id.startsWith("c")) {  // fala do cérebro
+            if (ttsPendentes.decrementAndGet() <= 0) { ttsPendentes.set(0); synchronized (ttsMonitor) { ttsMonitor.notifyAll(); } }
+        }
         Long ini = ttsInicio.remove(id);
         enfileirar("{\"tipo\":\"fim_fala\",\"id\":\"" + id + "\",\"erro\":" + erro + ",\"t_inicio\":" + (ini == null ? 0 : ini) + ",\"t\":" + System.currentTimeMillis() + "}");
     }
@@ -736,6 +750,112 @@ public class JarvisService extends Service {
         int r = tts.speak(texto, TextToSpeech.QUEUE_FLUSH, p, id);
         return r == TextToSpeech.SUCCESS ? id : null;
     }
+
+    // ------------------------------------------------------------------ cérebro dentro do app (sem Python)
+    private com.josias.jarvis.cerebro.Cerebro cerebro;
+    private int seguindo = 0;  // falas seguidas sem a palavra de ativação nesta ativação
+
+    /** Aplica o estado da bolha (ouvindo/pensando/falando/espera); vem do cérebro (ou do Python antigo). */
+    private void aplicarEstado(String nome, String origem) {
+        estado = nome;
+        recebidoEstado = System.currentTimeMillis();
+        origemEstado = origem;
+        ui.post(() -> {
+            aplicarVisual();
+            if (palavra != null) palavra.ignorar("falando".equals(nome));  // não se ativa com a própria voz
+            if (escutaSuspensa(nome) && palavra != null) palavra.parar();  // pensando/falando: microfone solto, sem escuta da palavra
+            if (aguardandoPython) {
+                houveEstadoPython = true;
+                if ("espera".equals(nome)) {  // terminou: volta a escutar depois de 3 s
+                    aguardandoPython = false;
+                    ui.postDelayed(this::tentarEscuta, 3000);
+                }
+            } else if ("espera".equals(nome)) {  // sem ativação em curso: volta já
+                ui.post(this::tentarEscuta);
+            }
+        });
+    }
+
+    /** Chegou o texto do comando (ou vazio): o cérebro executa e fala; depois a conversa segue sem "Jarvis" ou volta a esperar. */
+    private void atenderAutonomo(String texto) {
+        final boolean seg = seguindo > 0;
+        final String limpo = texto.trim();
+        cerebro.fila.execute(() -> {
+            com.josias.jarvis.cerebro.Cerebro.Resultado r = null;
+            try {
+                java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(limpo);
+                String semChamada = m.find() ? limpo.substring(m.end()).trim() : limpo;
+                if (seg && com.josias.jarvis.cerebro.Cerebro.ENCERRAR_CONVERSA.matcher(semChamada.isEmpty() ? limpo : semChamada).find()) {
+                    Log.i(TAG, "conversa encerrada: " + limpo);
+                } else {
+                    r = cerebro.atenderPorVoz(limpo, seg);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "atender: " + t, t);
+            }
+            final com.josias.jarvis.cerebro.Cerebro.Resultado res = r;
+            ui.post(() -> depoisDoAtendimento(res));
+        });
+    }
+
+    private void depoisDoAtendimento(com.josias.jarvis.cerebro.Cerebro.Resultado r) {
+        boolean seguir = r != null && r.texto != null && !r.parouDeOuvir && seguindo < com.josias.jarvis.cerebro.Cerebro.SEGUIR_MAX
+                && !escutaPausada && !bloqueado;
+        if (seguir) {
+            seguindo++;
+            aplicarEstado("ouvindo", "cerebro");
+            if (palavra != null) palavra.parar();
+            escutarComando(prefs.getString("rec", "ondevice"));
+        } else {
+            seguindo = 0;
+            aplicarEstado("espera", "cerebro");
+        }
+    }
+
+    /** Fala sem cortar o que já está falando (o cérebro manda a resposta em trechos). */
+    private final java.util.concurrent.atomic.AtomicInteger ttsPendentes = new java.util.concurrent.atomic.AtomicInteger();
+    private final Object ttsMonitor = new Object();
+
+    private void falarFila(String texto) {
+        if (!ttsPronto || tts == null || texto == null || texto.trim().isEmpty()) return;
+        String id = "c" + ttsSeq.incrementAndGet();
+        Bundle p = new Bundle();
+        p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
+        ttsPendentes.incrementAndGet();
+        if (tts.speak(texto, TextToSpeech.QUEUE_ADD, p, id) != TextToSpeech.SUCCESS) ttsPendentes.decrementAndGet();
+    }
+
+    private void aguardarFalaTerminar(long limiteMs) {
+        long fim = SystemClock.elapsedRealtime() + limiteMs;
+        synchronized (ttsMonitor) {
+            while (ttsPendentes.get() > 0) {
+                long resta = fim - SystemClock.elapsedRealtime();
+                if (resta <= 0) { ttsPendentes.set(0); break; }
+                try { ttsMonitor.wait(Math.min(resta, 500)); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
+        }
+    }
+
+    /** Abre um app pelo pacote (reserva da acessibilidade). */
+    boolean abrirApp(String pacote) {
+        try {
+            Intent it = getPackageManager().getLaunchIntentForPackage(pacote);
+            if (it == null) return false;
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            startActivity(it);
+            return true;
+        } catch (RuntimeException e) { Log.w(TAG, "abrirApp " + pacote + ": " + e); return false; }
+    }
+
+    private final com.josias.jarvis.cerebro.Ambiente ambiente = new com.josias.jarvis.cerebro.Ambiente() {
+        public Context contexto() { return JarvisService.this; }
+        public Boolean bloqueado() { return bloqueado; }
+        public void estado(String nome) { aplicarEstado(nome, "cerebro"); }
+        public void falar(String texto) { falarFila(texto); }
+        public void aguardarFala(long limiteMs) { aguardarFalaTerminar(limiteMs); }
+        public void executado(String mensagem) { ui.post(() -> toast(mensagem)); }
+        public void pausarEscuta() { ui.post(() -> JarvisService.this.pausarEscuta(true)); }
+    };
 
     // ------------------------------------------------------------------ toast
     private void toast(String texto) {
@@ -913,23 +1033,8 @@ public class JarvisService extends Service {
             case "/estado": {
                 String nome = par.get("nome");
                 if (nome == null || !ESTADOS.contains(nome)) return "{\"erro\":\"estado invalido\"}";
-                estado = nome;
-                recebidoEstado = System.currentTimeMillis();
-                origemEstado = "python";
-                ui.post(() -> {
-                    aplicarVisual();
-                    if (palavra != null) palavra.ignorar("falando".equals(nome));  // não se ativa com a própria voz
-                    if (escutaSuspensa(nome) && palavra != null) palavra.parar();  // pensando/falando: microfone solto, sem escuta da palavra
-                    if (aguardandoPython) {
-                        houveEstadoPython = true;
-                        if ("espera".equals(nome)) {  // o Python terminou: volta a escutar depois de 3 s
-                            aguardandoPython = false;
-                            ui.postDelayed(this::tentarEscuta, 3000);
-                        }
-                    } else if ("espera".equals(nome)) {  // sem ativação em curso (o microfone foi solto no pensando/falando): volta já
-                        ui.post(this::tentarEscuta);
-                    }
-                });
+                if (AUTONOMO) return "{\"ok\":true}";  // o Python antigo não manda mais no app
+                aplicarEstado(nome, "python");
                 return "{\"ok\":true}";
             }
             case "/modo": {

@@ -1,0 +1,26 @@
+package com.josias.jarvis.cerebro;
+
+import android.content.Context;
+
+/** O que o cérebro precisa do app (serviço da bolha) para falar, mostrar estado e saber se o celular está bloqueado. */
+public interface Ambiente {
+    Context contexto();
+
+    /** true bloqueado (ou tela apagada), false liberado, null se não deu para saber. */
+    Boolean bloqueado();
+
+    /** Estado da bolha: "ouvindo", "pensando", "falando" ou "espera". */
+    void estado(String nome);
+
+    /** Enfileira a fala (não bloqueia). */
+    void falar(String texto);
+
+    /** Espera a fala enfileirada terminar (ou o limite de tempo). */
+    void aguardarFala(long limiteMs);
+
+    /** Aviso de ação confirmada na bolha. */
+    void executado(String mensagem);
+
+    /** Pausa a escuta da palavra de ativação (como o toque longo). */
+    void pausarEscuta();
+}

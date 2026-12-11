@@ -2,6 +2,8 @@
 
 Assistente de voz pessoal que roda **inteiro no celular (Termux, Android)**, sem nuvem: palavra de ativação ("Jarvis") dentro de um app Android próprio, reconhecimento de fala (Whisper local), LLM local (Qwen via llama.cpp), execução de ações no aparelho (Shizuku/rish) e resposta falada.
 
+> **Novo (branch do plano de independência):** o app agora tem o cérebro dentro dele (`app/src/com/josias/jarvis/cerebro/`) e roda sem Termux, Python, Termux:API nem Shizuku. Veja `docs/PLANO_INDEPENDENCIA_TERMUX.md`. As seções abaixo sobre Termux/Python descrevem o caminho antigo, mantido até a validação no celular.
+
 > Repositório **privado**. Segredos (token, senhas, chaves `.jks`) e arquivos pesados (modelos, APKs, SDK) **não** estão aqui — ver "Reconstruir do zero".
 
 ## Estrutura

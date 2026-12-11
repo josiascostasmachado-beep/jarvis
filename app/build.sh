@@ -11,6 +11,7 @@ rm -rf "$B"; mkdir -p "$B/classes" "$B/dex"
 ORT=lib/ort/classes.jar
 javac --release 11 -Xlint:-options -cp "$SDK/android.jar:$ORT" -d "$B/classes" $(find src -name '*.java'); t "javac"
 rm -rf assets; mkdir -p assets; cp modelos/melspectrogram.onnx modelos/embedding_model.onnx assets/   # modelos do openWakeWord
+mkdir -p assets/memory; cp ../memory/perfil_usuario.md ../memory/personalidade.md ../memory/mapas_apps.json assets/memory/   # arquivos de partida (o app copia para a pasta dele)
 CLASSES=$(find "$B/classes" -name '*.class')
 java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SDK/android.jar" \
      --output "$B/dex" $CLASSES $ORT; t "d8"

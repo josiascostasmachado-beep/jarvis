@@ -1,0 +1,73 @@
+# Compila e assina o APK do Jarvis na nuvem (sem Termux, sem celular). O APK sai em "Artifacts" da execução.
+# Para o APK sair com a MESMA assinatura do que está instalado (atualiza sem desinstalar), cadastre nos
+# segredos do repositório: JARVIS_KEYSTORE_B64 (jarvis-app.jks em base64) e JARVIS_KEYSTORE_SENHA.
+# Sem eles, gera uma chave de teste (instala limpo; precisa desinstalar o Jarvis antigo antes).
+name: APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/apk.yml", "memory/**"]
+  pull_request:
+    paths: ["app/**", ".github/workflows/apk.yml", "memory/**"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar SDK, ONNX Runtime e modelos da palavra de ativação
+        working-directory: app
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PL=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
+          echo "build-tools: $BT / plataforma: $PL"
+          mkdir -p sdk lib/ort modelos
+          cp "$PL/android.jar" sdk/android.jar
+          cp "$BT/lib/d8.jar" sdk/d8.jar
+          cp "$BT/lib/apksigner.jar" sdk/apksigner.jar
+          echo "$BT" >> "$GITHUB_PATH"
+          # ONNX Runtime (Maven Central): classes.jar e as .so do arm64
+          ORT=1.32.0
+          curl -fsSL -o /tmp/ort.aar "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$ORT/onnxruntime-android-$ORT.aar"
+          unzip -q -o /tmp/ort.aar classes.jar 'jni/arm64-v8a/*' -d lib/ort
+          # modelos do openWakeWord
+          for m in melspectrogram.onnx embedding_model.onnx; do
+            curl -fsSL -o "modelos/$m" "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/$m"
+          done
+
+      - name: Chave de assinatura
+        working-directory: app
+        env:
+          KS_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
+          KS_SENHA: ${{ secrets.JARVIS_KEYSTORE_SENHA }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KS_B64:-}" ] && [ -n "${KS_SENHA:-}" ]; then
+            echo "$KS_B64" | base64 -d > jarvis-app.jks
+            printf '%s' "$KS_SENHA" > .senha
+            echo "assinando com a chave do Jarvis"
+          else
+            printf 'jarvis-ci-teste' > .senha
+            keytool -genkeypair -keystore jarvis-app.jks -storepass jarvis-ci-teste -keypass jarvis-ci-teste \
+              -alias jarvis -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Jarvis CI"
+            echo "::warning::sem a chave do Jarvis nos segredos: APK de teste (desinstale o Jarvis antigo antes de instalar)"
+          fi
+
+      - name: Compilar
+        working-directory: app
+        run: bash build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-apk
+          path: app/build/jarvis.apk
+          if-no-files-found: error
