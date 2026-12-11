@@ -176,8 +176,30 @@ public class MainActivity extends Activity {
                 + "Se o Android disser \"configuração restrita\", abra os ajustes do app, toque nos três pontos e escolha "
                 + "\"Permitir configurações restritas\". Nada de Termux é necessário.", 13, SUAVE), cheio(dp(12)));
 
+        Button imp = botao("Importar backup (jarvis-backup.zip)", false);
+        imp.setOnClickListener(v -> {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("*/*");
+            startActivityForResult(it, 77);
+        });
+        conf.addView(imp, cheio(dp(8)));
+        conf.addView(texto("Traz o histórico, as tarefas e as coletas do Jarvis antigo (arquivo gerado por app/backup.sh no Termux, em Download/jarvis-backup).", 13, SUAVE), cheio(dp(12)));
+
         carregarTela();
         if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent dados) {
+        super.onActivityResult(req, res, dados);
+        if (req != 77 || res != RESULT_OK || dados == null || dados.getData() == null) return;
+        String msg;
+        try (InputStream in = getContentResolver().openInputStream(dados.getData())) {
+            int n = com.josias.jarvis.cerebro.Armazem.importarZip(in);
+            msg = n + " arquivo(s) importado(s).";
+        } catch (Exception e) { msg = "Falha ao importar: " + e.getMessage(); }
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
 
     @Override
