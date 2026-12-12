@@ -14,7 +14,8 @@ public final class Notificacoes {
 
     public static void definir(Fonte f) { fonte = f; }
 
-    /** Notificações ativas ({key, when, packageName, title, content}). Sem o acesso liberado, falha com uma mensagem clara. */
+    /** Itens das notificações na barra agora, no formato da caixa ({fonte, app, conversa, remetente, texto, quando...}).
+     *  Sem o acesso liberado, falha com uma mensagem clara. */
     public static List<JSONObject> atuais() {
         Fonte f = fonte;
         if (f == null) throw new IllegalStateException("acesso a notificações não liberado para o Jarvis");
