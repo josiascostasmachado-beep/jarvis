@@ -5,7 +5,8 @@ import java.util.function.Supplier;
 
 /**
  * Portão de confirmação: o que manda, paga ou apaga só roda depois que o Jorge toca em "Confirmar"
- * no cartão do Jarvis. Por voz não se confirma (o microfone pode ouvir a TV ou outra pessoa).
+ * no cartão do Jarvis. "Sim" por voz não confirma (o microfone pode ouvir a TV ou outra pessoa);
+ * só o envio de mensagem aceita também o código de voz ({@link CodigoVoz}).
  *
  * Um pedido por vez, com número aleatório e validade curta. Enquanto houver pedido esperando, o
  * Jarvis não mexe na tela (ver {@link #bloqueiaTela()}), para não poder tocar no próprio cartão.
@@ -17,10 +18,12 @@ public final class Confirmacao {
     public static final class Pedido {
         public final long id;
         public final String descricao;
+        /** true só para enviar mensagem: aí o código de voz também confirma. */
+        public final boolean porCodigo;
         final long criado;
         final Supplier<String> acao;
-        Pedido(long id, String descricao, long criado, Supplier<String> acao) {
-            this.id = id; this.descricao = descricao; this.criado = criado; this.acao = acao;
+        Pedido(long id, String descricao, boolean porCodigo, long criado, Supplier<String> acao) {
+            this.id = id; this.descricao = descricao; this.porCodigo = porCodigo; this.criado = criado; this.acao = acao;
         }
     }
 
@@ -29,10 +32,10 @@ public final class Confirmacao {
     private Confirmacao() { }
 
     /** Guarda a ação (substitui um pedido anterior) e devolve o pedido para o cartão mostrar. */
-    public static synchronized Pedido pedir(String descricao, Supplier<String> acao, long agoraMs) {
+    public static synchronized Pedido pedir(String descricao, boolean porCodigo, Supplier<String> acao, long agoraMs) {
         long id;
         do { id = SORTEIO.nextLong(); } while (id == 0);
-        atual = new Pedido(id, descricao, agoraMs, acao);
+        atual = new Pedido(id, descricao, porCodigo, agoraMs, acao);
         return atual;
     }
 
@@ -46,7 +49,7 @@ public final class Confirmacao {
     public static boolean bloqueiaTela() { return pendente(System.currentTimeMillis()) != null; }
 
     /**
-     * Chamado só pelo botão "Confirmar" do cartão. Roda a ação se o número for o do pedido atual e
+     * Chamado pelo botão "Confirmar" do cartão (ou pelo código de voz certo, se o pedido aceita). Roda a ação se o número for o do pedido atual e
      * ainda estiver no prazo; o pedido sai da fila antes, para a ação poder mexer na tela.
      */
     public static String confirmar(long id, long agoraMs) {

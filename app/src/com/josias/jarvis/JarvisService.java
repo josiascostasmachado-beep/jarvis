@@ -192,6 +192,7 @@ public class JarvisService extends Service {
         super.onCreate();
         instancia = this;
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
+        com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade());
         cerebro.iniciarAgendador();
         iniciarTts();
@@ -900,6 +901,15 @@ public class JarvisService extends Service {
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
         dl.topMargin = dp(6);
         card.addView(desc, dl);
+        if (p.porCodigo && com.josias.jarvis.cerebro.CodigoVoz.ativo()) {
+            TextView dica = new TextView(this);
+            dica.setText("Ou diga \"código\" e a sua senha.");
+            dica.setTextColor(Color.parseColor("#7F8FA3"));
+            dica.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, -2);
+            il.topMargin = dp(6);
+            card.addView(dica, il);
+        }
 
         LinearLayout botoes = new LinearLayout(this);
         botoes.setOrientation(LinearLayout.HORIZONTAL);

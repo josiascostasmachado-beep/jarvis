@@ -96,6 +96,28 @@ public final class Cerebro {
     static final Pattern CANCELAR_PEDIDO = Pattern.compile("^(?:jarvis )?(?:cancela|cancelar|cancele|deixa|deixa pra la|esquece|nao|nao toca|para)\\b");
     static final Pattern SIM_POR_VOZ = Pattern.compile("^(?:jarvis )?(?:sim|confirma|confirmo|confirmar|pode|pode tocar|pode mandar|manda|vai|ok|isso)\\b");
     static final String SO_NO_CARTAO = "Por voz eu não confirmo: toca em Confirmar no cartão do Jarvis.";
+    /** "código abacaxi azul": confirma um envio de mensagem. Só "código" no começo, para não pegar "senha do wifi". */
+    static final Pattern FALA_CODIGO = Pattern.compile("^(?:jarvis )?(?:o )?codigo(?: e| eh)?\\b\\s*(.*)$");
+
+    /** O texto é a fala de um código? Nesse caso nada dele vai para a memória nem para a API. */
+    static boolean ehCodigo(String texto) { return FALA_CODIGO.matcher(Texto.normalizar(texto)).find(); }
+
+    private String confirmarPorCodigo(String texto) {
+        Matcher m = FALA_CODIGO.matcher(Texto.normalizar(texto));
+        String falado = m.find() ? m.group(1) : "";
+        Confirmacao.Pedido p = Confirmacao.pendente(System.currentTimeMillis());
+        if (p == null) return "Não tem nada esperando confirmação.";
+        if (!p.porCodigo) return "Esse só com o toque em Confirmar no cartão: pagar, comprar ou apagar não vai por código de voz.";
+        switch (CodigoVoz.conferir(falado)) {
+            case CERTO: return ok(Confirmacao.confirmar(p.id, System.currentTimeMillis()));
+            case SEM_CODIGO: return "Você ainda não cadastrou um código de voz. Cadastre na tela do app, ou toca em Confirmar no cartão.";
+            case TRAVADO: return "O código de voz travou depois de " + CodigoVoz.MAX_ERROS + " erros. Toca em Confirmar no cartão, e troque o código na tela do app.";
+            default: {
+                int n = CodigoVoz.restantes();
+                return "Código errado. " + (n == 1 ? "Resta 1 tentativa." : "Restam " + n + " tentativas.");
+            }
+        }
+    }
 
     /** Só o botão "Confirmar" do cartão chama isto, com o número do pedido que o cartão mostrou. */
     public String confirmarPeloCartao(long id) {
@@ -105,6 +127,7 @@ public final class Cerebro {
     }
 
     private String processarSemTrava(String texto) {
+        if (ehCodigo(texto)) return confirmarPorCodigo(texto);
         if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
             String t = Texto.normalizar(texto);
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }

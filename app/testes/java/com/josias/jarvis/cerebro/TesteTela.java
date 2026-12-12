@@ -119,6 +119,43 @@ public class TesteTela {
         confere(r.equals("Pronto, rolei para baixo.") && t.feito.contains("deslizar baixo"), "rolar: " + r);
         r = cb.processar("volta");
         confere(r.equals("Pronto, voltei.") && t.feito.contains("voltar"), "voltar: " + r);
+        // código de voz: só para enviar mensagem
+        final java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        CodigoVoz.usar(new CodigoVoz.Guarda() {
+            public String ler(String k) { return prefs.get(k); }
+            public void gravar(String k, String v) { if (v == null) prefs.remove(k); else prefs.put(k, v); }
+        });
+        t.tela = new TelaFalsa().tela; t.feito.clear();
+        cb.processar("aperta enviar");
+        r = cb.processar("código abacaxi azul");
+        confere(r.startsWith("Você ainda não cadastrou") && t.feito.isEmpty(), "sem código cadastrado: " + r);
+        confere(CodigoVoz.definir("sim") != null, "código curto ou de palavra comum é recusado");
+        confere(CodigoVoz.definir("Abacaxi Azul") == null, "código cadastrado");
+        confere(!prefs.toString().toLowerCase().contains("abacaxi"), "o código não fica guardado em texto: " + prefs.keySet());
+        r = cb.processar("código abacaxi verde");
+        confere(r.equals("Código errado. Restam 2 tentativas.") && t.feito.isEmpty(), "código errado: " + r);
+        r = cb.processar("Código: abacaxi, azul!");
+        confere(r.equals("Pronto, toquei em Enviar.") && t.feito.contains("tocar 600,1500"), "código certo confirma o envio: " + r);
+        r = cb.processar("código abacaxi azul");
+        confere(r.equals("Não tem nada esperando confirmação."), "código sem pedido não faz nada: " + r);
+        // pagar não aceita código, nem o certo
+        t.tela = new TelaFalsa().tela; t.feito.clear();
+        t.tela.add(new Controle.Elemento("Pagar com Pix", 500, 1800, "text"));
+        r = cb.processar("toca em pagar com pix");
+        confere(r.endsWith("toca em Confirmar no cartão do Jarvis.") && !amb.cartao.porCodigo, "pix pede só o toque: " + r);
+        r = cb.processar("código abacaxi azul");
+        confere(r.startsWith("Esse só com o toque") && t.feito.isEmpty(), "código não paga: " + r);
+        Confirmacao.cancelar();
+        // 3 erros travam
+        cb.processar("aperta enviar");
+        cb.processar("código errado um"); cb.processar("código errado dois");
+        r = cb.processar("código errado tres");
+        confere(r.startsWith("O código de voz travou") && CodigoVoz.travado(), "3 erros travam: " + r);
+        r = cb.processar("código abacaxi azul");
+        confere(r.startsWith("O código de voz travou") && t.feito.isEmpty(), "travado, nem o certo vale: " + r);
+        confere(CodigoVoz.definir("laranja madura") == null && !CodigoVoz.travado(), "cadastrar outro destrava");
+        Confirmacao.cancelar();
+
         amb.bloqueado = true; t.feito.clear();
         r = cb.processar("toca em configurações");
         confere(r.contains("bloqueado") && t.feito.isEmpty(), "celular bloqueado: nada é tocado: " + r);
