@@ -4,6 +4,8 @@ Assistente de voz pessoal que roda **inteiro no celular (Termux, Android)**, sem
 
 > **Novo (branch do plano de independência):** o app agora tem o cérebro dentro dele (`app/src/com/josias/jarvis/cerebro/`) e roda sem Termux, Python, Termux:API nem Shizuku. Veja `docs/PLANO_INDEPENDENCIA_TERMUX.md`. As seções abaixo sobre Termux/Python descrevem o caminho antigo, mantido até a validação no celular.
 
+> **Instalar no celular:** a cada mudança na `main`, o GitHub compila o APK e o publica na Release **"Jarvis: APK mais recente"** (aba *Releases* do repositório). No celular, com o GitHub aberto no navegador e logado, toque em `jarvis.apk` para baixar e instalar. Link fixo: `https://github.com/josiascostasmachado-beep/jarvis/releases/latest/download/jarvis.apk`.
+
 > Repositório **privado**. Segredos (token, senhas, chaves `.jks`) e arquivos pesados (modelos, APKs, SDK) **não** estão aqui — ver "Reconstruir do zero".
 
 ## Estrutura
