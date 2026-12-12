@@ -193,6 +193,7 @@ public class JarvisService extends Service {
         instancia = this;
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
+        CofrePin.usar(this);  // desbloqueio por voz: PIN cifrado + código da vez
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade());
         cerebro.iniciarAgendador();
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
@@ -301,8 +302,8 @@ public class JarvisService extends Service {
     private final BroadcastReceiver telaReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
-            if (Intent.ACTION_SCREEN_OFF.equals(a)) bloqueado = true;
-            else if (Intent.ACTION_USER_PRESENT.equals(a)) { bloqueado = false; com.josias.jarvis.cerebro.Avisos.momentoLivre(); }
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) { bloqueado = true; esconderCodigo(); }
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) { bloqueado = false; com.josias.jarvis.cerebro.Avisos.momentoLivre(); mostrarCodigoNovo(); }
             else if (Intent.ACTION_SCREEN_ON.equals(a)) bloqueado = km.isKeyguardLocked();
             ui.post(JarvisService.this::reconciliar);
         }
@@ -584,11 +585,209 @@ public class JarvisService extends Service {
         recAtivo = false;
         try { if (sr != null) sr.destroy(); } catch (Exception e) { }
         sr = null;
+        if (pedidoDeDesbloqueio(texto)) return;  // "desbloquear" com a tela bloqueada: fluxo próprio (código + voz)
         if (AUTONOMO) { atenderAutonomo(texto == null ? "" : texto); return; }
         enfileirar("{\"tipo\":\"fala\",\"texto\":\"" + esc(texto == null ? "" : texto) + "\",\"erro\":" + erro + ",\"motor\":\"" + srModo + "\",\"motor_efetivo\":\"" + srEfetivo + "\",\"ondevice_disponivel\":" + srOndeviceDisp
                 + ",\"fim_fala_ms\":" + srFimFalaMs
                 + ",\"t_det\":" + tDet + ",\"t_inicio_rec\":" + tIniRec + ",\"t_pronto\":" + tPronto + ",\"t_inicio_fala\":" + tIniFala
                 + ",\"t_fim_fala\":" + srFimFalaMs + ",\"t_resultado\":" + System.currentTimeMillis() + "}");
+    }
+
+    // ------------------------------------------------------------------ desbloqueio por voz (ver cerebro/Desbloqueio.java)
+    static final int NOTIF_CODIGO = 77;
+    private volatile boolean desbloqueando = false;
+
+    /** Com a tela bloqueada e "desbloquear" no comando: pede o código e confere voz + código. */
+    private boolean pedidoDeDesbloqueio(String texto) {
+        if (texto == null || !com.josias.jarvis.cerebro.Desbloqueio.ehPedido(texto)) return false;
+        if (km == null || !km.isKeyguardLocked() || desbloqueando) return false;  // já aberto: o cérebro responde normal
+        desbloqueando = true;
+        if (palavra != null) palavra.parar();
+        aplicarEstado("ouvindo", "desbloqueio");
+        new Thread(this::desbloquearPorVoz, "desbloqueio").start();
+        return true;
+    }
+
+    private void desbloquearPorVoz() {
+        try {
+            String fora = com.josias.jarvis.cerebro.Desbloqueio.motivoIndisponivel();
+            if (fora == null && JarvisAcessibilidade.instancia == null) fora = "Preciso da acessibilidade do Jarvis ligada para digitar o PIN.";
+            if (fora == null) fora = com.josias.jarvis.cerebro.VozDono.garantir(this);
+            if (fora != null) { falarEsperar(fora); return; }
+            falarEsperar("Fala o código.");
+            SystemClock.sleep(150);  // não grava o fim da própria fala
+            short[] pcm = Gravador.gravarFala(5000, 700, 300);
+            if (pcm == null) { falarEsperar("Não ouvi o código. Desbloqueie normal ou tente de novo."); return; }
+            aplicarEstado("pensando", "desbloqueio");
+            float nota = Float.NaN;
+            try {
+                float[] voz = com.josias.jarvis.cerebro.Desbloqueio.voz();
+                nota = com.josias.jarvis.cerebro.VozDono.cosseno(com.josias.jarvis.cerebro.VozDono.embedding(pcm), voz);
+            } catch (Exception e) { Log.w(TAG, "desbloqueio: voz não medida: " + e); }
+            String texto = transcreverCodigo(pcm);
+            com.josias.jarvis.cerebro.Desbloqueio.Resultado r = com.josias.jarvis.cerebro.Desbloqueio.conferir(texto, nota);
+            Log.i(TAG, "desbloqueio por voz: " + r + " (nota da voz " + nota + ")");  // nem o código nem o texto vão para o log
+            switch (r) {
+                case CERTO: abrirComPin(); break;
+                case NAO_ENTENDI: falarEsperar("Não entendi os três números. Tente de novo ou desbloqueie normal."); break;
+                case TRAVADO: falarEsperar("Errou três vezes. O desbloqueio por voz travou até você desbloquear normal."); break;
+                case INDISPONIVEL: falarEsperar("O desbloqueio por voz não está pronto."); break;
+                default: {
+                    int n = com.josias.jarvis.cerebro.Desbloqueio.restantes();
+                    falarEsperar("Não deu. " + (n == 1 ? "Resta uma tentativa." : "Restam " + n + " tentativas."));
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "desbloqueio: " + t, t);
+        } finally {
+            desbloqueando = false;
+            aplicarEstado("espera", "desbloqueio");
+        }
+    }
+
+    /** Acende a tela, pede o teclado do PIN e a acessibilidade digita. Se continuar bloqueado, desliga o recurso
+     *  (PIN trocado?) para não gastar as tentativas do bloqueio do celular. */
+    private void abrirComPin() {
+        PowerManager.WakeLock wl = null;
+        try {
+            wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "jarvis:desbloqueio");
+            wl.acquire(15000);
+        } catch (RuntimeException e) { Log.w(TAG, "acender a tela: " + e); }
+        try {
+            startActivity(new Intent(this, DesbloqueioActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (RuntimeException e) { Log.w(TAG, "tela do desbloqueio: " + e); }
+        SystemClock.sleep(700);
+        JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
+        String erro;
+        try {
+            String pin = com.josias.jarvis.cerebro.Desbloqueio.pin();
+            erro = pin == null ? "sem PIN" : a == null ? "sem acessibilidade" : a.digitarPin(pin, km);
+        } catch (Exception e) { erro = "PIN não abriu do cofre: " + e.getMessage(); }
+        for (int i = 0; i < 12 && km.isKeyguardLocked(); i++) SystemClock.sleep(250);
+        if (wl != null && wl.isHeld()) try { wl.release(); } catch (RuntimeException e) { }
+        if (!km.isKeyguardLocked()) return;
+        Log.w(TAG, "desbloqueio: continua bloqueado (" + erro + ")");
+        if (erro == null) {  // digitou tudo e não abriu: o PIN guardado deve estar errado
+            com.josias.jarvis.cerebro.Desbloqueio.marcarPinFalhou();
+            falarEsperar("O PIN guardado não abriu. Desliguei o desbloqueio por voz até você guardar o PIN de novo.");
+        } else {
+            falarEsperar("Sua voz e o código bateram, mas não consegui digitar o PIN. Desbloqueie normal.");
+        }
+    }
+
+    private void falarEsperar(String texto) {
+        aplicarEstado("falando", "desbloqueio");
+        falarFila(texto);
+        aguardarFalaTerminar(8000);
+    }
+
+    /** O texto do código: reconhecedor do aparelho lendo o próprio áudio gravado; se falhar, a API (Groq), se permitido. */
+    private String transcreverCodigo(short[] pcm) {
+        String t = Build.VERSION.SDK_INT >= 33 ? reconhecerPcm(pcm) : null;
+        if (com.josias.jarvis.cerebro.Desbloqueio.digitos(t).length() == 3) return t;
+        if (!getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("desb_nuvem", true)) return t;
+        java.io.File wav = new java.io.File(getCacheDir(), "codigo.wav");
+        try {
+            Gravador.escreverWav(pcm, wav);
+            String n = com.josias.jarvis.cerebro.Desbloqueio.transcreverNaNuvem(wav);
+            return n != null && !n.isEmpty() ? n : t;
+        } catch (Exception e) {
+            Log.w(TAG, "desbloqueio: transcrição pela API falhou: " + e);
+            return t;
+        } finally { wav.delete(); }
+    }
+
+    /** SpeechRecognizer lendo o PCM gravado (EXTRA_AUDIO_SOURCE, Android 13+). Espera até 8 s. */
+    private String reconhecerPcm(short[] pcm) {
+        final String[] out = {null};
+        final java.util.concurrent.CountDownLatch fim = new java.util.concurrent.CountDownLatch(1);
+        final SpeechRecognizer[] rec = {null};
+        android.os.ParcelFileDescriptor[] cano;
+        try { cano = android.os.ParcelFileDescriptor.createPipe(); } catch (IOException e) { return null; }
+        final android.os.ParcelFileDescriptor leitura = cano[0], escrita = cano[1];
+        ui.post(() -> {
+            try {
+                rec[0] = SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+                        ? SpeechRecognizer.createOnDeviceSpeechRecognizer(this) : SpeechRecognizer.createSpeechRecognizer(this);
+                rec[0].setRecognitionListener(new RecognitionListener() {
+                    public void onReadyForSpeech(Bundle b) { }
+                    public void onBeginningOfSpeech() { }
+                    public void onRmsChanged(float v) { }
+                    public void onBufferReceived(byte[] b) { }
+                    public void onEndOfSpeech() { }
+                    public void onPartialResults(Bundle b) { }
+                    public void onEvent(int t, Bundle b) { }
+                    public void onResults(Bundle b) {
+                        ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (r != null && !r.isEmpty()) out[0] = r.get(0);
+                        fim.countDown();
+                    }
+                    public void onError(int e) { Log.i(TAG, "desbloqueio: reconhecedor erro " + e); fim.countDown(); }
+                });
+                Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+                it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, leitura);
+                it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
+                it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Gravador.TAXA);
+                rec[0].startListening(it);
+            } catch (Throwable e) { Log.w(TAG, "desbloqueio: reconhecedor: " + e); fim.countDown(); }
+        });
+        new Thread(() -> {  // o áudio + 1 s de silêncio, para o reconhecedor fechar a frase
+            try (java.io.OutputStream o = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(escrita)) {
+                java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate((pcm.length + Gravador.TAXA) * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                for (short x : pcm) b.putShort(x);
+                o.write(b.array());
+            } catch (IOException e) { /* o reconhecedor fechou o cano */ }
+        }, "codigo-pcm").start();
+        try { fim.await(8, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        ui.post(() -> { try { if (rec[0] != null) rec[0].destroy(); } catch (Exception e) { } });
+        try { leitura.close(); } catch (IOException e) { }
+        return out[0];
+    }
+
+    /** Celular aberto (qualquer desbloqueio): código novo numa notificação que não aparece na tela de bloqueio. */
+    private void mostrarCodigoNovo() {
+        if (!com.josias.jarvis.cerebro.Desbloqueio.ativo()) return;
+        String c = com.josias.jarvis.cerebro.Desbloqueio.novoCodigo();
+        if (c == null) return;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            NotificationChannel ch = new NotificationChannel("codigo_desbloqueio", "Código do desbloqueio por voz", NotificationManager.IMPORTANCE_HIGH);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+            Notification n = new Notification.Builder(this, "codigo_desbloqueio")
+                    .setSmallIcon(notificacao != null ? notificacao.getSmallIcon() : Icon.createWithResource(this, android.R.drawable.ic_lock_lock))
+                    .setContentTitle("Próximo desbloqueio por voz")
+                    .setContentText("Código: " + c.charAt(0) + " " + c.charAt(1) + " " + c.charAt(2))
+                    .setVisibility(Notification.VISIBILITY_SECRET)
+                    .setCategory(Notification.CATEGORY_STATUS)
+                    .setOnlyAlertOnce(true)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(10 * 60_000L)
+                    .build();
+            nm.notify(NOTIF_CODIGO, n);
+        } catch (RuntimeException e) { Log.w(TAG, "notificação do código: " + e); }
+    }
+
+    /** Tela apagou: o código some da barra (nunca fica para quem pega o celular bloqueado). */
+    private void esconderCodigo() {
+        try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(NOTIF_CODIGO); } catch (RuntimeException e) { }
+    }
+
+    /** Cadastro da voz na tela do app: solta o microfone da palavra de ativação enquanto grava. */
+    void soltarMicrofone(boolean soltar) {
+        ui.post(() -> {
+            if (soltar) { desbloqueando = true; if (palavra != null) palavra.parar(); }
+            else { desbloqueando = false; tentarEscuta(); }
+        });
     }
 
     // ------------------------------------------------------------------ palavra de ativação: fluxo
@@ -635,7 +834,7 @@ public class JarvisService extends Service {
     private static boolean escutaSuspensa(String e) { return "pensando".equals(e) || "falando".equals(e); }
 
     private void tentarEscuta() {
-        if (palavra == null || escutaPausada || semPython || aguardandoPython || recAtivo || escutaSuspensa(estado)) return;  // recAtivo: o reconhecimento do comando está com o microfone
+        if (palavra == null || escutaPausada || semPython || aguardandoPython || recAtivo || desbloqueando || escutaSuspensa(estado)) return;  // recAtivo: o reconhecimento do comando está com o microfone
         if (!palavra.escutando()) Log.i(TAG, palavra.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
     }
 

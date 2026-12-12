@@ -89,7 +89,7 @@ final class ApiMidia implements MidiaWhatsApp.Ia {
                 campo(o, limite, "language", "pt");
                 campo(o, limite, "response_format", "json");
                 o.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + nome + "\"\r\n"
-                        + "Content-Type: audio/ogg\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                        + "Content-Type: " + (nome.endsWith(".wav") ? "audio/wav" : "audio/ogg") + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
                 try (InputStream in = new FileInputStream(audio)) {
                     byte[] b = new byte[16384];
                     for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);

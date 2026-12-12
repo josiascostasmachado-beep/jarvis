@@ -221,6 +221,85 @@ public class JarvisAcessibilidade extends AccessibilityService {
 
     boolean global(int acao) { return performGlobalAction(acao); }
 
+    // ------------------------------------------------------------------ teclado do bloqueio (desbloqueio por voz)
+    /** Acha as teclas 0-9 do teclado do PIN do bloqueio em qualquer janela (a do bloqueio é do SystemUI). */
+    private AccessibilityNodeInfo[] teclado(AccessibilityNodeInfo[] confirmar) {
+        AccessibilityNodeInfo[] teclas = new AccessibilityNodeInfo[10];
+        List<AccessibilityNodeInfo> raizes = new ArrayList<>();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null) raizes.add(r);
+            }
+        } catch (RuntimeException e) { Log.w(TAG, "janelas: " + e); }
+        AccessibilityNodeInfo ativa = getRootInActiveWindow();
+        if (ativa != null) raizes.add(ativa);
+        for (AccessibilityNodeInfo r : raizes) {
+            if (r.getPackageName() != null && r.getPackageName().toString().equals(getPackageName())) continue;
+            procurarTeclas(r, teclas, confirmar, 0);
+            int achadas = 0;
+            for (AccessibilityNodeInfo t : teclas) if (t != null) achadas++;
+            if (achadas == 10) break;
+        }
+        return teclas;
+    }
+
+    private void procurarTeclas(AccessibilityNodeInfo n, AccessibilityNodeInfo[] teclas, AccessibilityNodeInfo[] confirmar, int prof) {
+        if (n == null || prof > 40) return;
+        if (n.isVisibleToUser()) {
+            String rot = (n.getText() != null ? n.getText().toString() : "");
+            if (rot.trim().isEmpty() && n.getContentDescription() != null) rot = n.getContentDescription().toString();
+            int d = com.josias.jarvis.cerebro.Desbloqueio.teclaDigito(rot);
+            if (d >= 0 && teclas[d] == null) teclas[d] = n;
+            else if (confirmar[0] == null && com.josias.jarvis.cerebro.Desbloqueio.teclaConfirmar(rot + " " + n.getViewIdResourceName()))
+                confirmar[0] = n;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) procurarTeclas(n.getChild(i), teclas, confirmar, prof + 1);
+    }
+
+    private boolean apertar(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo alvo = n;
+        for (int i = 0; i < 3 && alvo != null && !alvo.isClickable(); i++) alvo = alvo.getParent();
+        if (alvo != null && alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        Rect b = new Rect();
+        n.getBoundsInScreen(b);
+        return b.width() > 0 && tocar(b.centerX(), b.centerY());
+    }
+
+    /**
+     * Digita o PIN no teclado do bloqueio (que a DesbloqueioActivity pediu para aparecer). Espera o teclado até 4 s;
+     * sem teclado, desliza para cima uma vez (alguns bloqueios só mostram o teclado assim). O PIN não vai para o log.
+     * Devolve null se digitou tudo, ou o motivo.
+     */
+    String digitarPin(String pin, android.app.KeyguardManager km) {
+        AccessibilityNodeInfo[] conf = new AccessibilityNodeInfo[1];
+        AccessibilityNodeInfo[] teclas = null;
+        boolean deslizou = false;
+        for (int t = 0; t < 16; t++) {
+            conf[0] = null;
+            teclas = teclado(conf);
+            boolean todas = true;
+            for (char c : pin.toCharArray()) if (teclas[c - '0'] == null) todas = false;
+            if (todas) break;
+            teclas = null;
+            if (t == 6 && !deslizou) {  // ~1,5 s sem teclado: desliza para cima no meio da tela
+                int[] tam = tamanho();
+                deslizar(tam[0] / 2, tam[1] * 4 / 5, tam[0] / 2, tam[1] / 5, 250);
+                deslizou = true;
+            }
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return "interrompido"; }
+        }
+        if (teclas == null) return "não achei o teclado do PIN na tela de bloqueio";
+        for (char c : pin.toCharArray()) {
+            if (!apertar(teclas[c - '0'])) return "uma tecla do PIN não respondeu";
+            try { Thread.sleep(90); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return "interrompido"; }
+        }
+        try { Thread.sleep(600); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (km != null && km.isKeyguardLocked() && conf[0] != null) apertar(conf[0]);  // bloqueios que não confirmam sozinhos
+        Log.i(TAG, "PIN digitado (" + pin.length() + " dígitos)");
+        return null;
+    }
+
     int[] tamanho() {
         android.graphics.Rect b = ((WindowManager) getSystemService(WINDOW_SERVICE)).getMaximumWindowMetrics().getBounds();
         return new int[]{b.width(), b.height()};

@@ -80,6 +80,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- desbloqueio por voz: acende a tela por cima do bloqueio e pede o teclado do PIN (a acessibilidade digita) -->
+        <activity
+            android:name=".DesbloqueioActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- tela do ícone: ativação, API da conversa e permissões -->
         <activity
             android:name=".MainActivity"
