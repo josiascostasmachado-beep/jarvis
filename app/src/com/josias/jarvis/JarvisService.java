@@ -192,6 +192,7 @@ public class JarvisService extends Service {
         super.onCreate();
         instancia = this;
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
+        com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade());
         cerebro.iniciarAgendador();
         iniciarTts();
@@ -250,6 +251,8 @@ public class JarvisService extends Service {
 
     @Override
     public void onDestroy() {
+        com.josias.jarvis.cerebro.Confirmacao.cancelar();
+        ui.post(this::fecharCartao);
         instancia = null;
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
         ui.removeCallbacksAndMessages(null);
@@ -855,7 +858,133 @@ public class JarvisService extends Service {
         public void aguardarFala(long limiteMs) { aguardarFalaTerminar(limiteMs); }
         public void executado(String mensagem) { ui.post(() -> toast(mensagem)); }
         public void pausarEscuta() { ui.post(() -> JarvisService.this.pausarEscuta(true)); }
+        public void pedirConfirmacao(com.josias.jarvis.cerebro.Confirmacao.Pedido p) { ui.post(() -> mostrarCartao(p)); }
     };
+
+    // ------------------------------------------------------------------ cartão de confirmação
+    private View cartaoView;
+
+    private void fecharCartao() {
+        if (cartaoView == null) return;
+        try { wm.removeView(cartaoView); } catch (Exception e) { }
+        cartaoView = null;
+    }
+
+    /**
+     * Cartão "Confirmar / Cancelar" para o que manda, paga ou apaga. Só o dedo do Jorge confirma:
+     * enquanto o cartão está aberto o Jarvis não toca na tela (Confirmacao.bloqueiaTela), o botão
+     * ignora toques com outra janela por cima, e o cartão some sozinho quando o pedido vence.
+     */
+    private void mostrarCartao(com.josias.jarvis.cerebro.Confirmacao.Pedido p) {
+        fecharCartao();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#141B26"));
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), Color.parseColor("#33FFFFFF"));
+        card.setBackground(bg);
+        card.setElevation(dp(8));
+
+        TextView titulo = new TextView(this);
+        titulo.setText("Confirmar?");
+        titulo.setTextColor(Color.parseColor("#EAF2FA"));
+        titulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        titulo.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        card.addView(titulo);
+
+        TextView desc = new TextView(this);
+        desc.setText(p.descricao);
+        desc.setTextColor(Color.parseColor("#B8C4D2"));
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
+        dl.topMargin = dp(6);
+        card.addView(desc, dl);
+        if (p.porCodigo && com.josias.jarvis.cerebro.CodigoVoz.ativo()) {
+            TextView dica = new TextView(this);
+            dica.setText("Ou diga \"código\" e a sua senha.");
+            dica.setTextColor(Color.parseColor("#7F8FA3"));
+            dica.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, -2);
+            il.topMargin = dp(6);
+            card.addView(dica, il);
+        }
+
+        LinearLayout botoes = new LinearLayout(this);
+        botoes.setOrientation(LinearLayout.HORIZONTAL);
+        botoes.setGravity(Gravity.END);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+        bl.topMargin = dp(16);
+        card.addView(botoes, bl);
+
+        TextView cancelar = botaoCartao("Cancelar", "#00000000", "#EAF2FA", "#40FFFFFF");
+        TextView confirmar = botaoCartao("Confirmar", "#7CF0B0", "#0B1A12", "#7CF0B0");
+        confirmar.setFilterTouchesWhenObscured(true);  // ignora toque se outra janela estiver por cima
+        botoes.addView(cancelar);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
+        cl.leftMargin = dp(10);
+        botoes.addView(confirmar, cl);
+
+        final boolean[] respondido = {false};
+        cancelar.setOnClickListener(v -> {
+            if (respondido[0]) return;
+            respondido[0] = true;
+            com.josias.jarvis.cerebro.Confirmacao.cancelar();
+            fecharCartao();
+            toast("Cancelado");
+        });
+        confirmar.setOnClickListener(v -> {
+            if (respondido[0]) return;
+            respondido[0] = true;
+            fecharCartao();
+            // espera o cartão sair da frente antes de tocar no botão do app
+            ui.postDelayed(() -> cerebro.fila.execute(() -> {
+                String r = cerebro.confirmarPeloCartao(p.id);
+                falarFila(r);
+            }), 300);
+        });
+
+        WindowManager.LayoutParams cp = new WindowManager.LayoutParams(dp(320), -2,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        cp.gravity = Gravity.CENTER;
+        try {
+            wm.addView(card, cp);
+        } catch (Exception e) { registrarErro("cartao: " + e); com.josias.jarvis.cerebro.Confirmacao.cancelar(); return; }
+        cartaoView = card;
+        vigiarCartao(card, p.id);
+    }
+
+    /** Fecha o cartão quando o pedido vence ou é cancelado por voz. */
+    private void vigiarCartao(View card, long id) {
+        ui.postDelayed(() -> {
+            if (cartaoView != card) return;
+            com.josias.jarvis.cerebro.Confirmacao.Pedido atual = com.josias.jarvis.cerebro.Confirmacao.pendente(System.currentTimeMillis());
+            if (atual == null || atual.id != id) { fecharCartao(); return; }
+            vigiarCartao(card, id);
+        }, 1000);
+    }
+
+    private TextView botaoCartao(String texto, String fundo, String cor, String borda) {
+        TextView b = new TextView(this);
+        b.setText(texto);
+        b.setTextColor(Color.parseColor(cor));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(18), dp(10), dp(18), dp(10));
+        b.setMinWidth(dp(96));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.parseColor(fundo));
+        g.setCornerRadius(dp(40));
+        g.setStroke(dp(1), Color.parseColor(borda));
+        b.setBackground(g);
+        b.setClickable(true);
+        return b;
+    }
 
     // ------------------------------------------------------------------ toast
     private void toast(String texto) {

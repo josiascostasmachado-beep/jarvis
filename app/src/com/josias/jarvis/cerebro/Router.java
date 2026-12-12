@@ -92,7 +92,12 @@ public final class Router {
     public static Rota classificar(String query) {
         String q = Texto.normalizar(query);
 
-        // lista de tarefas antes de tudo: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
+        // WhatsApp antes de tudo, só com o pedido no começo da frase ("responde o João que...", "lê a conversa da Maria");
+        // "cria uma tarefa de responder o João" continua sendo tarefa
+        Rota zap = WhatsApp.rota(query);
+        if (zap != null) return zap;
+
+        // lista de tarefas antes do resto: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
         if (Tarefas.ehComando(query)) return new Rota("acao:tarefa");
 
         // comandos de tela vêm antes da mídia: "toca em Enviar" não é "tocar música"

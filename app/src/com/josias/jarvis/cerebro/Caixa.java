@@ -156,24 +156,40 @@ public final class Caixa {
     }
 
     /** alvo: "whatsapp", "grupos", "email" ou "celular". Fala o que é novo desde o último resumo desse alvo e marca como visto. */
-    public static synchronized String resumo(String alvo, long agoraMs) {
-        JSONObject visto = visto();
+    public static String resumo(String alvo, long agoraMs) {
+        JSONObject visto;
+        synchronized (Caixa.class) { visto = visto(); }
         long desde = visto.optLong(alvo, agoraMs - PRIMEIRA_VEZ_MS);
         String r;
         switch (alvo) {
             case "email": r = resumoEmail(novos("email", desde, false), true); break;
-            case "grupos": r = resumoWhatsapp(novos("whatsapp", desde, true), true, "nos grupos do WhatsApp"); break;
+            case "grupos": r = resumoZap(novos("whatsapp", desde, true), "nos grupos do WhatsApp"); break;
             case "celular": r = resumoCelular(desde, visto); break;
-            default: alvo = "whatsapp"; r = resumoWhatsapp(novos("whatsapp", desde, false), true, "no WhatsApp");
+            default: alvo = "whatsapp"; r = resumoZap(novos("whatsapp", desde, false), "no WhatsApp");
         }
         List<String> marcar = new ArrayList<>(Arrays.asList(alvo));
         if (alvo.equals("whatsapp")) marcar.add("grupos");
         if (alvo.equals("celular")) marcar.addAll(Arrays.asList("whatsapp", "grupos", "email"));
-        try {
-            for (String a : marcar) visto.put(a, Math.max(agoraMs, visto.optLong(a, 0)));
-            Armazem.gravar(arquivoVisto(), visto.toString());
-        } catch (JSONException e) { /* sem marca: o próximo resumo repete */ }
+        synchronized (Caixa.class) {
+            try {
+                JSONObject atual = visto();  // relê: o resumo pela API demora, outro pode ter marcado antes
+                for (String a : marcar) atual.put(a, Math.max(agoraMs, atual.optLong(a, 0)));
+                Armazem.gravar(arquivoVisto(), atual.toString());
+            } catch (JSONException e) { /* sem marca: o próximo resumo repete */ }
+        }
         return r;
+    }
+
+    /** WhatsApp: o que importa, pela API (com áudios transcritos e fotos descritas); sem API, o resumo por regras. */
+    static String resumoZap(List<JSONObject> itens, String onde) {
+        String ia = itens.isEmpty() ? null : WhatsApp.relevante(itens, onde);
+        return ia != null ? ia : resumoWhatsapp(itens, true, onde);
+    }
+
+    /** O texto da mensagem; num áudio ou foto já entendido, o que ele diz ("[áudio] ..."). */
+    public static String textoDe(JSONObject i) {
+        String a = MidiaWhatsApp.anotacao(i.optString("id", null));
+        return a != null ? a : i.optString("texto", i.optString("content"));
     }
 
     private static List<JSONObject> novos(String fonte, long desde, boolean soGrupos) {
@@ -221,9 +237,9 @@ public final class Caixa {
                 quem.remove("");
                 sb.append(", ").append(plural(ms.size(), "mensagem", "mensagens"));
                 if (!quem.isEmpty()) sb.append(" de ").append(String.join(", ", quem));
-                sb.append("; a última: ").append(limpo(ultima.optString("texto"), 90)).append('.');
+                sb.append("; a última: ").append(limpo(textoDe(ultima), 90)).append('.');
             } else {
-                sb.append(ms.size() > 1 ? ", " + ms.size() + ": " : ": ").append(limpo(ultima.optString("texto"), 90)).append('.');
+                sb.append(ms.size() > 1 ? ", " + ms.size() + ": " : ": ").append(limpo(textoDe(ultima), 90)).append('.');
             }
         }
         if (conversas.size() > CONVERSAS_NO_RESUMO)
@@ -290,7 +306,7 @@ public final class Caixa {
             JSONObject i = todos.get(k);
             String hora = LocalDateTime.ofInstant(Instant.ofEpochMilli(quando(i)), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM HH:mm"));
             ls.add(hora + " " + (i.optString("fonte").equals("email") ? "e-mail" : "WhatsApp") + ", " + i.optString("titulo") + ": "
-                    + limpo(i.optString("content", i.optString("texto")), 80));
+                    + limpo(i.optString("fonte").equals("email") ? i.optString("content", i.optString("texto")) : textoDe(i), 80));
         }
         String s = String.join(" | ", ls);
         return s.length() <= limite ? s : s.substring(s.length() - limite);
