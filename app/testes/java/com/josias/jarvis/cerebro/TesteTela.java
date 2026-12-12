@@ -12,7 +12,7 @@ public class TesteTela {
     static int falhas = 0;
     static void confere(boolean ok, String o) { System.out.println((ok ? "ok    " : "FALHOU ") + o); if (!ok) falhas++; }
 
-    /** Tela de mentira: tocar em "Configurações" troca a tela. */
+    /** Tela de mentira: tocar em "Configurações" troca a tela; outro toque acrescenta um aviso. */
     static final class TelaFalsa implements Controle {
         List<Controle.Elemento> tela = new ArrayList<>(Arrays.asList(
                 new Controle.Elemento("Configurações", 100, 200, "text"), new Controle.Elemento("Wi-Fi", 100, 300, "text"),
@@ -24,6 +24,7 @@ public class TesteTela {
         public boolean tocar(int x, int y) {
             feito.add("tocar " + x + "," + y);
             if (x == 100 && y == 200) tela = new ArrayList<>(Arrays.asList(new Controle.Elemento("Rede e internet", 100, 200, "text")));
+            else { tela = new ArrayList<>(tela); tela.add(new Controle.Elemento("Mensagem enviada", 300, 1400, "text")); }
             return true;
         }
         public boolean deslizar(int x1, int y1, int x2, int y2, int ms) {
@@ -50,6 +51,8 @@ public class TesteTela {
         public void aguardarFala(long limiteMs) { }
         public void executado(String mensagem) { }
         public void pausarEscuta() { }
+        Confirmacao.Pedido cartao;
+        public void pedirConfirmacao(Confirmacao.Pedido p) { cartao = p; }
     }
 
     static String rota(String frase) {
@@ -82,8 +85,30 @@ public class TesteTela {
         String r = cb.processar("toca em configurações");
         confere(r.equals("Pronto, toquei em Configurações.") && t.feito.contains("tocar 100,200"), "tocar: " + r);
         t.tela = new TelaFalsa().tela; t.feito.clear();
+        // botão sensível: vira pedido no cartão, nada é tocado antes do "Confirmar"
         r = cb.processar("aperta enviar");
-        confere(r.startsWith("Não toco em \"Enviar\"") && t.feito.isEmpty(), "botão de enviar recusado: " + r);
+        confere(r.startsWith("Pra tocar em \"Enviar\" preciso do seu ok") && t.feito.isEmpty() && amb.cartao != null,
+                "enviar vira pedido no cartão: " + r);
+        confere(amb.cartao != null && amb.cartao.descricao.equals("Tocar em \"Enviar\" no com.app."), "descrição do cartão: " + (amb.cartao == null ? null : amb.cartao.descricao));
+        r = cb.processar("sim"); confere(r.equals(Cerebro.SO_NO_CARTAO) && t.feito.isEmpty(), "\"sim\" por voz não confirma: " + r);
+        r = cb.processar("pode mandar"); confere(r.equals(Cerebro.SO_NO_CARTAO) && t.feito.isEmpty(), "\"pode mandar\" por voz não confirma: " + r);
+        r = cb.processar("toca em wi-fi"); confere(r.equals(Ponte.ESPERANDO_CARTAO) && t.feito.isEmpty(), "com cartão aberto, nada na tela: " + r);
+        r = cb.confirmarPeloCartao(amb.cartao.id + 1); confere(r.contains("expirou") && t.feito.isEmpty(), "número errado não confirma: " + r);
+        r = cb.confirmarPeloCartao(amb.cartao.id);
+        confere(r.equals("Pronto, toquei em Enviar.") && t.feito.contains("tocar 600,1500"), "Confirmar no cartão toca: " + r);
+        r = cb.confirmarPeloCartao(amb.cartao.id); confere(r.contains("expirou"), "o mesmo pedido não roda duas vezes: " + r);
+        t.feito.clear();
+        cb.processar("aperta enviar");
+        r = cb.processar("cancela"); confere(r.startsWith("Cancelado") && Confirmacao.pendente(System.currentTimeMillis()) == null, "\"cancela\" por voz cancela: " + r);
+        r = cb.confirmarPeloCartao(amb.cartao.id); confere(r.contains("expirou") && t.feito.isEmpty(), "depois de cancelar, Confirmar não faz nada: " + r);
+        cb.processar("aperta enviar");
+        t.tela.set(2, new Controle.Elemento("Enviar", 600, 900, "content-desc"));  // o botão mudou de lugar
+        r = cb.confirmarPeloCartao(amb.cartao.id); confere(r.contains("não está mais no mesmo lugar") && t.feito.isEmpty(), "tela mudou: não toca: " + r);
+        t.tela = new TelaFalsa().tela;
+        cb.processar("aperta enviar");
+        Confirmacao.Pedido velho = amb.cartao;
+        confere(Confirmacao.pendente(System.currentTimeMillis() + Confirmacao.VALIDADE_MS + 1) == null, "pedido vence em 1 minuto");
+        r = cb.confirmarPeloCartao(velho.id); confere(r.contains("expirou") && t.feito.isEmpty(), "vencido não confirma: " + r);
         r = cb.processar("clica em Pix");
         confere(r.startsWith("Não achei") || r.startsWith("Não toco"), "alvo que não está na tela: " + r);
         r = cb.processar("lê a tela");

@@ -92,7 +92,24 @@ public final class Cerebro {
         finally { ocupado.unlock(); }
     }
 
+    /** Com um pedido no cartão: "cancela" por voz cancela; "sim" ou "confirma" por voz não confirma. */
+    static final Pattern CANCELAR_PEDIDO = Pattern.compile("^(?:jarvis )?(?:cancela|cancelar|cancele|deixa|deixa pra la|esquece|nao|nao toca|para)\\b");
+    static final Pattern SIM_POR_VOZ = Pattern.compile("^(?:jarvis )?(?:sim|confirma|confirmo|confirmar|pode|pode tocar|pode mandar|manda|vai|ok|isso)\\b");
+    static final String SO_NO_CARTAO = "Por voz eu não confirmo: toca em Confirmar no cartão do Jarvis.";
+
+    /** Só o botão "Confirmar" do cartão chama isto, com o número do pedido que o cartão mostrou. */
+    public String confirmarPeloCartao(long id) {
+        ocupado.lock();
+        try { return ok(Confirmacao.confirmar(id, System.currentTimeMillis())); }
+        finally { ocupado.unlock(); }
+    }
+
     private String processarSemTrava(String texto) {
+        if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
+            String t = Texto.normalizar(texto);
+            if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
+            if (SIM_POR_VOZ.matcher(t).find()) return SO_NO_CARTAO;
+        }
         Router.Rota rota = Router.classificar(texto);
         Map<String, String> par = rota.parametros;
         switch (rota.nome) {

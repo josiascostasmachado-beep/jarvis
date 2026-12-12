@@ -2,11 +2,13 @@ package com.josias.jarvis;
 
 import android.accessibilityservice.AccessibilityService;
 
+import com.josias.jarvis.cerebro.Confirmacao;
 import com.josias.jarvis.cerebro.Controle;
 
 import java.util.List;
 
-/** {@link Controle} sobre o serviço de acessibilidade; sem o serviço ligado, nada funciona e {@link #disponivel()} diz isso. */
+/** {@link Controle} sobre o serviço de acessibilidade; sem o serviço ligado, nada funciona e {@link #disponivel()} diz isso.
+ *  Com uma confirmação esperando no cartão, tocar, deslizar e digitar não fazem nada (o Jarvis não toca no próprio cartão). */
 public final class ControleAcessibilidade implements Controle {
     private JarvisAcessibilidade s() { return JarvisAcessibilidade.instancia; }
 
@@ -20,15 +22,15 @@ public final class ControleAcessibilidade implements Controle {
 
     @Override public String foco() { JarvisAcessibilidade a = s(); return a == null ? "" : a.foco(); }
 
-    @Override public boolean tocar(int x, int y) { JarvisAcessibilidade a = s(); return a != null && a.tocar(x, y); }
+    @Override public boolean tocar(int x, int y) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.tocar(x, y); }
 
-    @Override public boolean deslizar(int x1, int y1, int x2, int y2, int ms) { JarvisAcessibilidade a = s(); return a != null && a.deslizar(x1, y1, x2, y2, ms); }
+    @Override public boolean deslizar(int x1, int y1, int x2, int y2, int ms) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.deslizar(x1, y1, x2, y2, ms); }
 
     @Override public boolean voltar() { JarvisAcessibilidade a = s(); return a != null && a.global(AccessibilityService.GLOBAL_ACTION_BACK); }
 
     @Override public boolean home() { JarvisAcessibilidade a = s(); return a != null && a.global(AccessibilityService.GLOBAL_ACTION_HOME); }
 
-    @Override public boolean digitar(String texto) { JarvisAcessibilidade a = s(); return a != null && a.digitar(texto); }
+    @Override public boolean digitar(String texto) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.digitar(texto); }
 
     @Override public boolean abrir(String pacote) {
         JarvisAcessibilidade a = s();
