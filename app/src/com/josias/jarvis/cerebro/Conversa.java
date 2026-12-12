@@ -143,6 +143,29 @@ public final class Conversa {
                 "Escolha uma API na tela do Jarvis para eu conseguir conversar.");
     }
 
+    /** Só para os testes: responde no lugar da API. */
+    static java.util.function.Function<List<JSONObject>, String> apiTeste;
+
+    /** Resposta inteira (sem falar em trechos), para resumos e rascunhos. Usa a API da conversa e, se ela falhar,
+     *  o modelo do celular. null se nenhum dos dois respondeu. */
+    public static String completar(List<JSONObject> mensagens, int maxTokens) {
+        if (apiTeste != null) return apiTeste.apply(mensagens);
+        if (Armazem.contexto() == null) return null;
+        SharedPreferences a = prefs();
+        String url = a.getString("url", ""), modelo = a.getString("modelo", ""), chave = a.getString("chave", "");
+        StringBuilder sb = new StringBuilder();
+        if (!url.isEmpty() && !modelo.isEmpty()) {
+            String falha = streamApi(url, modelo, chave, mensagens, maxTokens, 0.3, sb::append);
+            if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
+            sb.setLength(0);
+        }
+        if (LlmLocal.disponivel()) {
+            LlmLocal.stream(mensagens, maxTokens, 0.3, sb::append);
+            if (sb.toString().trim().length() > 0) return sb.toString().trim();
+        }
+        return null;
+    }
+
     /** Streaming OpenAI-compatível (/chat/completions). Devolve null se deu certo, ou a mensagem de erro. */
     static String streamApi(String url, String modelo, String chave, List<JSONObject> mensagens, int maxTokens,
                             double temperatura, Pedacos saida) {

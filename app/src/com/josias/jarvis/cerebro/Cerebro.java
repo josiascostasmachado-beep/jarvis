@@ -149,6 +149,9 @@ public final class Cerebro {
             case "acao:tarefa": return Tarefas.responder(texto, this::processar);
             case "acao:hora_atual": return ok(ponte.horaAtual());
             case "acao:tela": return comandoDeTela(par);
+            case "acao:whatsapp":
+                return "responder".equals(par.get("op")) ? WhatsApp.responder(par.get("alvo"), par.get("texto"), ponte, amb)
+                        : WhatsApp.lerConversa(par.get("alvo"), ponte);
             case "acao:clima": return Clima.responder(texto, par);
             case "acao:toggle_wifi": {
                 boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
