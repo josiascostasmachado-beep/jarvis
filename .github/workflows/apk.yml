@@ -47,6 +47,9 @@ jobs:
           for m in melspectrogram.onnx embedding_model.onnx; do
             curl -fsSL -o "modelos/$m" "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/$m"
           done
+          # verificação de voz do desbloqueio (CAM++ do WeSpeaker, VoxCeleb, distribuído pelo sherpa-onnx)
+          curl -fsSL -o modelos/voz_dono.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx"
+          echo "00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833  modelos/voz_dono.onnx" | sha256sum -c -
 
       - name: Chave de assinatura
         working-directory: app

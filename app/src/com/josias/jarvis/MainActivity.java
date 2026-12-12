@@ -173,6 +173,9 @@ public class MainActivity extends Activity {
         cod.addView(linhaCod, cheio(dp(12)));
         mostrarCodigo(null);
 
+        // ---- desbloqueio por voz
+        montarDesbloqueio(raiz);
+
         // ---- áudios e fotos do WhatsApp
         LinearLayout zap = cartao(raiz, "Áudios e fotos do WhatsApp");
         zap.addView(texto("Para entender os áudios e as fotos que chegam, o Jarvis lê os arquivos que o WhatsApp baixou "
@@ -273,6 +276,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        mostrarDesbloqueio();
         ui.post(atualizar);
     }
 
@@ -599,6 +603,144 @@ public class MainActivity extends Activity {
         if (!com.josias.jarvis.cerebro.CodigoVoz.ativo()) { statusCodigo.setText("○ Sem código: só o toque em Confirmar"); statusCodigo.setTextColor(SUAVE); }
         else if (com.josias.jarvis.cerebro.CodigoVoz.travado()) { statusCodigo.setText("Travado depois de 3 erros: cadastre um novo"); statusCodigo.setTextColor(AMBAR); }
         else { statusCodigo.setText("● Código cadastrado"); statusCodigo.setTextColor(VERDE); }
+    }
+
+    // ------------------------------------------------------------------ desbloqueio por voz
+    private TextView statusDesb, ultimaDesb;
+
+    private void montarDesbloqueio(LinearLayout raiz) {
+        CofrePin.usar(this);
+        LinearLayout c = cartao(raiz, "Desbloqueio por voz");
+        c.addView(texto("Com a tela bloqueada: \"Jarvis, desbloquear\". Ele pede o código e você fala os 3 números. "
+                + "Só abre se o código e a sua voz baterem. O código muda a cada desbloqueio e aparece numa notificação "
+                + "logo depois que o celular abre (nunca na tela de bloqueio). 3 erros travam até você desbloquear normal. "
+                + "O Jarvis digita o seu PIN pela acessibilidade, por isso o PIN fica guardado cifrado no celular. "
+                + "Depois de reiniciar, o primeiro desbloqueio é sempre o normal.", 13, SUAVE), cheio(dp(6)));
+        statusDesb = texto("", 14, TEXTO);
+        c.addView(statusDesb, cheio(dp(10)));
+        EditText campoPin = campo(c, "PIN do celular (só números)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        TextView aviso = texto("", 13, SUAVE);
+        Button salvarPin = botao("Guardar PIN", true);
+        salvarPin.setOnClickListener(v -> {
+            String erro = com.josias.jarvis.cerebro.Desbloqueio.definirPin(campoPin.getText().toString());
+            campoPin.setText("");
+            avisar(aviso, erro == null ? "PIN guardado (cifrado)." : erro, erro == null);
+            if (erro == null && com.josias.jarvis.cerebro.Desbloqueio.codigo() == null) primeiroCodigo(aviso);
+        });
+        c.addView(salvarPin, cheio(dp(10)));
+
+        Button cadastrar = botao("Cadastrar minha voz (" + com.josias.jarvis.cerebro.Desbloqueio.CADASTRO_FALAS + " falas)", false);
+        cadastrar.setOnClickListener(v -> cadastrarVoz(cadastrar, aviso));
+        c.addView(cadastrar, cheio(dp(10)));
+
+        EditText campoLimiar = campo(c, "Exigência da voz (0,2 a 0,95; maior = mais difícil de enganar, mas recusa mais você)",
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        campoLimiar.setText(String.format(java.util.Locale.ROOT, "%.2f", com.josias.jarvis.cerebro.Desbloqueio.limiar()));
+        android.widget.CheckBox nuvem = new android.widget.CheckBox(this);
+        nuvem.setText("Se o reconhecedor do celular não entender os números, mandar só o áudio do código para a API de áudio (Groq)");
+        nuvem.setTextColor(TEXTO);
+        nuvem.setTextSize(13);
+        SharedPreferences seg = getSharedPreferences("seguranca", MODE_PRIVATE);
+        nuvem.setChecked(seg.getBoolean("desb_nuvem", true));
+        nuvem.setOnCheckedChangeListener((b, marcado) -> seg.edit().putBoolean("desb_nuvem", marcado).apply());
+        c.addView(nuvem, cheio(dp(8)));
+
+        LinearLayout linha = new LinearLayout(this);
+        Button salvarLimiar = botao("Salvar exigência", true);
+        salvarLimiar.setOnClickListener(v -> {
+            String erro;
+            try { erro = com.josias.jarvis.cerebro.Desbloqueio.definirLimiar(Float.parseFloat(campoLimiar.getText().toString().replace(',', '.'))); }
+            catch (NumberFormatException e) { erro = "Número inválido."; }
+            avisar(aviso, erro == null ? "Exigência salva." : erro, erro == null);
+        });
+        Button desligar = botao("Desligar e apagar", false);
+        desligar.setOnClickListener(v -> {
+            com.josias.jarvis.cerebro.Desbloqueio.desligar();
+            avisar(aviso, "Desbloqueio por voz desligado; PIN e voz apagados.", true);
+        });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(8);
+        linha.addView(salvarLimiar, metade);
+        linha.addView(desligar, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(12)));
+        c.addView(aviso, cheio(dp(8)));
+        ultimaDesb = texto("", 12, SUAVE);
+        c.addView(ultimaDesb, cheio(dp(6)));
+        mostrarDesbloqueio();
+    }
+
+    private void mostrarDesbloqueio() {
+        if (statusDesb == null) return;
+        boolean pin = com.josias.jarvis.cerebro.Desbloqueio.temPin(), voz = com.josias.jarvis.cerebro.Desbloqueio.temVoz();
+        if (com.josias.jarvis.cerebro.Desbloqueio.ativo()) {
+            boolean trav = com.josias.jarvis.cerebro.Desbloqueio.travado();
+            statusDesb.setText(trav ? "● Travado depois de 3 erros (volta no próximo desbloqueio normal)" : "● Ligado");
+            statusDesb.setTextColor(trav ? AMBAR : VERDE);
+        } else if (com.josias.jarvis.cerebro.Desbloqueio.pinFalhou()) {
+            statusDesb.setText("● Desligado: o PIN guardado não abriu. Guarde o PIN de novo.");
+            statusDesb.setTextColor(VERMELHO);
+        } else {
+            statusDesb.setText("○ Falta " + (!pin && !voz ? "guardar o PIN e cadastrar a voz" : !pin ? "guardar o PIN" : "cadastrar a voz"));
+            statusDesb.setTextColor(SUAVE);
+        }
+        String u = com.josias.jarvis.cerebro.Desbloqueio.ultimaTentativa();
+        float menor = com.josias.jarvis.cerebro.Desbloqueio.menorNotaCadastro();
+        ultimaDesb.setText((Float.isNaN(menor) ? "" : String.format(java.util.Locale.ROOT, "Cadastro: sua voz deu no mínimo %.2f contra ela mesma. ", menor))
+                + (u == null ? "" : "Última tentativa: " + u));
+    }
+
+    private void avisar(TextView t, String msg, boolean ok) {
+        t.setText(msg);
+        t.setTextColor(ok ? VERDE : VERMELHO);
+        mostrarDesbloqueio();
+    }
+
+    /** Liga o recurso já com um código (o próximo desbloqueio normal também gera um). */
+    private void primeiroCodigo(TextView aviso) {
+        if (!com.josias.jarvis.cerebro.Desbloqueio.ativo()) return;
+        String c = com.josias.jarvis.cerebro.Desbloqueio.novoCodigo();
+        avisar(aviso, "Pronto. Código do próximo desbloqueio: " + c.charAt(0) + " " + c.charAt(1) + " " + c.charAt(2), true);
+    }
+
+    /** Grava as falas do cadastro (números aleatórios em voz alta) e guarda só o embedding médio da voz. */
+    private void cadastrarVoz(Button botao, TextView aviso) {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7);
+            return;
+        }
+        botao.setEnabled(false);
+        JarvisService s = JarvisService.instancia;
+        if (s != null) s.soltarMicrofone(true);
+        new Thread(() -> {
+            String fim;
+            try {
+                String erro = com.josias.jarvis.cerebro.VozDono.garantir(this);
+                if (erro != null) throw new IllegalStateException(erro);
+                java.util.List<float[]> falas = new java.util.ArrayList<>();
+                java.security.SecureRandom rnd = new java.security.SecureRandom();
+                int tentativas = 0, total = com.josias.jarvis.cerebro.Desbloqueio.CADASTRO_FALAS;
+                while (falas.size() < total && tentativas++ < total + 4) {
+                    String frase = "Jarvis, código " + rnd.nextInt(10) + " " + rnd.nextInt(10) + " " + rnd.nextInt(10);
+                    int n = falas.size() + 1;
+                    runOnUiThread(() -> avisar(aviso, "(" + n + "/" + total + ") Fale em voz normal: \"" + frase + "\"", true));
+                    SystemClock.sleep(900);
+                    short[] pcm = Gravador.gravarFala(6000, 700, 600);
+                    if (pcm == null) { runOnUiThread(() -> avisar(aviso, "Não ouvi. Vamos de novo.", false)); SystemClock.sleep(1200); continue; }
+                    falas.add(com.josias.jarvis.cerebro.VozDono.embedding(pcm));
+                }
+                String e2 = falas.size() < total ? "Não consegui gravar as " + total + " falas." : com.josias.jarvis.cerebro.Desbloqueio.salvarVoz(falas);
+                fim = e2 == null ? "Voz cadastrada." : e2;
+            } catch (Throwable e) {
+                fim = "Cadastro falhou: " + e.getMessage();
+            }
+            if (s != null) s.soltarMicrofone(false);
+            final String msg = fim;
+            runOnUiThread(() -> {
+                botao.setEnabled(true);
+                avisar(aviso, msg, msg.equals("Voz cadastrada."));
+                if (msg.equals("Voz cadastrada.") && com.josias.jarvis.cerebro.Desbloqueio.codigo() == null) primeiroCodigo(aviso);
+            });
+        }, "cadastro-voz").start();
     }
 
     private void mostrarResultado(String t, int cor) {
