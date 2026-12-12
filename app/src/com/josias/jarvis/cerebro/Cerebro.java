@@ -39,7 +39,7 @@ public final class Cerebro {
     public static final Pattern ENCERRAR_CONVERSA = Pattern.compile(
             "^\\s*(obrigad[oa]|valeu|(é |e )?s[oó] isso|tchau|at[eé] (mais|logo)|pode (parar|ir)|chega|era isso)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final java.util.Set<String> PERMITIDAS_BLOQUEADO = new java.util.HashSet<>(java.util.Arrays.asList(
-            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima", "acao:avisos"));
+            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima"));
 
     public static final int SEGUIR_MAX = 5;
     public static final int SEGUIR_ESPERA_S = 15;
@@ -92,47 +92,7 @@ public final class Cerebro {
         finally { ocupado.unlock(); }
     }
 
-    /** Com um pedido no cartão: "cancela" por voz cancela; "sim" ou "confirma" por voz não confirma. */
-    static final Pattern CANCELAR_PEDIDO = Pattern.compile("^(?:jarvis )?(?:cancela|cancelar|cancele|deixa|deixa pra la|esquece|nao|nao toca|para)\\b");
-    static final Pattern SIM_POR_VOZ = Pattern.compile("^(?:jarvis )?(?:sim|confirma|confirmo|confirmar|pode|pode tocar|pode mandar|manda|vai|ok|isso)\\b");
-    static final String SO_NO_CARTAO = "Por voz eu não confirmo: toca em Confirmar no cartão do Jarvis.";
-    /** "código abacaxi azul": confirma um envio de mensagem. Só "código" no começo, para não pegar "senha do wifi". */
-    static final Pattern FALA_CODIGO = Pattern.compile("^(?:jarvis )?(?:o )?codigo(?: e| eh)?\\b\\s*(.*)$");
-
-    /** O texto é a fala de um código? Nesse caso nada dele vai para a memória nem para a API. */
-    static boolean ehCodigo(String texto) { return FALA_CODIGO.matcher(Texto.normalizar(texto)).find(); }
-
-    private String confirmarPorCodigo(String texto) {
-        Matcher m = FALA_CODIGO.matcher(Texto.normalizar(texto));
-        String falado = m.find() ? m.group(1) : "";
-        Confirmacao.Pedido p = Confirmacao.pendente(System.currentTimeMillis());
-        if (p == null) return "Não tem nada esperando confirmação.";
-        if (!p.porCodigo) return "Esse só com o toque em Confirmar no cartão: pagar, comprar ou apagar não vai por código de voz.";
-        switch (CodigoVoz.conferir(falado)) {
-            case CERTO: return ok(Confirmacao.confirmar(p.id, System.currentTimeMillis()));
-            case SEM_CODIGO: return "Você ainda não cadastrou um código de voz. Cadastre na tela do app, ou toca em Confirmar no cartão.";
-            case TRAVADO: return "O código de voz travou depois de " + CodigoVoz.MAX_ERROS + " erros. Toca em Confirmar no cartão, e troque o código na tela do app.";
-            default: {
-                int n = CodigoVoz.restantes();
-                return "Código errado. " + (n == 1 ? "Resta 1 tentativa." : "Restam " + n + " tentativas.");
-            }
-        }
-    }
-
-    /** Só o botão "Confirmar" do cartão chama isto, com o número do pedido que o cartão mostrou. */
-    public String confirmarPeloCartao(long id) {
-        ocupado.lock();
-        try { return ok(Confirmacao.confirmar(id, System.currentTimeMillis())); }
-        finally { ocupado.unlock(); }
-    }
-
     private String processarSemTrava(String texto) {
-        if (ehCodigo(texto)) return confirmarPorCodigo(texto);
-        if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
-            String t = Texto.normalizar(texto);
-            if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
-            if (SIM_POR_VOZ.matcher(t).find()) return SO_NO_CARTAO;
-        }
         Router.Rota rota = Router.classificar(texto);
         Map<String, String> par = rota.parametros;
         switch (rota.nome) {
@@ -148,12 +108,7 @@ public final class Cerebro {
             case "acao:continuar_netflix": return continuarNetflix();
             case "acao:tarefa": return Tarefas.responder(texto, this::processar);
             case "acao:hora_atual": return ok(ponte.horaAtual());
-            case "acao:tela": return comandoDeTela(par);
-            case "acao:whatsapp":
-                return "responder".equals(par.get("op")) ? WhatsApp.responder(par.get("alvo"), par.get("texto"), ponte, amb)
-                        : WhatsApp.lerConversa(par.get("alvo"), ponte);
             case "acao:clima": return Clima.responder(texto, par);
-            case "acao:avisos": return ok(Avisos.responder(par, System.currentTimeMillis()));
             case "acao:toggle_wifi": {
                 boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
                 return ok(ponte.toggleWifi(ligar));
@@ -175,18 +130,6 @@ public final class Cerebro {
         if (resposta == null) return AVISO_DEMOROU;
         Memoria.salvarTroca(texto, resposta, Conversa.ultimo);
         return resposta;
-    }
-
-    private String comandoDeTela(Map<String, String> par) {
-        switch (String.valueOf(par.get("op"))) {
-            case "tocar": return ok(ponte.tocarPorVoz(par.get("alvo")));
-            case "rolar": return ok(ponte.rolarPorVoz(par.get("direcao")));
-            case "voltar": return ok(ponte.voltarPorVoz());
-            case "inicio": return ok(ponte.inicioPorVoz());
-            case "digitar": return ok(ponte.digitarPorVoz(par.get("texto")));
-            case "ler": return ponte.lerTelaPorVoz(12);
-            default: return "Não entendi o comando de tela.";
-        }
     }
 
     private String continuarNetflix() {

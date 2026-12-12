@@ -92,21 +92,8 @@ public final class Router {
     public static Rota classificar(String query) {
         String q = Texto.normalizar(query);
 
-        // WhatsApp antes de tudo, só com o pedido no começo da frase ("responde o João que...", "lê a conversa da Maria");
-        // "cria uma tarefa de responder o João" continua sendo tarefa
-        Rota zap = WhatsApp.rota(query);
-        if (zap != null) return zap;
-
-        // avisos sozinhos: "silencia os avisos por 1 hora", "volta a me avisar", "sempre me avisa da Maria"
-        Rota avisos = Avisos.rota(query);
-        if (avisos != null) return avisos;
-
-        // lista de tarefas antes do resto: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
+        // lista de tarefas antes de tudo: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
         if (Tarefas.ehComando(query)) return new Rota("acao:tarefa");
-
-        // comandos de tela vêm antes da mídia: "toca em Enviar" não é "tocar música"
-        Rota tela = comandoDeTela(query);
-        if (tela != null) return tela;
 
         // clima vem antes: "vai chover no próximo sábado" casaria com o "próximo" da mídia
         if (!COMANDO.matcher(q).find() && Clima.ehPergunta(q)) return new Rota("acao:clima");
@@ -130,53 +117,6 @@ public final class Router {
         Rota conversa = new Rota("modelo:1_5b");
         conversa.complexa = complexa;
         return conversa;
-    }
-
-    // ---------------------------------------------------------------- comandos de tela (acessibilidade)
-    /** "toca em X" exige "em" (ou "no botão/na opção..."), para não confundir com "toca a música". */
-    private static final Pattern TOCAR = Pattern.compile(
-            "^(?:(?:toca|toque|tocar)\\s+(?:em|no botao|na opcao|no icone|na aba|no link|no campo)"
-            + "|(?:clica|clique|clicar|aperta|aperte|apertar|seleciona|selecione|selecionar|pressiona|pressione)(?:\\s+(?:em|no|na|nos|nas|o|a|os|as))?)"
-            + "\\s+(?:(?:o|a)\\s+)?(?:botao\\s+|opcao\\s+|icone\\s+|aba\\s+|link\\s+)?(.+)$");
-    private static final Pattern ROLAR = Pattern.compile(
-            "^(?:rola|role|rolar|desliza|deslize|arrasta|arraste)(?:\\s+(?:a tela|a pagina|isso))?\\s+(?:pra|para)\\s+(baixo|cima)\\b"
-            + "|^(desce|descer|sobe|subir)\\s+(?:a tela|a pagina|mais)\\b");
-    private static final Pattern VOLTAR = Pattern.compile("^(?:volta|voltar|volte)(?:\\s+(?:uma tela|pra tras|para tras|a tela|uma pagina))?$");
-    private static final Pattern INICIO = Pattern.compile("^(?:vai|volta|ir|voltar|va)\\s+(?:pra|para|pro|para o)\\s+(?:a\\s+)?(?:tela inicial|inicio|home)$|^tela inicial$");
-    private static final Pattern DIGITAR = Pattern.compile("^(?:digita|digite|digitar|escreve (?:ai|aqui|no campo)|escreva (?:ai|aqui|no campo))\\s*:?\\s+(.+)$",
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern LER_TELA = Pattern.compile(
-            "^(?:le|ler|leia|lê)\\s+(?:a|essa|esta)\\s+tela$|^o que (?:tem|esta|ta|aparece) (?:na|nessa|nesta) tela$");
-
-    /** Tirar a cortesia do começo/fim: "por favor toca em Configurações aí". */
-    private static String semCortesia(String t) {
-        return t.replaceAll("^(?:por favor|pfv|agora|entao|e)\\s+", "").replaceAll("\\s+(?:por favor|pra mim|para mim|ai|pfv)$", "").trim();
-    }
-
-    /** Comandos de tela: tocar, rolar, voltar, ir para o início, digitar, ler a tela. null se não for um deles. */
-    static Rota comandoDeTela(String query) {
-        String q = semCortesia(Texto.normalizar(query));
-        Matcher m;
-        if ((m = TOCAR.matcher(q)).find()) {
-            String alvo = m.group(1).trim();
-            if (alvo.isEmpty()) return null;
-            Rota r = new Rota("acao:tela"); r.parametros.put("op", "tocar"); r.parametros.put("alvo", alvo); return r;
-        }
-        if ((m = ROLAR.matcher(q)).find()) {
-            String d = m.group(1) != null ? m.group(1) : (m.group(2).startsWith("desc") ? "baixo" : "cima");
-            Rota r = new Rota("acao:tela"); r.parametros.put("op", "rolar"); r.parametros.put("direcao", d); return r;
-        }
-        if (VOLTAR.matcher(q).find()) { Rota r = new Rota("acao:tela"); r.parametros.put("op", "voltar"); return r; }
-        if (INICIO.matcher(q).find()) { Rota r = new Rota("acao:tela"); r.parametros.put("op", "inicio"); return r; }
-        if (LER_TELA.matcher(q).find()) { Rota r = new Rota("acao:tela"); r.parametros.put("op", "ler"); return r; }
-        // digitar: o texto vai como foi dito (com maiúsculas e acentos), só sem o verbo
-        m = DIGITAR.matcher(Texto.semAcento(query.trim()));
-        if (m.find()) {
-            String texto = query.trim().substring(m.start(1)).replaceAll("[.!]+$", "").trim();
-            if (texto.isEmpty()) return null;
-            Rota r = new Rota("acao:tela"); r.parametros.put("op", "digitar"); r.parametros.put("texto", texto); return r;
-        }
-        return null;
     }
 
     // ---------------------------------------------------------------- ação em linguagem natural (sem modelo)

@@ -21,9 +21,6 @@ public interface Ambiente {
     /** Aviso de ação confirmada na bolha. */
     void executado(String mensagem);
 
-    /** Mostra o cartão com "Confirmar" e "Cancelar"; só o toque do Jorge em "Confirmar" roda a ação. */
-    void pedirConfirmacao(Confirmacao.Pedido pedido);
-
     /** Pausa a escuta da palavra de ativação (como o toque longo). */
     void pausarEscuta();
 }

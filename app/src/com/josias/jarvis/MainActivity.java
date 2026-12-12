@@ -147,71 +147,6 @@ public class MainActivity extends Activity {
         resultadoTeste = texto("", 13, SUAVE);
         cartaoApi.addView(resultadoTeste, cheio(dp(8)));
 
-        // ---- código de voz
-        com.josias.jarvis.cerebro.CodigoVoz.usar(this);
-        LinearLayout cod = cartao(raiz, "Código de voz");
-        cod.addView(texto("Para enviar mensagem, você pode confirmar falando \"código\" e a sua senha, em vez de tocar em Confirmar. "
-                + "Pagar, pix, comprar e apagar continuam só no toque: quem estiver perto pode ouvir a senha. "
-                + "A senha não fica guardada, só um resumo dela; 3 erros travam o código até você cadastrar outro.", 13, SUAVE), cheio(dp(6)));
-        statusCodigo = texto("", 14, TEXTO);
-        cod.addView(statusCodigo, cheio(dp(10)));
-        EditText campoCodigo = campo(cod, "Novo código (duas palavras, por exemplo)",
-                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        LinearLayout linhaCod = new LinearLayout(this);
-        Button salvarCod = botao("Salvar código", true);
-        salvarCod.setOnClickListener(v -> {
-            String erro = com.josias.jarvis.cerebro.CodigoVoz.definir(campoCodigo.getText().toString());
-            campoCodigo.setText("");
-            mostrarCodigo(erro);
-        });
-        Button apagarCod = botao("Desligar", false);
-        apagarCod.setOnClickListener(v -> { com.josias.jarvis.cerebro.CodigoVoz.apagar(); mostrarCodigo(null); });
-        LinearLayout.LayoutParams metadeCod = new LinearLayout.LayoutParams(0, -2, 1);
-        metadeCod.rightMargin = dp(8);
-        linhaCod.addView(salvarCod, metadeCod);
-        linhaCod.addView(apagarCod, new LinearLayout.LayoutParams(0, -2, 1));
-        cod.addView(linhaCod, cheio(dp(12)));
-        mostrarCodigo(null);
-
-        // ---- desbloqueio por voz
-        montarDesbloqueio(raiz);
-
-        // ---- áudios e fotos do WhatsApp
-        LinearLayout zap = cartao(raiz, "Áudios e fotos do WhatsApp");
-        zap.addView(texto("Para entender os áudios e as fotos que chegam, o Jarvis lê os arquivos que o WhatsApp baixou "
-                + "e manda para a API transcrever ou descrever. Precisa do acesso a todos os arquivos. "
-                + "O Groq transcreve áudio de graça: salve o Groq no cartão acima (com a chave) e escreva Groq aqui. "
-                + "Vazio = o mesmo provedor da conversa.", 13, SUAVE), cheio(dp(6)));
-        Button arquivos = botao("Liberar acesso aos arquivos (áudios e fotos)", false);
-        arquivos.setOnClickListener(v -> pedirAcessoAosArquivos());
-        zap.addView(arquivos, cheio(dp(10)));
-        SharedPreferences midia = getSharedPreferences("midia", MODE_PRIVATE);
-        EditText campoPerfilMidia = campo(zap, "Provedor salvo para áudios e fotos (ex.: Groq)", InputType.TYPE_CLASS_TEXT);
-        EditText campoAudio = campo(zap, "Modelo de áudio (vazio = whisper-large-v3-turbo no Groq, whisper-1 nos outros)", InputType.TYPE_CLASS_TEXT);
-        EditText campoImagem = campo(zap, "Modelo de imagem (vazio = o da conversa; no Groq, um llama-4 com visão)", InputType.TYPE_CLASS_TEXT);
-        campoPerfilMidia.setText(midia.getString("perfil", ""));
-        campoAudio.setText(midia.getString("modelo_audio", ""));
-        campoImagem.setText(midia.getString("modelo_imagem", ""));
-        TextView resultadoMidia = texto("", 13, SUAVE);
-        Button salvarMidia = botao("Salvar", true);
-        salvarMidia.setOnClickListener(v -> {
-            String perfil = campoPerfilMidia.getText().toString().trim();
-            if (!perfil.isEmpty() && perfis().optJSONObject(perfil) == null) {
-                resultadoMidia.setText("Não achei o provedor \"" + perfil + "\" salvo. Salve ele no cartão do cérebro primeiro (com a chave).");
-                resultadoMidia.setTextColor(VERMELHO);
-                return;
-            }
-            midia.edit().putString("perfil", perfil).putString("modelo_audio", campoAudio.getText().toString().trim())
-                    .putString("modelo_imagem", campoImagem.getText().toString().trim()).apply();
-            resultadoMidia.setText("Salvo.");
-            resultadoMidia.setTextColor(VERDE);
-        });
-        zap.addView(salvarMidia, cheio(dp(12)));
-        zap.addView(resultadoMidia, cheio(dp(8)));
-
-        // ---- avisos sozinhos
-        montarAvisos(raiz);
-
         // ---- configuração (uma vez)
         LinearLayout conf = cartao(raiz, "Configuração");
         permissoes = texto("", 14, TEXTO);
@@ -241,30 +176,8 @@ public class MainActivity extends Activity {
                 + "Se o Android disser \"configuração restrita\", abra os ajustes do app, toque nos três pontos e escolha "
                 + "\"Permitir configurações restritas\". Nada de Termux é necessário.", 13, SUAVE), cheio(dp(12)));
 
-        Button imp = botao("Importar backup (jarvis-backup.zip)", false);
-        imp.setOnClickListener(v -> {
-            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            it.addCategory(Intent.CATEGORY_OPENABLE);
-            it.setType("*/*");
-            startActivityForResult(it, 77);
-        });
-        conf.addView(imp, cheio(dp(8)));
-        conf.addView(texto("Traz o histórico, as tarefas e as coletas do Jarvis antigo (arquivo gerado por app/backup.sh no Termux, em Download/jarvis-backup).", 13, SUAVE), cheio(dp(12)));
-
         carregarTela();
         if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
-    }
-
-    @Override
-    protected void onActivityResult(int req, int res, Intent dados) {
-        super.onActivityResult(req, res, dados);
-        if (req != 77 || res != RESULT_OK || dados == null || dados.getData() == null) return;
-        String msg;
-        try (InputStream in = getContentResolver().openInputStream(dados.getData())) {
-            int n = com.josias.jarvis.cerebro.Armazem.importarZip(in);
-            msg = n + " arquivo(s) importado(s).";
-        } catch (Exception e) { msg = "Falha ao importar: " + e.getMessage(); }
-        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
 
     @Override
@@ -276,7 +189,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        mostrarDesbloqueio();
         ui.post(atualizar);
     }
 
@@ -377,15 +289,6 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ permissões
-    /** Android 11+: "Acesso a todos os arquivos" (é o que deixa ler Android/media/com.whatsapp). */
-    private void pedirAcessoAosArquivos() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
-        } catch (Exception e) {
-            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-        }
-    }
-
     private String textoPermissoes() {
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean sobrepor = Settings.canDrawOverlays(this);
@@ -397,7 +300,6 @@ public class MainActivity extends Activity {
         return marca(mic) + " Microfone\n" + marca(sobrepor) + " Mostrar sobre outros apps (bolha)\n"
                 + marca(notif) + " Notificações do Jarvis\n" + marca(acess) + " Acessibilidade (ver e tocar na tela)\n"
                 + marca(leitor) + " Acesso às notificações (WhatsApp, e-mail, mídia)\n" + marca(temAcessoAoUso()) + " Acesso ao uso de apps (saber qual app está aberto)\n"
-                + marca(android.os.Environment.isExternalStorageManager()) + " Acesso aos arquivos (áudios e fotos do WhatsApp)\n"
                 + marca(bateria) + " Sem restrição de bateria\n(Xiaomi/HyperOS: ligue também o início automático)";
     }
 
@@ -524,223 +426,6 @@ public class MainActivity extends Activity {
             while ((n = i.read(buf)) > 0 && b.size() < 65536) b.write(buf, 0, n);
             return b.toString("UTF-8");
         }
-    }
-
-    // ------------------------------------------------------------------ avisos sozinhos (cerebro/Avisos.java)
-    private void montarAvisos(LinearLayout raiz) {
-        com.josias.jarvis.cerebro.Armazem.iniciar(this);
-        JSONObject c = com.josias.jarvis.cerebro.Avisos.config();
-        LinearLayout av = cartao(raiz, "Avisos sozinhos");
-        av.addView(texto("O Jarvis fala e mostra na bolha, sem você perguntar, só o que importa: mensagem de contato frequente, "
-                + "menção a você em grupo, palavras de urgência, e-mail de remetente conhecido e chamada perdida. "
-                + "Com o celular bloqueado, em chamada ou no horário de silêncio ele guarda e conta quando você voltar. "
-                + "Códigos e senhas nunca são falados. Por voz: \"silencia os avisos por 1 hora\", \"volta a me avisar\", "
-                + "\"sempre me avisa da Maria\".", 13, SUAVE), cheio(dp(6)));
-        Switch ligado = new Switch(this);
-        ligado.setText("Avisar sozinho");
-        ligado.setTextColor(TEXTO);
-        ligado.setTextSize(15);
-        ligado.setChecked(c.optBoolean("ligado", true));
-        av.addView(ligado, cheio(dp(10)));
-        Switch ouvir = new Switch(this);
-        ouvir.setText("Ouvir a resposta logo depois do aviso");
-        ouvir.setTextColor(TEXTO);
-        ouvir.setTextSize(15);
-        ouvir.setChecked(c.optBoolean("ouvir_depois", true));
-        av.addView(ouvir, cheio(dp(8)));
-        EditText ini = campo(av, "Silêncio começa (HH:MM)", InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
-        EditText fim = campo(av, "Silêncio termina (HH:MM)", InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
-        EditText max = campo(av, "Máximo de avisos por hora (urgência passa do limite)", InputType.TYPE_CLASS_NUMBER);
-        EditText nomes = campo(av, "Seus nomes para menção em grupo (separados por vírgula)", InputType.TYPE_CLASS_TEXT);
-        EditText vips = campo(av, "Sempre avisar destes contatos (separados por vírgula)", InputType.TYPE_CLASS_TEXT);
-        ini.setText(c.optString("silencio_inicio"));
-        fim.setText(c.optString("silencio_fim"));
-        max.setText(String.valueOf(c.optInt("max_por_hora", 6)));
-        nomes.setText(juntar(c.optJSONArray("nomes")));
-        vips.setText(juntar(c.optJSONArray("vips")));
-        TextView res = texto("", 13, SUAVE);
-        Button salvar = botao("Salvar avisos", true);
-        salvar.setOnClickListener(v -> {
-            String hi = com.josias.jarvis.cerebro.Avisos.hora(ini.getText().toString());
-            String hf = com.josias.jarvis.cerebro.Avisos.hora(fim.getText().toString());
-            boolean semSilencio = ini.getText().toString().trim().isEmpty() && fim.getText().toString().trim().isEmpty();
-            if (!semSilencio && (hi == null || hf == null)) { res.setText("Horário inválido: use HH:MM, por exemplo 22:00."); res.setTextColor(VERMELHO); return; }
-            int m;
-            try { m = Integer.parseInt(max.getText().toString().trim()); } catch (NumberFormatException e) { m = 0; }
-            if (m < 1 || m > 60) { res.setText("O máximo por hora vai de 1 a 60."); res.setTextColor(VERMELHO); return; }
-            JSONObject n = com.josias.jarvis.cerebro.Avisos.config();
-            try {
-                n.put("ligado", ligado.isChecked()).put("ouvir_depois", ouvir.isChecked())
-                        .put("silencio_inicio", semSilencio ? "" : hi).put("silencio_fim", semSilencio ? "" : hf).put("max_por_hora", m)
-                        .put("nomes", separar(nomes.getText().toString())).put("vips", separar(vips.getText().toString()));
-                if (ligado.isChecked()) n.put("pausa_ate", 0);
-            } catch (org.json.JSONException e) { return; }
-            com.josias.jarvis.cerebro.Avisos.salvarConfig(n);
-            res.setText("Salvo.");
-            res.setTextColor(VERDE);
-        });
-        av.addView(salvar, cheio(dp(12)));
-        av.addView(res, cheio(dp(8)));
-    }
-
-    private static String juntar(org.json.JSONArray a) {
-        if (a == null) return "";
-        java.util.List<String> l = new java.util.ArrayList<>();
-        for (int k = 0; k < a.length(); k++) l.add(a.optString(k));
-        return String.join(", ", l);
-    }
-
-    private static org.json.JSONArray separar(String s) {
-        org.json.JSONArray a = new org.json.JSONArray();
-        for (String p : s.split(",")) if (!p.trim().isEmpty()) a.put(p.trim());
-        return a;
-    }
-
-    private TextView statusCodigo;
-
-    private void mostrarCodigo(String erro) {
-        if (erro != null) { statusCodigo.setText(erro); statusCodigo.setTextColor(VERMELHO); return; }
-        if (!com.josias.jarvis.cerebro.CodigoVoz.ativo()) { statusCodigo.setText("○ Sem código: só o toque em Confirmar"); statusCodigo.setTextColor(SUAVE); }
-        else if (com.josias.jarvis.cerebro.CodigoVoz.travado()) { statusCodigo.setText("Travado depois de 3 erros: cadastre um novo"); statusCodigo.setTextColor(AMBAR); }
-        else { statusCodigo.setText("● Código cadastrado"); statusCodigo.setTextColor(VERDE); }
-    }
-
-    // ------------------------------------------------------------------ desbloqueio por voz
-    private TextView statusDesb, ultimaDesb;
-
-    private void montarDesbloqueio(LinearLayout raiz) {
-        CofrePin.usar(this);
-        LinearLayout c = cartao(raiz, "Desbloqueio por voz");
-        c.addView(texto("Com a tela bloqueada: \"Jarvis, desbloquear\". Ele pede o código e você fala os 3 números. "
-                + "Só abre se o código e a sua voz baterem. O código muda a cada desbloqueio e aparece numa notificação "
-                + "logo depois que o celular abre (nunca na tela de bloqueio). 3 erros travam até você desbloquear normal. "
-                + "O Jarvis digita o seu PIN pela acessibilidade, por isso o PIN fica guardado cifrado no celular. "
-                + "Depois de reiniciar, o primeiro desbloqueio é sempre o normal.", 13, SUAVE), cheio(dp(6)));
-        statusDesb = texto("", 14, TEXTO);
-        c.addView(statusDesb, cheio(dp(10)));
-        EditText campoPin = campo(c, "PIN do celular (só números)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        TextView aviso = texto("", 13, SUAVE);
-        Button salvarPin = botao("Guardar PIN", true);
-        salvarPin.setOnClickListener(v -> {
-            String erro = com.josias.jarvis.cerebro.Desbloqueio.definirPin(campoPin.getText().toString());
-            campoPin.setText("");
-            avisar(aviso, erro == null ? "PIN guardado (cifrado)." : erro, erro == null);
-            if (erro == null && com.josias.jarvis.cerebro.Desbloqueio.codigo() == null) primeiroCodigo(aviso);
-        });
-        c.addView(salvarPin, cheio(dp(10)));
-
-        Button cadastrar = botao("Cadastrar minha voz (" + com.josias.jarvis.cerebro.Desbloqueio.CADASTRO_FALAS + " falas)", false);
-        cadastrar.setOnClickListener(v -> cadastrarVoz(cadastrar, aviso));
-        c.addView(cadastrar, cheio(dp(10)));
-
-        EditText campoLimiar = campo(c, "Exigência da voz (0,2 a 0,95; maior = mais difícil de enganar, mas recusa mais você)",
-                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        campoLimiar.setText(String.format(java.util.Locale.ROOT, "%.2f", com.josias.jarvis.cerebro.Desbloqueio.limiar()));
-        android.widget.CheckBox nuvem = new android.widget.CheckBox(this);
-        nuvem.setText("Se o reconhecedor do celular não entender os números, mandar só o áudio do código para a API de áudio (Groq)");
-        nuvem.setTextColor(TEXTO);
-        nuvem.setTextSize(13);
-        SharedPreferences seg = getSharedPreferences("seguranca", MODE_PRIVATE);
-        nuvem.setChecked(seg.getBoolean("desb_nuvem", true));
-        nuvem.setOnCheckedChangeListener((b, marcado) -> seg.edit().putBoolean("desb_nuvem", marcado).apply());
-        c.addView(nuvem, cheio(dp(8)));
-
-        LinearLayout linha = new LinearLayout(this);
-        Button salvarLimiar = botao("Salvar exigência", true);
-        salvarLimiar.setOnClickListener(v -> {
-            String erro;
-            try { erro = com.josias.jarvis.cerebro.Desbloqueio.definirLimiar(Float.parseFloat(campoLimiar.getText().toString().replace(',', '.'))); }
-            catch (NumberFormatException e) { erro = "Número inválido."; }
-            avisar(aviso, erro == null ? "Exigência salva." : erro, erro == null);
-        });
-        Button desligar = botao("Desligar e apagar", false);
-        desligar.setOnClickListener(v -> {
-            com.josias.jarvis.cerebro.Desbloqueio.desligar();
-            avisar(aviso, "Desbloqueio por voz desligado; PIN e voz apagados.", true);
-        });
-        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
-        metade.rightMargin = dp(8);
-        linha.addView(salvarLimiar, metade);
-        linha.addView(desligar, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(linha, cheio(dp(12)));
-        c.addView(aviso, cheio(dp(8)));
-        ultimaDesb = texto("", 12, SUAVE);
-        c.addView(ultimaDesb, cheio(dp(6)));
-        mostrarDesbloqueio();
-    }
-
-    private void mostrarDesbloqueio() {
-        if (statusDesb == null) return;
-        boolean pin = com.josias.jarvis.cerebro.Desbloqueio.temPin(), voz = com.josias.jarvis.cerebro.Desbloqueio.temVoz();
-        if (com.josias.jarvis.cerebro.Desbloqueio.ativo()) {
-            boolean trav = com.josias.jarvis.cerebro.Desbloqueio.travado();
-            statusDesb.setText(trav ? "● Travado depois de 3 erros (volta no próximo desbloqueio normal)" : "● Ligado");
-            statusDesb.setTextColor(trav ? AMBAR : VERDE);
-        } else if (com.josias.jarvis.cerebro.Desbloqueio.pinFalhou()) {
-            statusDesb.setText("● Desligado: o PIN guardado não abriu. Guarde o PIN de novo.");
-            statusDesb.setTextColor(VERMELHO);
-        } else {
-            statusDesb.setText("○ Falta " + (!pin && !voz ? "guardar o PIN e cadastrar a voz" : !pin ? "guardar o PIN" : "cadastrar a voz"));
-            statusDesb.setTextColor(SUAVE);
-        }
-        String u = com.josias.jarvis.cerebro.Desbloqueio.ultimaTentativa();
-        float menor = com.josias.jarvis.cerebro.Desbloqueio.menorNotaCadastro();
-        ultimaDesb.setText((Float.isNaN(menor) ? "" : String.format(java.util.Locale.ROOT, "Cadastro: sua voz deu no mínimo %.2f contra ela mesma. ", menor))
-                + (u == null ? "" : "Última tentativa: " + u));
-    }
-
-    private void avisar(TextView t, String msg, boolean ok) {
-        t.setText(msg);
-        t.setTextColor(ok ? VERDE : VERMELHO);
-        mostrarDesbloqueio();
-    }
-
-    /** Liga o recurso já com um código (o próximo desbloqueio normal também gera um). */
-    private void primeiroCodigo(TextView aviso) {
-        if (!com.josias.jarvis.cerebro.Desbloqueio.ativo()) return;
-        String c = com.josias.jarvis.cerebro.Desbloqueio.novoCodigo();
-        avisar(aviso, "Pronto. Código do próximo desbloqueio: " + c.charAt(0) + " " + c.charAt(1) + " " + c.charAt(2), true);
-    }
-
-    /** Grava as falas do cadastro (números aleatórios em voz alta) e guarda só o embedding médio da voz. */
-    private void cadastrarVoz(Button botao, TextView aviso) {
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7);
-            return;
-        }
-        botao.setEnabled(false);
-        JarvisService s = JarvisService.instancia;
-        if (s != null) s.soltarMicrofone(true);
-        new Thread(() -> {
-            String fim;
-            try {
-                String erro = com.josias.jarvis.cerebro.VozDono.garantir(this);
-                if (erro != null) throw new IllegalStateException(erro);
-                java.util.List<float[]> falas = new java.util.ArrayList<>();
-                java.security.SecureRandom rnd = new java.security.SecureRandom();
-                int tentativas = 0, total = com.josias.jarvis.cerebro.Desbloqueio.CADASTRO_FALAS;
-                while (falas.size() < total && tentativas++ < total + 4) {
-                    String frase = "Jarvis, código " + rnd.nextInt(10) + " " + rnd.nextInt(10) + " " + rnd.nextInt(10);
-                    int n = falas.size() + 1;
-                    runOnUiThread(() -> avisar(aviso, "(" + n + "/" + total + ") Fale em voz normal: \"" + frase + "\"", true));
-                    SystemClock.sleep(900);
-                    short[] pcm = Gravador.gravarFala(6000, 700, 600);
-                    if (pcm == null) { runOnUiThread(() -> avisar(aviso, "Não ouvi. Vamos de novo.", false)); SystemClock.sleep(1200); continue; }
-                    falas.add(com.josias.jarvis.cerebro.VozDono.embedding(pcm));
-                }
-                String e2 = falas.size() < total ? "Não consegui gravar as " + total + " falas." : com.josias.jarvis.cerebro.Desbloqueio.salvarVoz(falas);
-                fim = e2 == null ? "Voz cadastrada." : e2;
-            } catch (Throwable e) {
-                fim = "Cadastro falhou: " + e.getMessage();
-            }
-            if (s != null) s.soltarMicrofone(false);
-            final String msg = fim;
-            runOnUiThread(() -> {
-                botao.setEnabled(true);
-                avisar(aviso, msg, msg.equals("Voz cadastrada."));
-                if (msg.equals("Voz cadastrada.") && com.josias.jarvis.cerebro.Desbloqueio.codigo() == null) primeiroCodigo(aviso);
-            });
-        }, "cadastro-voz").start();
     }
 
     private void mostrarResultado(String t, int cor) {

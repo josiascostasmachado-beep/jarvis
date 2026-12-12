@@ -27,12 +27,14 @@ public final class Tarefas {
     static final int ADIAR_SE_OCUPADO_S = 60;
     static final int CHECAR_A_CADA_S = 30;
     static final int FALHAS_PARA_PAUSAR = 5;
+    static final int GUARDAR_POR_COLETA = 200;
 
     private static final Object TRAVA = new Object();
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     // ------------------------------------------------------------ persistência
     private static File arquivo() { return Armazem.memoria("tarefas.json"); }
+    private static File dirColetas() { return Armazem.pasta("memory/coletas"); }
 
     static JSONObject vazio() {
         try { return new JSONObject().put("proximo_id", 1).put("tarefas", new JSONArray()); }
@@ -369,22 +371,81 @@ public final class Tarefas {
     }
 
     // ------------------------------------------------------------ coletores
-    /** Passada de reserva: o leitor de notificações já grava ao vivo na caixa; isto pega o que estiver na barra e
-     *  ainda não estiver lá (por exemplo, se o leitor ficou desligado). Devolve quantas novas. */
+    private static final Map<String, List<String>> PACOTES = new HashMap<>();
+    static {
+        PACOTES.put("whatsapp", Arrays.asList("com.whatsapp", "com.whatsapp.w4b"));
+        PACOTES.put("email", Arrays.asList("com.google.android.gm", "com.microsoft.office.outlook", "com.samsung.android.email.provider",
+                "com.android.email", "com.yahoo.mobile.client.android.mail", "ch.protonmail.android"));
+    }
+
+    /** Lê as notificações da fonte e guarda as novas em memory/coletas/<fonte>.jsonl. Devolve quantas novas. */
     static int coletar(String fonte) {
-        int novos = 0;
-        for (JSONObject n : Notificacoes.atuais()) {
-            if (!fonte.equals("notificacoes") && !fonte.equals(n.optString("fonte"))) continue;
-            if (Caixa.registrar(n)) novos++;
+        List<String> pacotes = PACOTES.get(fonte);
+        List<JSONObject> itens = new ArrayList<>();
+        for (JSONObject n : Notificacoes.atuais()) if (pacotes == null || pacotes.contains(n.optString("packageName"))) itens.add(n);
+        File arq = new File(dirColetas(), fonte + ".jsonl");
+        List<JSONObject> antigos = lerJsonl(arq, Integer.MAX_VALUE);
+        java.util.Set<String> vistos = new java.util.HashSet<>();
+        for (JSONObject a : antigos) vistos.add(a.opt("key") + "|" + a.opt("when") + "|" + a.opt("content"));
+        List<JSONObject> novos = new ArrayList<>();
+        try {
+            for (JSONObject n : itens) {
+                JSONObject item = new JSONObject().put("key", n.opt("key")).put("when", n.opt("when")).put("app", n.opt("packageName"))
+                        .put("titulo", n.opt("title")).put("content", n.opt("content")).put("coletado", agora());
+                if (vistos.add(item.opt("key") + "|" + item.opt("when") + "|" + item.opt("content"))) novos.add(item);
+            }
+        } catch (JSONException e) { return 0; }
+        if (!novos.isEmpty()) {
+            List<JSONObject> todos = new ArrayList<>(antigos);
+            todos.addAll(novos);
+            if (todos.size() > GUARDAR_POR_COLETA) todos = todos.subList(todos.size() - GUARDAR_POR_COLETA, todos.size());
+            StringBuilder sb = new StringBuilder();
+            for (JSONObject o : todos) sb.append(o.toString()).append('\n');
+            Armazem.gravar(arq, sb.toString());
         }
-        return novos;
+        return novos.size();
+    }
+
+    private static List<JSONObject> lerJsonl(File arq, int ultimas) {
+        List<JSONObject> out = new ArrayList<>();
+        String t = arq.exists() ? Armazem.ler(arq) : null;
+        if (t == null) return out;
+        String[] linhas = t.split("\n");
+        for (int i = Math.max(0, linhas.length - ultimas); i < linhas.length; i++) {
+            try { out.add(new JSONObject(linhas[i])); } catch (JSONException e) { /* ignora */ }
+        }
+        return out;
+    }
+
+    static List<JSONObject> ultimosColetados(String fonte, int n) {
+        return lerJsonl(new File(dirColetas(), fonte + ".jsonl"), n);
+    }
+
+    private static String campo(JSONObject o, String k, String padrao) {
+        return o.isNull(k) || o.optString(k, "").isEmpty() ? padrao : o.optString(k);
     }
 
     /** Texto curto com as últimas mensagens coletadas, para dar contexto à conversa. */
-    public static String resumoColetas() { return Caixa.contexto(400); }
+    public static String resumoColetas() {
+        List<String> partes = new ArrayList<>();
+        for (String fonte : new String[]{"whatsapp", "email"}) {
+            List<JSONObject> itens = ultimosColetados(fonte, 3);
+            if (itens.isEmpty()) continue;
+            List<String> ls = new ArrayList<>();
+            for (JSONObject i : itens) ls.add(campo(i, "titulo", "?") + ": " + Texto.cortar(campo(i, "content", ""), 80));
+            partes.add(fonte + ": " + String.join("; ", ls));
+        }
+        return Texto.cortar(String.join(" | ", partes), 400);
+    }
 
-    /** "o que aconteceu no WhatsApp / nos grupos / no e-mail / no celular": só o que é novo desde o último resumo. */
-    private static String falarColeta(String alvo) { return Caixa.resumo(alvo, System.currentTimeMillis()); }
+    private static String falarColeta(String fonte) {
+        List<JSONObject> itens = ultimosColetados(fonte, 3);
+        String nome = fonte.equals("email") ? "e-mail" : fonte;
+        if (itens.isEmpty()) return "Ainda não coletei nada do " + nome + ".";
+        List<String> ls = new ArrayList<>();
+        for (JSONObject i : itens) ls.add(campo(i, "titulo", "sem título") + ", " + Texto.cortar(campo(i, "content", ""), 80));
+        return "Últimas do " + nome + ": " + String.join("; ", ls);
+    }
 
     // ------------------------------------------------------------ agendador
     /** Uma passada: roda o que venceu e reagenda. {@code ocupado}: trava do atendimento (comando só roda com ela livre). */
@@ -429,9 +490,7 @@ public final class Tarefas {
     private static final Pattern CONTINUAR = Pattern.compile("\\b(?:continu\\w*|retom\\w*|segue|seguir)\\b (?:a |o )?(?:tarefa|roteiro)\\b(?: (?:numero )?(\\w+))?");
     private static final Pattern CANCELAR = Pattern.compile("\\b(?:cancel\\w*|apag\\w*|remov\\w*|exclu\\w*|tir\\w*|par\\w*)\\b (?:a |o )?(tarefa|roteiro|recorrencia|rotina)\\b(?: (?:numero )?(\\w+))?");
     private static final Pattern CRIAR_RECORRENCIA = Pattern.compile("\\b(?:recorrencia|rotina|tarefa recorrente)\\b|^(?:" + S_A_CADA + "|" + S_DE_HORA + "|" + S_DIARIO + ")");
-    private static final Pattern PERGUNTA_COLETA = Pattern.compile(
-            "\\b(?:o que (?:chegou|tem|aconteceu|rolou|ta rolando)|novidades|mensagens|ultim\\w*|resum\\w*|quem (?:me )?mandou)\\b.*\\b(whatsapp|zap|e ?mail|grupos?)\\b"
-            + "|\\b(?:o que (?:chegou|aconteceu|rolou)|novidades|resum\\w*)\\b.*\\b(?:no|do) (celular)\\b");
+    private static final Pattern PERGUNTA_COLETA = Pattern.compile("\\b(?:o que (?:chegou|tem)|novidades|mensagens|ultim\\w*)\\b.*\\b(whatsapp|zap|email)\\b");
 
     /** O texto é um comando da lista de tarefas? (o roteador consulta antes das outras ações) */
     public static boolean ehComando(String texto) { return interpretar(texto) != null; }
@@ -449,15 +508,8 @@ public final class Tarefas {
         if ((m = LISTAR.matcher(q)).find()) return new Comando("listar", null, m.group(1).equals("recorrencias") || m.group(1).equals("rotinas") ? "recorrencias" : "tarefas", null);
         if (CRIAR_RECORRENCIA.matcher(q).find() && interpretarRecorrencia(texto) != null) return new Comando("recorrencia", texto, null, null);
         if ((m = CRIAR.matcher(q)).find()) return new Comando("nova", restoOriginal(texto, q, m.end()), null, null);
-        if ((m = PERGUNTA_COLETA.matcher(q)).find()) return new Comando("coleta", null, alvoColeta(m.group(1) != null ? m.group(1) : m.group(2)), null);
+        if ((m = PERGUNTA_COLETA.matcher(q)).find()) return new Comando("coleta", null, m.group(1).replace("zap", "whatsapp"), null);
         return null;
-    }
-
-    static String alvoColeta(String palavra) {
-        if (palavra.startsWith("grupo")) return "grupos";
-        if (palavra.equals("zap")) return "whatsapp";
-        if (palavra.replace(" ", "").equals("email")) return "email";
-        return palavra;
     }
 
     private static String listar(String tipo) {

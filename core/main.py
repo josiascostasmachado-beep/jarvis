@@ -13,7 +13,6 @@ import camada_acoes
 import clima
 import conversa
 import llm_client
-import loop_trabalho
 import mapas
 import memoria
 import prioridade
@@ -197,9 +196,6 @@ def _processar(texto):
 
     if rota == "acao:tarefa":
         return dizer(tarefas.responder(texto, processar))
-
-    if rota == "acao:trabalho":
-        return dizer(loop_trabalho.responder(texto))
 
     if rota == "acao:hora_atual":
         return _ok(dizer(android_bridge.hora_atual()))
@@ -629,8 +625,6 @@ def main():
             print(f"[tarefas] {tarefa['id']} pela metade ({feitos}/{len(tarefa['passos'])}): {tarefa['titulo']}", flush=True)
         tarefas.iniciar_agendador(processar, OCUPADO)
         print(f"[tarefas] {len(tarefas.recorrencias())} recorrências ativas", flush=True)
-        loop_trabalho.iniciar(OCUPADO)  # avisos: notificação do Termux:API + log
-        print(f"[trabalho] loop {'ligado' if loop_trabalho.config()['ligado'] else 'desligado (diga: liga o modo trabalho)'}", flush=True)
     except Exception as erro:
         print(f"[tarefas] agendador não iniciou: {erro}", flush=True)
     if "--chamar" in sys.argv[1:]:

@@ -15,8 +15,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- ler os áudios e fotos que o WhatsApp baixou (Android/media/com.whatsapp); o Jorge libera em "Acesso a todos os arquivos" -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -79,17 +77,6 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-
-        <!-- desbloqueio por voz: acende a tela por cima do bloqueio e pede o teclado do PIN (a acessibilidade digita) -->
-        <activity
-            android:name=".DesbloqueioActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- tela do ícone: ativação, API da conversa e permissões -->
         <activity

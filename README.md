@@ -4,8 +4,6 @@ Assistente de voz pessoal que roda **inteiro no celular (Termux, Android)**, sem
 
 > **Novo (branch do plano de independência):** o app agora tem o cérebro dentro dele (`app/src/com/josias/jarvis/cerebro/`) e roda sem Termux, Python, Termux:API nem Shizuku. Veja `docs/PLANO_INDEPENDENCIA_TERMUX.md`. As seções abaixo sobre Termux/Python descrevem o caminho antigo, mantido até a validação no celular.
 
-> **Instalar no celular:** a cada mudança na `main`, o GitHub compila o APK e o publica na Release **"Jarvis: APK mais recente"** (aba *Releases* do repositório). No celular, com o GitHub aberto no navegador e logado, toque em `jarvis.apk` para baixar e instalar. Link fixo: `https://github.com/josiascostasmachado-beep/jarvis/releases/latest/download/jarvis.apk`.
-
 > Repositório **privado**. Segredos (token, senhas, chaves `.jks`) e arquivos pesados (modelos, APKs, SDK) **não** estão aqui — ver "Reconstruir do zero".
 
 ## Estrutura
@@ -127,9 +125,3 @@ Se a chave do Termux for perdida, é preciso reinstalar a família inteira com u
 ## Regras
 - Desbloqueio do celular **nunca** por voz.
 - Um commit por tarefa concluída, em português; push no fim da tarefa.
-
-## Loop de trabalho autônomo (`core/loop_trabalho.py`)
-
-O Jarvis segue tarefas de projetos sozinho, em rodadas, usando Termux, `gh`, Claude Code (`claude -p`) e a API de chat.
-Desligado por padrão: diga "liga o modo trabalho". Limites, pausa em falha e confirmação do Jorge para ação
-irreversível ou que gasta créditos estão descritos no topo do arquivo. Teste: `python3 app/testes/teste_loop_trabalho.py`.
