@@ -406,11 +406,22 @@ public final class Ponte {
 
     // ------------------------------------------------------------------ comandos de tela por voz
     /** Botões que mandam, pagam ou apagam: o Jarvis só toca neles depois do "Confirmar" no cartão (ver {@link Confirmacao}). */
-    static final java.util.regex.Pattern SENSIVEL = java.util.regex.Pattern.compile(
-            "\\b(?:enviar|envia|send|mandar|pagar|pague|pagamento|pix|transferir|transferencia|comprar|compre|finalizar compra|"
+    static final java.util.regex.Pattern ENVIO = java.util.regex.Pattern.compile("\\b(?:enviar|envia|send|mandar|manda)\\b");
+    /** Pagar, comprar, apagar e afins: só com o toque em "Confirmar", nunca pelo código de voz. */
+    static final java.util.regex.Pattern SO_TOQUE = java.util.regex.Pattern.compile(
+            "\\b(?:pagar|pague|pagamento|pix|transferir|transferencia|comprar|compre|finalizar compra|"
             + "fechar pedido|assinar|apagar|excluir|deletar|delete|remover|limpar tudo|ligar para|chamar|sair da conta|desinstalar)\\b");
 
-    static boolean sensivel(String rotulo) { return SENSIVEL.matcher(Texto.normalizar(rotulo)).find(); }
+    static boolean sensivel(String rotulo) {
+        String n = Texto.normalizar(rotulo);
+        return ENVIO.matcher(n).find() || SO_TOQUE.matcher(n).find();
+    }
+
+    /** Só envio (nada de pagar ou apagar no botão nem no pedido): aí o código de voz vale. */
+    static boolean soEnvio(String rotulo, String alvo) {
+        String n = Texto.normalizar(rotulo + " " + alvo);
+        return ENVIO.matcher(n).find() && !SO_TOQUE.matcher(n).find();
+    }
 
     /** O elemento da tela que melhor casa com o que foi dito: igual, depois começa com, depois contém. */
     static Controle.Elemento melhorElemento(String alvo, List<Controle.Elemento> elementos) {
@@ -442,7 +453,7 @@ public final class Ponte {
         try { els = lerTela(); } catch (RuntimeException e) { return "Não consegui ler a tela."; }
         Controle.Elemento e = melhorElemento(alvo, els);
         if (e == null) return "Não achei \"" + alvo + "\" na tela.";
-        if (sensivel(e.texto) || sensivel(alvo)) return pedirParaTocar(e);
+        if (sensivel(e.texto) || sensivel(alvo)) return pedirParaTocar(e, soEnvio(e.texto, alvo));
         String r = tocarEConfirmar(e.texto, e.x, e.y, els);
         return r.startsWith("Toque confirmado") ? "Pronto, toquei em " + e.texto + "." : "Toquei em " + e.texto + ", mas a tela não mudou.";
     }
@@ -451,14 +462,15 @@ public final class Ponte {
      * Botão sensível: guarda o toque e mostra o cartão. No "Confirmar", confere de novo que o celular
      * está desbloqueado, que o app em foco é o mesmo e que o mesmo botão continua no mesmo lugar.
      */
-    private String pedirParaTocar(Controle.Elemento e) {
+    private String pedirParaTocar(Controle.Elemento e, boolean porCodigo) {
         final String foco = c.foco(), rotulo = e.texto;
         final int x = e.x, y = e.y;
         String app = foco.contains("/") ? foco.substring(0, foco.indexOf('/')) : foco;
         String descricao = "Tocar em \"" + rotulo + "\"" + (app.isEmpty() ? "" : " no " + app) + ".";
-        Confirmacao.Pedido p = Confirmacao.pedir(descricao, () -> tocarConfirmado(foco, rotulo, x, y), System.currentTimeMillis());
+        Confirmacao.Pedido p = Confirmacao.pedir(descricao, porCodigo, () -> tocarConfirmado(foco, rotulo, x, y), System.currentTimeMillis());
         amb.pedirConfirmacao(p);
-        return "Pra tocar em \"" + rotulo + "\" preciso do seu ok: toca em Confirmar no cartão do Jarvis.";
+        String r = "Pra tocar em \"" + rotulo + "\" preciso do seu ok: toca em Confirmar no cartão do Jarvis";
+        return porCodigo && CodigoVoz.ativo() && !CodigoVoz.travado() ? r + " ou fala \"código\" e a sua senha." : r + ".";
     }
 
     String tocarConfirmado(String foco, String rotulo, int x, int y) {

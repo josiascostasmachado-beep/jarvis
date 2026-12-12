@@ -147,6 +147,32 @@ public class MainActivity extends Activity {
         resultadoTeste = texto("", 13, SUAVE);
         cartaoApi.addView(resultadoTeste, cheio(dp(8)));
 
+        // ---- código de voz
+        com.josias.jarvis.cerebro.CodigoVoz.usar(this);
+        LinearLayout cod = cartao(raiz, "Código de voz");
+        cod.addView(texto("Para enviar mensagem, você pode confirmar falando \"código\" e a sua senha, em vez de tocar em Confirmar. "
+                + "Pagar, pix, comprar e apagar continuam só no toque: quem estiver perto pode ouvir a senha. "
+                + "A senha não fica guardada, só um resumo dela; 3 erros travam o código até você cadastrar outro.", 13, SUAVE), cheio(dp(6)));
+        statusCodigo = texto("", 14, TEXTO);
+        cod.addView(statusCodigo, cheio(dp(10)));
+        EditText campoCodigo = campo(cod, "Novo código (duas palavras, por exemplo)",
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout linhaCod = new LinearLayout(this);
+        Button salvarCod = botao("Salvar código", true);
+        salvarCod.setOnClickListener(v -> {
+            String erro = com.josias.jarvis.cerebro.CodigoVoz.definir(campoCodigo.getText().toString());
+            campoCodigo.setText("");
+            mostrarCodigo(erro);
+        });
+        Button apagarCod = botao("Desligar", false);
+        apagarCod.setOnClickListener(v -> { com.josias.jarvis.cerebro.CodigoVoz.apagar(); mostrarCodigo(null); });
+        LinearLayout.LayoutParams metadeCod = new LinearLayout.LayoutParams(0, -2, 1);
+        metadeCod.rightMargin = dp(8);
+        linhaCod.addView(salvarCod, metadeCod);
+        linhaCod.addView(apagarCod, new LinearLayout.LayoutParams(0, -2, 1));
+        cod.addView(linhaCod, cheio(dp(12)));
+        mostrarCodigo(null);
+
         // ---- configuração (uma vez)
         LinearLayout conf = cartao(raiz, "Configuração");
         permissoes = texto("", 14, TEXTO);
@@ -448,6 +474,15 @@ public class MainActivity extends Activity {
             while ((n = i.read(buf)) > 0 && b.size() < 65536) b.write(buf, 0, n);
             return b.toString("UTF-8");
         }
+    }
+
+    private TextView statusCodigo;
+
+    private void mostrarCodigo(String erro) {
+        if (erro != null) { statusCodigo.setText(erro); statusCodigo.setTextColor(VERMELHO); return; }
+        if (!com.josias.jarvis.cerebro.CodigoVoz.ativo()) { statusCodigo.setText("○ Sem código: só o toque em Confirmar"); statusCodigo.setTextColor(SUAVE); }
+        else if (com.josias.jarvis.cerebro.CodigoVoz.travado()) { statusCodigo.setText("Travado depois de 3 erros: cadastre um novo"); statusCodigo.setTextColor(AMBAR); }
+        else { statusCodigo.setText("● Código cadastrado"); statusCodigo.setTextColor(VERDE); }
     }
 
     private void mostrarResultado(String t, int cor) {
