@@ -68,6 +68,13 @@ public class JarvisAcessibilidade extends AccessibilityService {
         return null;
     }
 
+    /** Pacote do app na frente ("" se não sabe). */
+    String pacoteEmFrente() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && r.getPackageName() != null && !r.getPackageName().toString().equals(getPackageName())) return r.getPackageName().toString();
+        return focoPacote;
+    }
+
     String foco() {
         AccessibilityNodeInfo r = getRootInActiveWindow();
         String pkg = r != null && r.getPackageName() != null ? r.getPackageName().toString() : "";

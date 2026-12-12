@@ -97,6 +97,10 @@ public final class Router {
         Rota zap = WhatsApp.rota(query);
         if (zap != null) return zap;
 
+        // avisos sozinhos: "silencia os avisos por 1 hora", "volta a me avisar", "sempre me avisa da Maria"
+        Rota avisos = Avisos.rota(query);
+        if (avisos != null) return avisos;
+
         // lista de tarefas antes do resto: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
         if (Tarefas.ehComando(query)) return new Rota("acao:tarefa");
 

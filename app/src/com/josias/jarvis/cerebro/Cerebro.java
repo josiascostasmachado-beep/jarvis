@@ -39,7 +39,7 @@ public final class Cerebro {
     public static final Pattern ENCERRAR_CONVERSA = Pattern.compile(
             "^\\s*(obrigad[oa]|valeu|(é |e )?s[oó] isso|tchau|at[eé] (mais|logo)|pode (parar|ir)|chega|era isso)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final java.util.Set<String> PERMITIDAS_BLOQUEADO = new java.util.HashSet<>(java.util.Arrays.asList(
-            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima"));
+            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima", "acao:avisos"));
 
     public static final int SEGUIR_MAX = 5;
     public static final int SEGUIR_ESPERA_S = 15;
@@ -153,6 +153,7 @@ public final class Cerebro {
                 return "responder".equals(par.get("op")) ? WhatsApp.responder(par.get("alvo"), par.get("texto"), ponte, amb)
                         : WhatsApp.lerConversa(par.get("alvo"), ponte);
             case "acao:clima": return Clima.responder(texto, par);
+            case "acao:avisos": return ok(Avisos.responder(par, System.currentTimeMillis()));
             case "acao:toggle_wifi": {
                 boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
                 return ok(ponte.toggleWifi(ligar));

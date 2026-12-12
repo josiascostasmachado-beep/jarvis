@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import com.josias.jarvis.cerebro.Armazem;
+import com.josias.jarvis.cerebro.Avisos;
 import com.josias.jarvis.cerebro.Caixa;
 import com.josias.jarvis.cerebro.MidiaWhatsApp;
 import com.josias.jarvis.cerebro.Notificacoes;
@@ -66,6 +67,7 @@ public class JarvisNotificacoes extends NotificationListenerService {
                 if (Caixa.registrar(i)) {
                     novos++;
                     MidiaWhatsApp.chegou(i);  // áudio ou foto de conversa particular: já entende em segundo plano
+                    Avisos.chegou(i);         // importante? avisa sozinho pela bolha e por voz
                 }
             }
             catch (RuntimeException e) { Log.w("JarvisNotif", "gravar: " + e); }
