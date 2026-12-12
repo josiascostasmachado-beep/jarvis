@@ -405,7 +405,7 @@ public final class Ponte {
     }
 
     // ------------------------------------------------------------------ comandos de tela por voz
-    /** Botões que mandam, pagam ou apagam: por voz o Jarvis não toca neles até existir a confirmação no app. */
+    /** Botões que mandam, pagam ou apagam: o Jarvis só toca neles depois do "Confirmar" no cartão (ver {@link Confirmacao}). */
     static final java.util.regex.Pattern SENSIVEL = java.util.regex.Pattern.compile(
             "\\b(?:enviar|envia|send|mandar|pagar|pague|pagamento|pix|transferir|transferencia|comprar|compre|finalizar compra|"
             + "fechar pedido|assinar|apagar|excluir|deletar|delete|remover|limpar tudo|ligar para|chamar|sair da conta|desinstalar)\\b");
@@ -428,9 +428,12 @@ public final class Ponte {
 
     /** Pré-condições de qualquer comando de tela: celular desbloqueado e acessibilidade ligada. */
     private String podeMexerNaTela() {
+        if (Confirmacao.bloqueiaTela()) return ESPERANDO_CARTAO;
         String aviso = recusaPorBloqueio();
         return aviso != null ? aviso : semAcessibilidade();
     }
+
+    static final String ESPERANDO_CARTAO = "Tem uma ação esperando no cartão do Jarvis: toca em Confirmar ou Cancelar antes.";
 
     public String tocarPorVoz(String alvo) {
         String aviso = podeMexerNaTela();
@@ -439,10 +442,38 @@ public final class Ponte {
         try { els = lerTela(); } catch (RuntimeException e) { return "Não consegui ler a tela."; }
         Controle.Elemento e = melhorElemento(alvo, els);
         if (e == null) return "Não achei \"" + alvo + "\" na tela.";
-        if (sensivel(e.texto) || sensivel(alvo))
-            return "Não toco em \"" + e.texto + "\" por voz: esse botão manda, paga ou apaga, e isso vai precisar da sua confirmação no app.";
+        if (sensivel(e.texto) || sensivel(alvo)) return pedirParaTocar(e);
         String r = tocarEConfirmar(e.texto, e.x, e.y, els);
         return r.startsWith("Toque confirmado") ? "Pronto, toquei em " + e.texto + "." : "Toquei em " + e.texto + ", mas a tela não mudou.";
+    }
+
+    /**
+     * Botão sensível: guarda o toque e mostra o cartão. No "Confirmar", confere de novo que o celular
+     * está desbloqueado, que o app em foco é o mesmo e que o mesmo botão continua no mesmo lugar.
+     */
+    private String pedirParaTocar(Controle.Elemento e) {
+        final String foco = c.foco(), rotulo = e.texto;
+        final int x = e.x, y = e.y;
+        String app = foco.contains("/") ? foco.substring(0, foco.indexOf('/')) : foco;
+        String descricao = "Tocar em \"" + rotulo + "\"" + (app.isEmpty() ? "" : " no " + app) + ".";
+        Confirmacao.Pedido p = Confirmacao.pedir(descricao, () -> tocarConfirmado(foco, rotulo, x, y), System.currentTimeMillis());
+        amb.pedirConfirmacao(p);
+        return "Pra tocar em \"" + rotulo + "\" preciso do seu ok: toca em Confirmar no cartão do Jarvis.";
+    }
+
+    String tocarConfirmado(String foco, String rotulo, int x, int y) {
+        String aviso = recusaPorBloqueio();
+        if (aviso == null) aviso = semAcessibilidade();
+        if (aviso != null) return aviso;
+        if (!c.foco().equals(foco)) return "A tela mudou de app; não toquei em \"" + rotulo + "\".";
+        List<Controle.Elemento> els;
+        try { els = lerTela(); } catch (RuntimeException ex) { return "Não consegui ler a tela; não toquei em nada."; }
+        Controle.Elemento achado = null;
+        for (Controle.Elemento e : els)
+            if (e.texto.equals(rotulo) && Math.abs(e.x - x) <= 60 && Math.abs(e.y - y) <= 60) { achado = e; break; }
+        if (achado == null) return "\"" + rotulo + "\" não está mais no mesmo lugar; não toquei.";
+        String r = tocarEConfirmar(achado.texto, achado.x, achado.y, els);
+        return r.startsWith("Toque confirmado") ? "Pronto, toquei em " + rotulo + "." : "Toquei em " + rotulo + ", mas a tela não mudou.";
     }
 
     public String rolarPorVoz(String direcao) {
