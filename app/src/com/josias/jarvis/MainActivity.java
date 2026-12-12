@@ -206,6 +206,9 @@ public class MainActivity extends Activity {
         zap.addView(salvarMidia, cheio(dp(12)));
         zap.addView(resultadoMidia, cheio(dp(8)));
 
+        // ---- avisos sozinhos
+        montarAvisos(raiz);
+
         // ---- configuração (uma vez)
         LinearLayout conf = cartao(raiz, "Configuração");
         permissoes = texto("", 14, TEXTO);
@@ -517,6 +520,76 @@ public class MainActivity extends Activity {
             while ((n = i.read(buf)) > 0 && b.size() < 65536) b.write(buf, 0, n);
             return b.toString("UTF-8");
         }
+    }
+
+    // ------------------------------------------------------------------ avisos sozinhos (cerebro/Avisos.java)
+    private void montarAvisos(LinearLayout raiz) {
+        com.josias.jarvis.cerebro.Armazem.iniciar(this);
+        JSONObject c = com.josias.jarvis.cerebro.Avisos.config();
+        LinearLayout av = cartao(raiz, "Avisos sozinhos");
+        av.addView(texto("O Jarvis fala e mostra na bolha, sem você perguntar, só o que importa: mensagem de contato frequente, "
+                + "menção a você em grupo, palavras de urgência, e-mail de remetente conhecido e chamada perdida. "
+                + "Com o celular bloqueado, em chamada ou no horário de silêncio ele guarda e conta quando você voltar. "
+                + "Códigos e senhas nunca são falados. Por voz: \"silencia os avisos por 1 hora\", \"volta a me avisar\", "
+                + "\"sempre me avisa da Maria\".", 13, SUAVE), cheio(dp(6)));
+        Switch ligado = new Switch(this);
+        ligado.setText("Avisar sozinho");
+        ligado.setTextColor(TEXTO);
+        ligado.setTextSize(15);
+        ligado.setChecked(c.optBoolean("ligado", true));
+        av.addView(ligado, cheio(dp(10)));
+        Switch ouvir = new Switch(this);
+        ouvir.setText("Ouvir a resposta logo depois do aviso");
+        ouvir.setTextColor(TEXTO);
+        ouvir.setTextSize(15);
+        ouvir.setChecked(c.optBoolean("ouvir_depois", true));
+        av.addView(ouvir, cheio(dp(8)));
+        EditText ini = campo(av, "Silêncio começa (HH:MM)", InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
+        EditText fim = campo(av, "Silêncio termina (HH:MM)", InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
+        EditText max = campo(av, "Máximo de avisos por hora (urgência passa do limite)", InputType.TYPE_CLASS_NUMBER);
+        EditText nomes = campo(av, "Seus nomes para menção em grupo (separados por vírgula)", InputType.TYPE_CLASS_TEXT);
+        EditText vips = campo(av, "Sempre avisar destes contatos (separados por vírgula)", InputType.TYPE_CLASS_TEXT);
+        ini.setText(c.optString("silencio_inicio"));
+        fim.setText(c.optString("silencio_fim"));
+        max.setText(String.valueOf(c.optInt("max_por_hora", 6)));
+        nomes.setText(juntar(c.optJSONArray("nomes")));
+        vips.setText(juntar(c.optJSONArray("vips")));
+        TextView res = texto("", 13, SUAVE);
+        Button salvar = botao("Salvar avisos", true);
+        salvar.setOnClickListener(v -> {
+            String hi = com.josias.jarvis.cerebro.Avisos.hora(ini.getText().toString());
+            String hf = com.josias.jarvis.cerebro.Avisos.hora(fim.getText().toString());
+            boolean semSilencio = ini.getText().toString().trim().isEmpty() && fim.getText().toString().trim().isEmpty();
+            if (!semSilencio && (hi == null || hf == null)) { res.setText("Horário inválido: use HH:MM, por exemplo 22:00."); res.setTextColor(VERMELHO); return; }
+            int m;
+            try { m = Integer.parseInt(max.getText().toString().trim()); } catch (NumberFormatException e) { m = 0; }
+            if (m < 1 || m > 60) { res.setText("O máximo por hora vai de 1 a 60."); res.setTextColor(VERMELHO); return; }
+            JSONObject n = com.josias.jarvis.cerebro.Avisos.config();
+            try {
+                n.put("ligado", ligado.isChecked()).put("ouvir_depois", ouvir.isChecked())
+                        .put("silencio_inicio", semSilencio ? "" : hi).put("silencio_fim", semSilencio ? "" : hf).put("max_por_hora", m)
+                        .put("nomes", separar(nomes.getText().toString())).put("vips", separar(vips.getText().toString()));
+                if (ligado.isChecked()) n.put("pausa_ate", 0);
+            } catch (org.json.JSONException e) { return; }
+            com.josias.jarvis.cerebro.Avisos.salvarConfig(n);
+            res.setText("Salvo.");
+            res.setTextColor(VERDE);
+        });
+        av.addView(salvar, cheio(dp(12)));
+        av.addView(res, cheio(dp(8)));
+    }
+
+    private static String juntar(org.json.JSONArray a) {
+        if (a == null) return "";
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (int k = 0; k < a.length(); k++) l.add(a.optString(k));
+        return String.join(", ", l);
+    }
+
+    private static org.json.JSONArray separar(String s) {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (String p : s.split(",")) if (!p.trim().isEmpty()) a.put(p.trim());
+        return a;
     }
 
     private TextView statusCodigo;

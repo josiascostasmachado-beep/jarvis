@@ -148,7 +148,7 @@ public class JarvisService extends Service {
         }
     }
     private volatile long tDet = 0, tIniRec = 0, tPronto = 0, tIniFala = 0, tFimFala = 0;
-    private boolean aguardandoPython = false, houveEstadoPython = false;
+    private volatile boolean aguardandoPython = false, houveEstadoPython = false;
     private SharedPreferences prefs;
     private Vibrator vibrador;
     private boolean longoDisparou = false;
@@ -195,6 +195,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade());
         cerebro.iniciarAgendador();
+        com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
         iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         dens = getResources().getDisplayMetrics().density;
@@ -252,6 +253,7 @@ public class JarvisService extends Service {
     @Override
     public void onDestroy() {
         com.josias.jarvis.cerebro.Confirmacao.cancelar();
+        com.josias.jarvis.cerebro.Avisos.usar(null);
         ui.post(this::fecharCartao);
         instancia = null;
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
@@ -300,7 +302,7 @@ public class JarvisService extends Service {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(a)) bloqueado = true;
-            else if (Intent.ACTION_USER_PRESENT.equals(a)) bloqueado = false;
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) { bloqueado = false; com.josias.jarvis.cerebro.Avisos.momentoLivre(); }
             else if (Intent.ACTION_SCREEN_ON.equals(a)) bloqueado = km.isKeyguardLocked();
             ui.post(JarvisService.this::reconciliar);
         }
@@ -511,7 +513,7 @@ public class JarvisService extends Service {
     private String srModo = "", srEfetivo = "";
     private boolean srOndeviceDisp = false;
     private long srFimFalaMs = 0;
-    private boolean recAtivo = false;
+    private volatile boolean recAtivo = false;
     private int recSessao = 0;
 
     /** modo: "ondevice" (reconhecedor local do Google), "aiai" (Android System Intelligence explícito), "padrao" (serviço do sistema). */
@@ -776,6 +778,54 @@ public class JarvisService extends Service {
             } else if ("espera".equals(nome)) {  // sem ativação em curso: volta já
                 ui.post(this::tentarEscuta);
             }
+            if ("espera".equals(nome)) com.josias.jarvis.cerebro.Avisos.momentoLivre();  // aviso que esperava o Jarvis ficar livre
+        });
+    }
+
+    // ------------------------------------------------------------------ avisos sozinhos (ver cerebro/Avisos.java)
+    private final com.josias.jarvis.cerebro.Avisos.Saida saidaAvisos = new com.josias.jarvis.cerebro.Avisos.Saida() {
+        public Boolean bloqueado() { return bloqueado; }
+
+        public boolean emChamada() {
+            try {
+                int m = ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).getMode();
+                return m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+                        || m == android.media.AudioManager.MODE_RINGTONE;
+            } catch (RuntimeException e) { return false; }
+        }
+
+        public String appEmFrente() {
+            JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
+            return a == null ? "" : a.pacoteEmFrente();
+        }
+
+        public boolean ocupado() {
+            return !"espera".equals(estado) || recAtivo || aguardandoPython || cerebro.ocupado.isLocked()
+                    || com.josias.jarvis.cerebro.Confirmacao.pendente(System.currentTimeMillis()) != null
+                    || (tts != null && tts.isSpeaking());
+        }
+
+        public void avisar(String frase) { cerebro.fila.execute(() -> falarAviso(frase)); }
+    };
+
+    /** Fala o aviso pela bolha (estado "falando" e o texto embaixo) e, se combinado, já ouve a resposta sem "Jarvis". */
+    private void falarAviso(String frase) {
+        cerebro.ocupado.lock();
+        try {
+            Log.i(TAG, "aviso: " + frase);
+            ui.post(() -> { vibrar(60); toast(frase); });
+            aplicarEstado("falando", "aviso");
+            falarFila(frase);
+            aguardarFalaTerminar(45_000);
+        } finally { cerebro.ocupado.unlock(); }
+        boolean ouvir = com.josias.jarvis.cerebro.Avisos.config().optBoolean("ouvir_depois", true);
+        ui.post(() -> {
+            if (ouvir && !bloqueado && !escutaPausada && !recAtivo) {  // "responde que já vou", "lê a conversa"...
+                seguindo = 1;
+                aplicarEstado("ouvindo", "aviso");
+                if (palavra != null) palavra.parar();
+                escutarComando(prefs.getString("rec", "ondevice"));
+            } else aplicarEstado("espera", "aviso");
         });
     }
 
