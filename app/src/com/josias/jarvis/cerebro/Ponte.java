@@ -404,6 +404,93 @@ public final class Ponte {
         return mensagem;
     }
 
+    // ------------------------------------------------------------------ comandos de tela por voz
+    /** Botões que mandam, pagam ou apagam: por voz o Jarvis não toca neles até existir a confirmação no app. */
+    static final java.util.regex.Pattern SENSIVEL = java.util.regex.Pattern.compile(
+            "\\b(?:enviar|envia|send|mandar|pagar|pague|pagamento|pix|transferir|transferencia|comprar|compre|finalizar compra|"
+            + "fechar pedido|assinar|apagar|excluir|deletar|delete|remover|limpar tudo|ligar para|chamar|sair da conta|desinstalar)\\b");
+
+    static boolean sensivel(String rotulo) { return SENSIVEL.matcher(Texto.normalizar(rotulo)).find(); }
+
+    /** O elemento da tela que melhor casa com o que foi dito: igual, depois começa com, depois contém. */
+    static Controle.Elemento melhorElemento(String alvo, List<Controle.Elemento> elementos) {
+        String a = Texto.normalizar(alvo);
+        if (a.isEmpty()) return null;
+        Controle.Elemento comeca = null, contem = null;
+        for (Controle.Elemento e : elementos) {
+            String t = Texto.normalizar(e.texto);
+            if (t.equals(a)) return e;
+            if (comeca == null && t.startsWith(a)) comeca = e;
+            if (contem == null && t.contains(a)) contem = e;
+        }
+        return comeca != null ? comeca : contem;
+    }
+
+    /** Pré-condições de qualquer comando de tela: celular desbloqueado e acessibilidade ligada. */
+    private String podeMexerNaTela() {
+        String aviso = recusaPorBloqueio();
+        return aviso != null ? aviso : semAcessibilidade();
+    }
+
+    public String tocarPorVoz(String alvo) {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        List<Controle.Elemento> els;
+        try { els = lerTela(); } catch (RuntimeException e) { return "Não consegui ler a tela."; }
+        Controle.Elemento e = melhorElemento(alvo, els);
+        if (e == null) return "Não achei \"" + alvo + "\" na tela.";
+        if (sensivel(e.texto) || sensivel(alvo))
+            return "Não toco em \"" + e.texto + "\" por voz: esse botão manda, paga ou apaga, e isso vai precisar da sua confirmação no app.";
+        String r = tocarEConfirmar(e.texto, e.x, e.y, els);
+        return r.startsWith("Toque confirmado") ? "Pronto, toquei em " + e.texto + "." : "Toquei em " + e.texto + ", mas a tela não mudou.";
+    }
+
+    public String rolarPorVoz(String direcao) {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        String r = rolar(direcao);
+        return r.contains("confirmada") ? "Pronto, rolei para " + direcao + "." : "Rolei para " + direcao + ", mas a tela não mudou.";
+    }
+
+    public String voltarPorVoz() {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        return c.voltar() ? "Pronto, voltei." : "Não consegui voltar.";
+    }
+
+    public String inicioPorVoz() {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        return c.home() ? "Pronto, na tela inicial." : "Não consegui ir para a tela inicial.";
+    }
+
+    public String digitarPorVoz(String texto) {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        return c.digitar(texto) ? "Pronto, digitei. Não enviei nada." : "Não achei um campo de texto aberto para digitar.";
+    }
+
+    /** Fala os textos da tela, sem repetir, até {@code max}. */
+    public String lerTelaPorVoz(int max) {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        List<Controle.Elemento> els;
+        try { els = lerTela(); } catch (RuntimeException e) { return "Não consegui ler a tela."; }
+        return descreverTela(els, max);
+    }
+
+    static String descreverTela(List<Controle.Elemento> els, int max) {
+        java.util.LinkedHashSet<String> textos = new java.util.LinkedHashSet<>();
+        for (Controle.Elemento e : els) {
+            String t = e.texto.replaceAll("\\s+", " ").trim();
+            if (t.length() >= 2) textos.add(t.length() > 60 ? t.substring(0, 60) + "..." : t);
+        }
+        if (textos.isEmpty()) return "Não tem texto que eu consiga ler nessa tela.";
+        List<String> l = new ArrayList<>(textos);
+        String r = "Na tela: " + String.join("; ", l.subList(0, Math.min(max, l.size()))) + ".";
+        return l.size() > max ? r + " E mais " + (l.size() - max) + " itens." : r;
+    }
+
     public String digitarTexto(String texto) {
         String semAc = semAcessibilidade();
         if (semAc != null) return semAc;

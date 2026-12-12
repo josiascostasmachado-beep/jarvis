@@ -108,6 +108,7 @@ public final class Cerebro {
             case "acao:continuar_netflix": return continuarNetflix();
             case "acao:tarefa": return Tarefas.responder(texto, this::processar);
             case "acao:hora_atual": return ok(ponte.horaAtual());
+            case "acao:tela": return comandoDeTela(par);
             case "acao:clima": return Clima.responder(texto, par);
             case "acao:toggle_wifi": {
                 boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
@@ -130,6 +131,18 @@ public final class Cerebro {
         if (resposta == null) return AVISO_DEMOROU;
         Memoria.salvarTroca(texto, resposta, Conversa.ultimo);
         return resposta;
+    }
+
+    private String comandoDeTela(Map<String, String> par) {
+        switch (String.valueOf(par.get("op"))) {
+            case "tocar": return ok(ponte.tocarPorVoz(par.get("alvo")));
+            case "rolar": return ok(ponte.rolarPorVoz(par.get("direcao")));
+            case "voltar": return ok(ponte.voltarPorVoz());
+            case "inicio": return ok(ponte.inicioPorVoz());
+            case "digitar": return ok(ponte.digitarPorVoz(par.get("texto")));
+            case "ler": return ponte.lerTelaPorVoz(12);
+            default: return "Não entendi o comando de tela.";
+        }
     }
 
     private String continuarNetflix() {
