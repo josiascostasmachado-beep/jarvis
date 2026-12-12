@@ -173,6 +173,39 @@ public class MainActivity extends Activity {
         cod.addView(linhaCod, cheio(dp(12)));
         mostrarCodigo(null);
 
+        // ---- áudios e fotos do WhatsApp
+        LinearLayout zap = cartao(raiz, "Áudios e fotos do WhatsApp");
+        zap.addView(texto("Para entender os áudios e as fotos que chegam, o Jarvis lê os arquivos que o WhatsApp baixou "
+                + "e manda para a API transcrever ou descrever. Precisa do acesso a todos os arquivos. "
+                + "O Groq transcreve áudio de graça: salve o Groq no cartão acima (com a chave) e escreva Groq aqui. "
+                + "Vazio = o mesmo provedor da conversa.", 13, SUAVE), cheio(dp(6)));
+        Button arquivos = botao("Liberar acesso aos arquivos (áudios e fotos)", false);
+        arquivos.setOnClickListener(v -> pedirAcessoAosArquivos());
+        zap.addView(arquivos, cheio(dp(10)));
+        SharedPreferences midia = getSharedPreferences("midia", MODE_PRIVATE);
+        EditText campoPerfilMidia = campo(zap, "Provedor salvo para áudios e fotos (ex.: Groq)", InputType.TYPE_CLASS_TEXT);
+        EditText campoAudio = campo(zap, "Modelo de áudio (vazio = whisper-large-v3-turbo no Groq, whisper-1 nos outros)", InputType.TYPE_CLASS_TEXT);
+        EditText campoImagem = campo(zap, "Modelo de imagem (vazio = o da conversa; no Groq, um llama-4 com visão)", InputType.TYPE_CLASS_TEXT);
+        campoPerfilMidia.setText(midia.getString("perfil", ""));
+        campoAudio.setText(midia.getString("modelo_audio", ""));
+        campoImagem.setText(midia.getString("modelo_imagem", ""));
+        TextView resultadoMidia = texto("", 13, SUAVE);
+        Button salvarMidia = botao("Salvar", true);
+        salvarMidia.setOnClickListener(v -> {
+            String perfil = campoPerfilMidia.getText().toString().trim();
+            if (!perfil.isEmpty() && perfis().optJSONObject(perfil) == null) {
+                resultadoMidia.setText("Não achei o provedor \"" + perfil + "\" salvo. Salve ele no cartão do cérebro primeiro (com a chave).");
+                resultadoMidia.setTextColor(VERMELHO);
+                return;
+            }
+            midia.edit().putString("perfil", perfil).putString("modelo_audio", campoAudio.getText().toString().trim())
+                    .putString("modelo_imagem", campoImagem.getText().toString().trim()).apply();
+            resultadoMidia.setText("Salvo.");
+            resultadoMidia.setTextColor(VERDE);
+        });
+        zap.addView(salvarMidia, cheio(dp(12)));
+        zap.addView(resultadoMidia, cheio(dp(8)));
+
         // ---- configuração (uma vez)
         LinearLayout conf = cartao(raiz, "Configuração");
         permissoes = texto("", 14, TEXTO);
@@ -337,6 +370,15 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ permissões
+    /** Android 11+: "Acesso a todos os arquivos" (é o que deixa ler Android/media/com.whatsapp). */
+    private void pedirAcessoAosArquivos() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        }
+    }
+
     private String textoPermissoes() {
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean sobrepor = Settings.canDrawOverlays(this);
@@ -348,6 +390,7 @@ public class MainActivity extends Activity {
         return marca(mic) + " Microfone\n" + marca(sobrepor) + " Mostrar sobre outros apps (bolha)\n"
                 + marca(notif) + " Notificações do Jarvis\n" + marca(acess) + " Acessibilidade (ver e tocar na tela)\n"
                 + marca(leitor) + " Acesso às notificações (WhatsApp, e-mail, mídia)\n" + marca(temAcessoAoUso()) + " Acesso ao uso de apps (saber qual app está aberto)\n"
+                + marca(android.os.Environment.isExternalStorageManager()) + " Acesso aos arquivos (áudios e fotos do WhatsApp)\n"
                 + marca(bateria) + " Sem restrição de bateria\n(Xiaomi/HyperOS: ligue também o início automático)";
     }
 

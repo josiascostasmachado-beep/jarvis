@@ -539,4 +539,109 @@ public final class Ponte {
         if (semAc != null) return semAc;
         return c.digitar(texto) ? "Texto enviado." : "Erro ou sem confirmação ao digitar: nenhum campo de texto em foco.";
     }
+
+    // ------------------------------------------------------------------ WhatsApp pela tela (reserva da notificação)
+    private static final java.util.regex.Pattern BUSCA_ZAP = java.util.regex.Pattern.compile("^(?:pesquisar|search|pesquise|pergunte a meta ai|ask meta ai)");
+    private static final java.util.regex.Pattern CAMPO_MENSAGEM = java.util.regex.Pattern.compile("^(?:mensagem|message|digite uma mensagem|type a message)$");
+    private static final java.util.regex.Pattern BOTAO_ENVIAR = java.util.regex.Pattern.compile("^(?:enviar|send)$");
+
+    private List<Controle.Elemento> lerTelaOuVazio() {
+        try { return lerTela(); } catch (RuntimeException e) { return new ArrayList<>(); }
+    }
+
+    private static Controle.Elemento primeiro(java.util.regex.Pattern p, List<Controle.Elemento> els) {
+        for (Controle.Elemento e : els) if (p.matcher(Texto.normalizar(e.texto)).find()) return e;
+        return null;
+    }
+
+    /** Estamos dentro da conversa certa? O nome no topo e o campo de mensagem embaixo. */
+    boolean naConversa(String nome, List<Controle.Elemento> els) {
+        String n = Texto.normalizar(nome);
+        boolean topo = false, campo = false;
+        for (Controle.Elemento e : els) {
+            String t = Texto.normalizar(e.texto);
+            if (e.y < px(0.16) && !n.isEmpty() && t.startsWith(n)) topo = true;
+            if (CAMPO_MENSAGEM.matcher(t).find()) campo = true;
+        }
+        return topo && campo;
+    }
+
+    /**
+     * Abre a conversa pela busca do WhatsApp: abre o app, volta até achar a busca, digita o nome e toca no resultado.
+     * Devolve null se a conversa abriu e foi conferida, ou o motivo de ter parado (sem tocar em mais nada).
+     */
+    String abrirConversaWhatsApp(String pacote, String nome) {
+        String aviso = podeMexerNaTela();
+        if (aviso != null) return aviso;
+        if (!c.abrir(pacote)) return "Não consegui abrir o WhatsApp.";
+        if (!esperarFoco(pacote, 6, 500)) return "O WhatsApp não ficou na tela; parei.";
+        dormir(600);
+        List<Controle.Elemento> els = lerTelaOuVazio();
+        if (naConversa(nome, els)) return null;  // já estava nela
+        Controle.Elemento busca = primeiro(BUSCA_ZAP, els);
+        for (int k = 0; k < 3 && busca == null; k++) {  // dentro de outra conversa: volta para a lista
+            if (!c.foco().startsWith(pacote + "/")) return "Saí do WhatsApp sem querer; parei.";
+            c.voltar();
+            dormir(800);
+            els = lerTelaOuVazio();
+            busca = primeiro(BUSCA_ZAP, els);
+        }
+        if (busca == null) return "Não achei a busca do WhatsApp; não mexi em mais nada.";
+        if (!c.tocar(busca.x, busca.y)) return "Não consegui tocar na busca do WhatsApp.";
+        dormir(700);
+        if (!c.digitar(nome)) return "Não consegui escrever o nome na busca do WhatsApp.";
+        dormir(1500);
+        els = lerTelaOuVazio();
+        // o nome digitado aparece no próprio campo de busca: o resultado fica abaixo dele
+        int abaixo = busca.y + px(0.04);
+        String n = Texto.normalizar(nome);
+        Controle.Elemento igual = null, comeca = null;
+        for (Controle.Elemento e : els) {
+            if (e.y <= abaixo) continue;
+            String t = Texto.normalizar(e.texto);
+            if (igual == null && t.equals(n)) igual = e;
+            if (comeca == null && t.startsWith(n)) comeca = e;
+        }
+        Controle.Elemento alvo = igual != null ? igual : comeca;
+        if (alvo == null) return "Não achei " + nome + " na busca do WhatsApp.";
+        if (!c.tocar(alvo.x, alvo.y)) return "Não consegui tocar em " + alvo.texto + ".";
+        dormir(1500);
+        if (!naConversa(nome, lerTelaOuVazio())) return "Toquei em " + alvo.texto + ", mas não confirmei que a conversa abriu; parei.";
+        return null;
+    }
+
+    /**
+     * Resposta pela tela: abre a conversa, digita e prepara o toque em Enviar, que só acontece depois do Confirmar
+     * no cartão (ou do código de voz). Se o Jorge cancelar, o texto fica escrito no campo, sem enviar.
+     */
+    public String responderPelaTela(String pacote, String nome, String texto, boolean sugerido) {
+        String erro = abrirConversaWhatsApp(pacote, nome);
+        if (erro != null) return erro + " Não mandei nada.";
+        if (!c.digitar(texto)) return "Abri a conversa com " + nome + ", mas não consegui digitar. Não mandei nada.";
+        dormir(600);
+        List<Controle.Elemento> els = lerTelaOuVazio();
+        Controle.Elemento enviar = primeiro(BOTAO_ENVIAR, els);
+        if (enviar == null) return "Escrevi a mensagem para " + nome + ", mas não achei o botão Enviar. Ficou escrita, sem enviar.";
+        final String foco = c.foco(), rotulo = enviar.texto;
+        final int x = enviar.x, y = enviar.y;
+        Confirmacao.Pedido p = Confirmacao.pedir("Mandar no WhatsApp para " + nome + ": \u201C" + texto + "\u201D", true, () -> {
+            String r = tocarConfirmado(foco, rotulo, x, y);
+            return r.startsWith("Pronto") ? "Pronto, mandei para " + nome + " no WhatsApp." : r;
+        }, System.currentTimeMillis());
+        amb.pedirConfirmacao(p);
+        return (sugerido ? "Sugiro mandar para " : "Escrevi para ") + nome + ": " + texto + ". " + WhatsApp.comoConfirmar();
+    }
+
+    /** Conversa que não passou pelas notificações: abre e lê o que está na tela (sem o topo e o campo de baixo). */
+    public String lerConversaNaTela(String pacote, String nome) {
+        String erro = abrirConversaWhatsApp(pacote, nome);
+        if (erro != null) return "Não tenho mensagens de " + nome + " nas notificações, e pela tela não deu: " + erro;
+        List<Controle.Elemento> meio = new ArrayList<>();
+        for (Controle.Elemento e : lerTelaOuVazio()) if (e.y > px(0.14) && e.y < px(0.88)) meio.add(e);
+        String d = descreverTela(meio, 14);
+        boolean temAudio = false;
+        for (Controle.Elemento e : meio) if (Texto.normalizar(e.texto).matches(".*\\b(?:mensagem de voz|voice message|audio)\\b.*")) temAudio = true;
+        return "Abri a conversa com " + nome + ". " + d.replaceFirst("^Na tela: ", "")
+                + (temAudio ? " Os áudios que só estão na tela eu ainda não consigo ouvir." : "");
+    }
 }
