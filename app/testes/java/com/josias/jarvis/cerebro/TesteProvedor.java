@@ -1,0 +1,116 @@
+package com.josias.jarvis.cerebro;
+
+import com.sun.net.httpserver.HttpServer;
+
+import org.json.JSONObject;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Teste fora do celular do {@link Provedor}: qualquer provedor, com um servidor de mentira em 127.0.0.1.
+ *  Rodar: app/testes/teste_caixa.sh (roda este também). */
+public class TesteProvedor {
+    static int falhas = 0;
+    static void confere(boolean ok, String o) { System.out.println((ok ? "ok    " : "FALHOU ") + o); if (!ok) falhas++; }
+
+    static final Map<String, String> ultimoCabecalho = new ConcurrentHashMap<>();
+    static volatile String ultimoCorpo = "", ultimaQuery = "";
+
+    static void rota(HttpServer s, String caminho, int codigo, String tipo, String resposta, boolean recusaExtras) {
+        s.createContext(caminho, h -> {
+            String corpo = new String(h.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            ultimoCorpo = corpo;
+            ultimaQuery = String.valueOf(h.getRequestURI().getQuery());
+            ultimoCabecalho.clear();
+            h.getRequestHeaders().forEach((k, v) -> ultimoCabecalho.put(k.toLowerCase(), v.get(0)));
+            int cod = codigo;
+            String r = resposta;
+            if (recusaExtras && corpo.contains("max_tokens")) { cod = 400; r = "{\"error\":{\"message\":\"max_tokens nao suportado\"}}"; }
+            byte[] b = r.getBytes(StandardCharsets.UTF_8);
+            h.getResponseHeaders().add("Content-Type", tipo);
+            h.sendResponseHeaders(cod, b.length);
+            try (OutputStream o = h.getResponseBody()) { o.write(b); }
+        });
+    }
+
+    static String pergunta(Provedor p) throws Exception {
+        List<JSONObject> m = new ArrayList<>();
+        m.add(new JSONObject().put("role", "user").put("content", "oi"));
+        StringBuilder sb = new StringBuilder();
+        String falha = p.conversar(m, 50, 0.5, sb::append);
+        return falha == null ? sb.toString() : "ERRO " + falha;
+    }
+
+    public static void main(String[] a) throws Exception {
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        rota(s, "/v1/chat/completions", 200, "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"Ola\"}}]}\n\ndata:{\"choices\":[{\"delta\":{\"content\":\" mundo\"}}]}\n\ndata: [DONE]\n\n", false);
+        rota(s, "/json/chat/completions", 200, "application/json",
+                "{\n  \"choices\": [ { \"message\": { \"content\": \"inteiro\" } } ]\n}", false);
+        rota(s, "/api/chat", 200, "application/x-ndjson",
+                "{\"message\":{\"content\":\"lha\"},\"done\":false}\n{\"message\":{\"content\":\"ma\"},\"done\":true}\n", false);
+        rota(s, "/anthropic/v1/messages", 200, "text/event-stream",
+                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"content\":[]}}\n\n"
+                + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"claude\"}}\n\n", false);
+        rota(s, "/texto/chat/completions", 200, "text/plain; charset=utf-8", "so texto", false);
+        rota(s, "/exigente/chat/completions", 200, "application/json", "{\"choices\":[{\"message\":{\"content\":\"sem extras\"}}]}", true);
+        rota(s, "/erro/chat/completions", 200, "application/json", "{\"error\":{\"message\":\"modelo nao existe\"}}", false);
+        rota(s, "/proibido/chat/completions", 401, "application/json", "{\"error\":\"chave ruim\"}", false);
+        s.start();
+        String base = "http://127.0.0.1:" + s.getAddress().getPort();
+
+        // endereço
+        confere(Provedor.enderecoChat("https://x.io/v1/").equals("https://x.io/v1/chat/completions"), "base + /chat/completions");
+        confere(Provedor.enderecoChat("https://x.io/v1/chat/completions").equals("https://x.io/v1/chat/completions"), "endereço completo fica como está");
+        confere(Provedor.enderecoChat("https://x.io/v1?api-version=2").equals("https://x.io/v1/chat/completions?api-version=2"), "query preservada");
+        confere(Provedor.endereco("https://x.io/v1/chat/completions", "/audio/transcriptions").equals("https://x.io/v1/audio/transcriptions"), "áudio pela mesma base");
+
+        // chave
+        String[] h = Provedor.cabecalhoChave("", "k1");
+        confere(h[0].equals("Authorization") && h[1].equals("Bearer k1"), "padrão Bearer");
+        h = Provedor.cabecalhoChave("x-api-key", "k1");
+        confere(h[0].equals("x-api-key") && h[1].equals("k1"), "cabeçalho só com o nome");
+        h = Provedor.cabecalhoChave("Authorization: Token", "k1");
+        confere(h[1].equals("Token k1"), "prefixo livre");
+        h = Provedor.cabecalhoChave("X-Auth: chave={chave};", "k1");
+        confere(h[1].equals("chave=k1;"), "modelo com {chave}");
+        confere(Provedor.cabecalhoChave("nenhum", "k1") == null && Provedor.cabecalhoChave("", "") == null, "sem chave ou nenhum");
+        confere(Provedor.cabecalhosExtras("HTTP-Referer: https://x\nlixo\nX-Org=abc", "k").size() == 2, "cabeçalhos extras");
+
+        // respostas
+        Provedor p = new Provedor("Meu", base + "/v1", "modelo-x", "seg", "", "X-Teste: 1\nX-Chave: {chave}", "{\"top_p\":0.9}");
+        confere(pergunta(p).equals("Ola mundo"), "SSE da OpenAI");
+        confere("Bearer seg".equals(ultimoCabecalho.get("authorization")) && "1".equals(ultimoCabecalho.get("x-teste"))
+                && "seg".equals(ultimoCabecalho.get("x-chave")), "chave e cabeçalhos extras enviados");
+        JSONObject corpo = new JSONObject(ultimoCorpo);
+        confere(corpo.optDouble("top_p") == 0.9 && corpo.optString("model").equals("modelo-x"), "corpo extra e modelo");
+
+        Provedor semModelo = new Provedor("", base + "/json", "", "", "", "", "");
+        confere(pergunta(semModelo).equals("inteiro"), "JSON inteiro em várias linhas, sem chave");
+        confere(!new JSONObject(ultimoCorpo).has("model") && !ultimoCabecalho.containsKey("authorization"), "sem modelo nem chave no pedido");
+
+        confere(pergunta(new Provedor("", base + "/api/chat", "llama", "", "", "", "")).equals("lhama"), "linhas JSON (Ollama)");
+        confere(pergunta(new Provedor("", base + "/anthropic/v1/messages", "c", "k", "x-api-key", "anthropic-version: 2023-06-01", ""))
+                .equals("claude"), "eventos da Anthropic");
+        confere("k".equals(ultimoCabecalho.get("x-api-key")) && "2023-06-01".equals(ultimoCabecalho.get("anthropic-version")), "x-api-key");
+        confere(pergunta(new Provedor("", base + "/texto", "m", "", "", "", "")).equals("so texto"), "texto puro");
+        confere(pergunta(new Provedor("", base + "/exigente", "m", "", "", "", "")).equals("sem extras"), "tenta de novo sem max_tokens");
+        String r = pergunta(new Provedor("", base + "/erro", "m", "", "", "", ""));
+        confere(r.startsWith("ERRO") && r.contains("modelo nao existe"), "erro do provedor vira mensagem: " + r);
+        r = pergunta(new Provedor("", base + "/proibido", "m", "k", "", "", ""));
+        confere(r.startsWith("ERRO HTTP 401") && r.contains("chave ruim"), "HTTP 401 com o corpo: " + r);
+        pergunta(new Provedor("", base + "/v1", "m", "k9", "?key", "", ""));
+        confere("key=k9".equals(ultimaQuery) && !ultimoCabecalho.containsKey("authorization"), "chave na URL (?key)");
+        confere(Provedor.erroCorpoExtra("{oi") != null && Provedor.erroCorpoExtra("") == null, "corpo extra inválido é avisado");
+
+        s.stop(0);
+        System.out.println(falhas == 0 ? "TesteProvedor: tudo certo" : "TesteProvedor: " + falhas + " falha(s)");
+        if (falhas > 0) System.exit(1);
+    }
+}

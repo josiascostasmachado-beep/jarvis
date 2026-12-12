@@ -48,7 +48,8 @@ public class MainActivity extends Activity {
     private static final int FUNDO = 0xFF060B14, CARTAO = 0xFF0E1A2A, CIAN = 0xFF3DD9FF, TEXTO = 0xFFE6EEF6,
             SUAVE = 0xFFA9BDD1, AMBAR = 0xFFFFB547, VERDE = 0xFF7CF0B0, VERMELHO = 0xFFFF6B6B;
 
-    /** Provedores prontos (todos com API compatível com OpenAI): nome, URL base, modelo sugerido. O modelo é editável. */
+    /** Atalhos para provedores conhecidos (API compatível com OpenAI): nome, URL base, modelo sugerido. São só sugestões:
+     *  qualquer outro provedor funciona preenchendo os campos à mão (toque em "Outro"). */
     private static final String[][] PRESETS = {
             {"Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"},
             {"Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"},
@@ -63,7 +64,8 @@ public class MainActivity extends Activity {
     private Button botaoLigar;
     private Switch escuta;
     private RadioGroup uso;
-    private EditText campoNome, campoUrl, campoModelo, campoChave;
+    private EditText campoNome, campoUrl, campoModelo, campoChave, campoComoChave, campoExtras, campoCorpo;
+    private LinearLayout linhaPresets;
     private long pedidoLigarEm = 0, pedidoDesligarEm = 0;
     private boolean atualizandoEscuta = false;
 
@@ -115,24 +117,29 @@ public class MainActivity extends Activity {
         uso.addView(radio("nuvem", "API em todas as perguntas"));
         cartaoApi.addView(uso, cheio(dp(8)));
 
-        cartaoApi.addView(texto("Provedor (toque para trocar; a chave de cada um fica guardada)", 13, SUAVE), cheio(dp(12)));
-        LinearLayout linhaPresets = new LinearLayout(this);
-        for (String[] p : PRESETS) {
-            Button chip = botao(p[0], false);
-            chip.setOnClickListener(v -> carregarPerfil(p[0]));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = dp(8);
-            linhaPresets.addView(chip, lp);
-        }
+        cartaoApi.addView(texto("Provedor (toque para trocar; a chave de cada um fica guardada). "
+                + "Qualquer provedor serve: toque em Outro e preencha à mão.", 13, SUAVE), cheio(dp(12)));
+        linhaPresets = new LinearLayout(this);
+        montarChips();
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.addView(linhaPresets);
         cartaoApi.addView(hs, cheio(dp(6)));
 
-        campoNome = campo(cartaoApi, "Nome", InputType.TYPE_CLASS_TEXT);
-        campoUrl = campo(cartaoApi, "URL base (termina em /v1 ou /openai)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        campoModelo = campo(cartaoApi, "Modelo", InputType.TYPE_CLASS_TEXT);
-        campoChave = campo(cartaoApi, "Chave da API", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        campoNome = campo(cartaoApi, "Nome (qualquer um; vira um atalho salvo)", InputType.TYPE_CLASS_TEXT);
+        campoUrl = campo(cartaoApi, "URL: a base (ex.: https://provedor.com/v1) ou o endereço completo (…/chat/completions)",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        campoModelo = campo(cartaoApi, "Modelo (o nome que o provedor usa; pode ficar vazio)", InputType.TYPE_CLASS_TEXT);
+        campoChave = campo(cartaoApi, "Chave da API (pode ficar vazia)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        cartaoApi.addView(texto("Avançado (só se o provedor pedir)", 13, SUAVE), cheio(dp(14)));
+        campoComoChave = campo(cartaoApi, "Como mandar a chave (vazio = Authorization: Bearer; ou x-api-key; ou ?key; ou nenhum)",
+                InputType.TYPE_CLASS_TEXT);
+        campoExtras = campo(cartaoApi, "Cabeçalhos extras (um por linha, Nome: valor)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        campoExtras.setSingleLine(false);
+        campoExtras.setMinLines(2);
+        campoCorpo = campo(cartaoApi, "Campos extras no pedido (JSON, ex.: {\"top_p\": 0.9})", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        campoCorpo.setSingleLine(false);
+        campoCorpo.setMinLines(2);
 
         LinearLayout linhaBotoes = new LinearLayout(this);
         Button salvar = botao("Salvar e usar", true);
@@ -421,7 +428,31 @@ public class MainActivity extends Activity {
         campoUrl.setText(api.getString("url", ""));
         campoModelo.setText(api.getString("modelo", ""));
         campoChave.setText(api.getString("chave", ""));
-        if (api.getString("nome", "").isEmpty()) carregarPerfil("Gemini");
+        campoComoChave.setText(api.getString("como_chave", ""));
+        campoExtras.setText(api.getString("extras", ""));
+        campoCorpo.setText(api.getString("corpo_extra", ""));
+        if (api.getString("nome", "").isEmpty() && api.getString("url", "").isEmpty()) carregarPerfil("Gemini");
+    }
+
+    /** Atalhos: os provedores conhecidos, os perfis salvos com outro nome e "Outro" (campos em branco). */
+    private void montarChips() {
+        linhaPresets.removeAllViews();
+        java.util.List<String> nomes = new java.util.ArrayList<>();
+        for (String[] p : PRESETS) nomes.add(p[0]);
+        for (java.util.Iterator<String> k = perfis().keys(); k.hasNext(); ) { String n = k.next(); if (!nomes.contains(n)) nomes.add(n); }
+        nomes.add("Outro");
+        for (String n : nomes) {
+            Button chip = botao(n, false);
+            chip.setOnClickListener(v -> { if ("Outro".equals(n) && perfis().optJSONObject(n) == null) limparCampos(); else carregarPerfil(n); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(8);
+            linhaPresets.addView(chip, lp);
+        }
+    }
+
+    private void limparCampos() {
+        for (EditText e : new EditText[]{campoNome, campoUrl, campoModelo, campoChave, campoComoChave, campoExtras, campoCorpo}) e.setText("");
+        mostrarResultado("Preencha o nome, a URL e, se o provedor pedir, o modelo e a chave.", SUAVE);
     }
 
     /** Preenche os campos com o perfil salvo desse provedor ou, se não houver, com o padrão dele. */
@@ -434,6 +465,9 @@ public class MainActivity extends Activity {
         campoUrl.setText(p != null ? p.optString("url") : padrao != null ? padrao[1] : "");
         campoModelo.setText(p != null ? p.optString("modelo") : padrao != null ? padrao[2] : "");
         campoChave.setText(p != null ? p.optString("chave") : "");
+        campoComoChave.setText(p != null ? p.optString("como_chave") : "");
+        campoExtras.setText(p != null ? p.optString("extras") : "");
+        campoCorpo.setText(p != null ? p.optString("corpo_extra") : "");
         resultadoTeste.setText(p != null ? "Perfil salvo de " + nome + ". Toque em Salvar e usar para trocar." : "Preencha a chave de " + nome + ".");
         resultadoTeste.setTextColor(SUAVE);
     }
@@ -442,24 +476,33 @@ public class MainActivity extends Activity {
         try { return new JSONObject(api.getString("perfis", "{}")); } catch (Exception e) { return new JSONObject(); }
     }
 
+    /** O provedor como está nos campos (sem salvar). */
+    private com.josias.jarvis.cerebro.Provedor dosCampos() {
+        return new com.josias.jarvis.cerebro.Provedor(campoNome.getText().toString(), campoUrl.getText().toString(),
+                campoModelo.getText().toString(), campoChave.getText().toString(), campoComoChave.getText().toString(),
+                campoExtras.getText().toString(), campoCorpo.getText().toString());
+    }
+
     private void salvar() {
         String u = usoEscolhido();
-        String nome = campoNome.getText().toString().trim();
-        String url = campoUrl.getText().toString().trim();
-        String modelo = campoModelo.getText().toString().trim();
-        String chave = campoChave.getText().toString().trim();
-        if (!"local".equals(u) && (url.isEmpty() || modelo.isEmpty())) {
-            mostrarResultado("Preencha a URL e o modelo, ou escolha \"Só o modelo do celular\".", VERMELHO);
+        com.josias.jarvis.cerebro.Provedor p = dosCampos();
+        if (!"local".equals(u) && !p.pronto()) {
+            mostrarResultado("Preencha a URL, ou escolha \"Só o modelo do celular\".", VERMELHO);
             return;
         }
+        String erroCorpo = com.josias.jarvis.cerebro.Provedor.erroCorpoExtra(p.corpoExtra);
+        if (erroCorpo != null) { mostrarResultado(erroCorpo, VERMELHO); return; }
         JSONObject perfis = perfis();
+        boolean novo = false;
         try {
-            if (!nome.isEmpty()) perfis.put(nome, new JSONObject().put("url", url).put("modelo", modelo).put("chave", chave));
+            if (!p.nome.isEmpty()) { novo = perfis.optJSONObject(p.nome) == null; perfis.put(p.nome, p.comoJson()); }
         } catch (Exception e) { }
-        api.edit().putString("uso", u).putString("nome", nome).putString("url", url).putString("modelo", modelo)
-                .putString("chave", chave).putString("perfis", perfis.toString()).apply();
+        api.edit().putString("uso", u).putString("nome", p.nome).putString("url", p.url).putString("modelo", p.modelo)
+                .putString("chave", p.chave).putString("como_chave", p.comoChave).putString("extras", p.extras)
+                .putString("corpo_extra", p.corpoExtra).putString("perfis", perfis.toString()).apply();
+        if (novo) montarChips();
         mostrarResultado("local".equals(u) ? "Salvo: conversa só no celular."
-                : "Salvo: " + (nome.isEmpty() ? modelo : nome) + " vale a partir da próxima pergunta.", VERDE);
+                : "Salvo: " + p.rotulo() + " vale a partir da próxima pergunta.", VERDE);
     }
 
     private String usoEscolhido() {
@@ -467,48 +510,29 @@ public class MainActivity extends Activity {
         return v != null ? String.valueOf(v.getTag()) : "local";
     }
 
-    /** Uma pergunta curta à API, com o que está nos campos (sem salvar). */
+    /** Uma pergunta curta à API, com o que está nos campos (sem salvar), pelo mesmo caminho da conversa. */
     private void testar() {
-        String url = campoUrl.getText().toString().trim().replaceAll("/+$", "") + "/chat/completions";
-        String modelo = campoModelo.getText().toString().trim();
-        String chave = campoChave.getText().toString().trim();
-        if (!url.startsWith("https://")) {
-            mostrarResultado("O teste daqui só funciona com https. Endereço http manda a chave sem criptografia pela internet.", AMBAR);
-            return;
-        }
+        com.josias.jarvis.cerebro.Provedor p = dosCampos();
+        if (!p.pronto()) { mostrarResultado("Preencha a URL.", VERMELHO); return; }
+        String erroCorpo = com.josias.jarvis.cerebro.Provedor.erroCorpoExtra(p.corpoExtra);
+        if (erroCorpo != null) { mostrarResultado(erroCorpo, VERMELHO); return; }
+        String aviso = p.url.startsWith("http://") && !p.url.startsWith("http://127.0.0.1") && !p.url.startsWith("http://localhost")
+                ? " (Endereço http da internet: o Android bloqueia, use https.)" : "";
         mostrarResultado("Testando…", SUAVE);
         new Thread(() -> {
+            long t0 = SystemClock.elapsedRealtime();
+            StringBuilder sb = new StringBuilder();
+            java.util.List<JSONObject> msgs = new java.util.ArrayList<>();
+            try { msgs.add(new JSONObject().put("role", "user").put("content", "Responda só: ok")); } catch (Exception e) { }
+            String falha = p.conversar(msgs, 300, 0.7, sb::append);
             String r;
             int cor = VERMELHO;
-            long t0 = SystemClock.elapsedRealtime();
-            HttpURLConnection c = null;
-            try {
-                JSONObject corpo = new JSONObject().put("model", modelo).put("max_tokens", 300)
-                        .put("messages", new org.json.JSONArray().put(new JSONObject().put("role", "user")
-                                .put("content", "Responda só: ok")));
-                c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(30000);
-                c.setRequestMethod("POST");
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json");
-                if (!chave.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + chave);
-                try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
-                int cod = c.getResponseCode();
-                String resp = ler(cod < 400 ? c.getInputStream() : c.getErrorStream());
-                if (cod == 200) {
-                    String txt = new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
-                            .getJSONObject("message").optString("content", "").trim();
-                    r = "Funcionou em " + (SystemClock.elapsedRealtime() - t0) + " ms: \"" + txt + "\"";
-                    cor = VERDE;
-                } else {
-                    r = "Erro " + cod + (cod == 401 || cod == 403 ? " (chave inválida?)" : cod == 404 ? " (URL ou modelo errado?)"
-                            : cod == 429 ? " (limite da conta atingido)" : "") + ": " + resp.substring(0, Math.min(200, resp.length()));
-                }
-            } catch (Exception e) {
-                r = "Falhou: " + e.getMessage();
-            } finally {
-                if (c != null) c.disconnect();
+            if (falha == null) {
+                r = "Funcionou em " + (SystemClock.elapsedRealtime() - t0) + " ms: \"" + sb.toString().trim() + "\"";
+                cor = VERDE;
+            } else {
+                r = "Falhou: " + falha + (falha.startsWith("HTTP 401") || falha.startsWith("HTTP 403") ? " (chave ou \"como mandar a chave\" errados?)"
+                        : falha.startsWith("HTTP 404") ? " (URL ou modelo errado?)" : falha.startsWith("HTTP 429") ? " (limite da conta atingido)" : "") + aviso;
             }
             final String fr = r; final int fc = cor;
             ui.post(() -> mostrarResultado(fr, fc));

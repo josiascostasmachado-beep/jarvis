@@ -123,15 +123,15 @@ public final class Conversa {
     /** Streaming da resposta: da API escolhida no app ou do modelo local (também quando a API falha). */
     public static void stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
         SharedPreferences a = prefs();
-        String uso = a.getString("uso", "local"), url = a.getString("url", ""), modelo = a.getString("modelo", "");
-        String nome = a.getString("nome", ""), chave = a.getString("chave", "");
-        boolean temApi = !url.isEmpty() && !modelo.isEmpty();
+        String uso = a.getString("uso", "local");
+        Provedor api = Provedor.de(a);
+        boolean temApi = api.pronto();  // basta a URL: chave e modelo podem ficar vazios
         boolean quer = temApi && ("nuvem".equals(uso) || ("complexas".equals(uso) && complexa));
         String erroApi = null;
         if (quer || (temApi && !LlmLocal.disponivel())) {  // sem modelo no celular, a API responde mesmo no modo "local"
-            String falha = streamApi(url, modelo, chave, mensagens, 1024, 0.7, saida);
-            if (falha == null) { ultimo = "api:" + (nome.isEmpty() ? modelo : nome); return; }
-            erroApi = "Erro da API " + (nome.isEmpty() ? url : nome) + ": " + falha;
+            String falha = api.conversar(mensagens, 1024, 0.7, saida);
+            if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
+            erroApi = "Erro da API " + api.rotulo() + ": " + falha;
         }
         if (LlmLocal.disponivel()) {
             ultimo = "1_5b";
@@ -151,11 +151,10 @@ public final class Conversa {
     public static String completar(List<JSONObject> mensagens, int maxTokens) {
         if (apiTeste != null) return apiTeste.apply(mensagens);
         if (Armazem.contexto() == null) return null;
-        SharedPreferences a = prefs();
-        String url = a.getString("url", ""), modelo = a.getString("modelo", ""), chave = a.getString("chave", "");
+        Provedor api = Provedor.de(prefs());
         StringBuilder sb = new StringBuilder();
-        if (!url.isEmpty() && !modelo.isEmpty()) {
-            String falha = streamApi(url, modelo, chave, mensagens, maxTokens, 0.3, sb::append);
+        if (api.pronto()) {
+            String falha = api.conversar(mensagens, maxTokens, 0.3, sb::append);
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             sb.setLength(0);
         }
@@ -164,36 +163,5 @@ public final class Conversa {
             if (sb.toString().trim().length() > 0) return sb.toString().trim();
         }
         return null;
-    }
-
-    /** Streaming OpenAI-compatível (/chat/completions). Devolve null se deu certo, ou a mensagem de erro. */
-    static String streamApi(String url, String modelo, String chave, List<JSONObject> mensagens, int maxTokens,
-                            double temperatura, Pedacos saida) {
-        boolean entregou = false;
-        HttpURLConnection c = null;
-        try {
-            JSONObject corpo = new JSONObject().put("model", modelo).put("messages", new JSONArray(mensagens))
-                    .put("max_tokens", maxTokens).put("temperature", temperatura).put("stream", true);
-            c = (HttpURLConnection) new URL(url.replaceAll("/+$", "") + "/chat/completions").openConnection();
-            c.setConnectTimeout(TIMEOUT_MS); c.setReadTimeout(TIMEOUT_MS);
-            c.setRequestMethod("POST"); c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
-            if (!chave.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + chave);
-            try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
-            if (c.getResponseCode() / 100 != 2) return "HTTP " + c.getResponseCode();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                for (String linha; (linha = r.readLine()) != null; ) {
-                    if (!linha.startsWith("data: ") || linha.trim().equals("data: [DONE]")) continue;
-                    JSONArray escolhas = new JSONObject(linha.substring(6)).optJSONArray("choices");
-                    if (escolhas == null || escolhas.length() == 0) continue;
-                    JSONObject delta = escolhas.getJSONObject(0).optJSONObject("delta");
-                    String pedaco = delta == null ? null : delta.optString("content", null);
-                    if (pedaco != null && !pedaco.isEmpty() && !"null".equals(pedaco)) { entregou = true; saida.pedaco(pedaco); }
-                }
-            }
-            return null;
-        } catch (IOException | org.json.JSONException e) {
-            return entregou ? null : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
-        } finally { if (c != null) c.disconnect(); }
     }
 }

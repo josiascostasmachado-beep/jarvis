@@ -32,9 +32,10 @@ final class ApiMidia implements MidiaWhatsApp.Ia {
     static final int LADO_MAX = 1024;
 
     static final class Config {
+        final Provedor p;
         final String url, chave, modeloAudio, modeloImagem;
-        Config(String url, String chave, String modeloAudio, String modeloImagem) {
-            this.url = url.replaceAll("/+$", ""); this.chave = chave; this.modeloAudio = modeloAudio; this.modeloImagem = modeloImagem;
+        Config(Provedor p, String modeloAudio, String modeloImagem) {
+            this.p = p; this.url = p.url; this.chave = p.chave; this.modeloAudio = modeloAudio; this.modeloImagem = modeloImagem;
         }
     }
 
@@ -53,17 +54,17 @@ final class ApiMidia implements MidiaWhatsApp.Ia {
         if (ctx == null) return null;
         SharedPreferences api = ctx.getSharedPreferences("api", Context.MODE_PRIVATE);
         SharedPreferences m = ctx.getSharedPreferences("midia", Context.MODE_PRIVATE);
-        String url = api.getString("url", ""), chave = api.getString("chave", ""), modelo = api.getString("modelo", "");
+        Provedor p = Provedor.de(api);
         String perfil = m.getString("perfil", "").trim();
         if (!perfil.isEmpty()) {
             try {
-                JSONObject p = new JSONObject(api.getString("perfis", "{}")).optJSONObject(perfil);
-                if (p != null) { url = p.optString("url", url); chave = p.optString("chave", chave); modelo = p.optString("modelo", modelo); }
+                JSONObject j = new JSONObject(api.getString("perfis", "{}")).optJSONObject(perfil);
+                if (j != null) p = Provedor.de(perfil, j);
             } catch (JSONException e) { /* perfis quebrados: fica com o da conversa */ }
         }
-        if (url.isEmpty()) return null;
+        if (!p.pronto()) return null;
         String ma = m.getString("modelo_audio", "").trim(), mi = m.getString("modelo_imagem", "").trim();
-        return new Config(url, chave, ma.isEmpty() ? audioPadrao(url) : ma, mi.isEmpty() ? imagemPadrao(url, modelo) : mi);
+        return new Config(p, ma.isEmpty() ? audioPadrao(p.url) : ma, mi.isEmpty() ? imagemPadrao(p.url, p.modelo) : mi);
     }
 
     private static Config exigir() throws IOException {
@@ -76,16 +77,13 @@ final class ApiMidia implements MidiaWhatsApp.Ia {
     @Override public String transcrever(File audio) throws IOException, JSONException {
         Config c = exigir();
         String limite = "----jarvis" + Long.toHexString(System.nanoTime());
-        HttpURLConnection h = (HttpURLConnection) new URL(c.url + "/audio/transcriptions").openConnection();
+        HttpURLConnection h = c.p.abrir(Provedor.endereco(c.url, "/audio/transcriptions"),
+                "multipart/form-data; boundary=" + limite, TIMEOUT_MS);
         try {
-            h.setConnectTimeout(TIMEOUT_MS); h.setReadTimeout(TIMEOUT_MS);
-            h.setRequestMethod("POST"); h.setDoOutput(true);
-            h.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + limite);
-            if (!c.chave.isEmpty()) h.setRequestProperty("Authorization", "Bearer " + c.chave);
             // .opus do WhatsApp é Ogg/Opus: com o nome .ogg as APIs aceitam
             String nome = audio.getName().replaceAll("\\.opus$", ".ogg");
             try (OutputStream o = h.getOutputStream()) {
-                campo(o, limite, "model", c.modeloAudio);
+                if (!c.modeloAudio.isEmpty()) campo(o, limite, "model", c.modeloAudio);
                 campo(o, limite, "language", "pt");
                 campo(o, limite, "response_format", "json");
                 o.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + nome + "\"\r\n"
@@ -117,21 +115,29 @@ final class ApiMidia implements MidiaWhatsApp.Ia {
         JSONArray conteudo = new JSONArray()
                 .put(new JSONObject().put("type", "text").put("text", PEDIDO_FOTO + (legenda.isEmpty() ? "" : " Legenda que veio junto: " + legenda)))
                 .put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", dados)));
-        JSONObject corpo = new JSONObject().put("model", c.modeloImagem).put("max_tokens", 200).put("temperature", 0.2)
+        JSONObject corpo = new JSONObject().put("max_tokens", 200).put("temperature", 0.2)
                 .put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", conteudo)));
-        HttpURLConnection h = (HttpURLConnection) new URL(c.url + "/chat/completions").openConnection();
+        if (!c.modeloImagem.isEmpty()) corpo.put("model", c.modeloImagem);
+        if (!c.p.corpoExtra.isEmpty()) {
+            JSONObject extra = new JSONObject(c.p.corpoExtra);
+            for (java.util.Iterator<String> k = extra.keys(); k.hasNext(); ) { String n = k.next(); corpo.put(n, extra.get(n)); }
+        }
+        HttpURLConnection h = c.p.abrir(Provedor.enderecoChat(c.url), "application/json", TIMEOUT_MS);
         try {
-            h.setConnectTimeout(TIMEOUT_MS); h.setReadTimeout(TIMEOUT_MS);
-            h.setRequestMethod("POST"); h.setDoOutput(true);
-            h.setRequestProperty("Content-Type", "application/json");
-            if (!c.chave.isEmpty()) h.setRequestProperty("Authorization", "Bearer " + c.chave);
             try (OutputStream o = h.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
             return textoDaResposta(new JSONObject(ler(h)));
         } finally { h.disconnect(); }
     }
 
+    /** O texto da resposta, em qualquer formato que o {@link Provedor} entende. */
+    static String textoDaResposta(JSONObject r) throws JSONException {
+        String t = Provedor.textoDe(r).trim();
+        if (!t.isEmpty() || r.has("choices")) return t;
+        return textoOpenAi(r);
+    }
+
     /** choices[0].message.content, em texto ou em partes. */
-    static String textoDaResposta(JSONObject r) {
+    static String textoOpenAi(JSONObject r) {
         JSONArray cs = r.optJSONArray("choices");
         JSONObject msg = cs == null || cs.length() == 0 ? null : cs.optJSONObject(0).optJSONObject("message");
         if (msg == null) return "";
