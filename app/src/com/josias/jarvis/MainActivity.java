@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     /** Atalhos para provedores conhecidos (API compatível com OpenAI): nome, URL base, modelo sugerido. São só sugestões:
      *  qualquer outro provedor funciona preenchendo os campos à mão (toque em "Outro"). */
     private static final String[][] PRESETS = {
+            {"Luna", "https://api.experientiallabs.ai/v1", "gpt-6-luna"},
             {"Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"},
             {"Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"},
             {"OpenRouter", "https://openrouter.ai/api/v1", "deepseek/deepseek-chat"},
@@ -431,7 +432,7 @@ public class MainActivity extends Activity {
         campoComoChave.setText(api.getString("como_chave", ""));
         campoExtras.setText(api.getString("extras", ""));
         campoCorpo.setText(api.getString("corpo_extra", ""));
-        if (api.getString("nome", "").isEmpty() && api.getString("url", "").isEmpty()) carregarPerfil("Gemini");
+        if (api.getString("nome", "").isEmpty() && api.getString("url", "").isEmpty()) carregarPerfil("Luna");
     }
 
     /** Atalhos: os provedores conhecidos, os perfis salvos com outro nome e "Outro" (campos em branco). */
