@@ -96,7 +96,7 @@ echo "allow-external-apps = true" >> ~/.termux/termux.properties && termux-reloa
 ```
 e conceda no app a permissão "Executar comandos no Termux" (o `install.sh` já faz isso).
 
-**Troca de API:** no cartão *Cérebro da conversa* escolha o modelo do celular, a API só nas perguntas difíceis ou a API sempre, e o provedor (Gemini, Groq, OpenRouter, OpenAI ou um VPS, todos no formato OpenAI). A chave fica guardada no app; o Python a lê pela rota `/api` a cada pergunta (`core/provedor.py`), então a troca vale na hora. Se a API falhar, responde o 1.5B.
+**Troca de API:** no cartão *Cérebro da conversa* escolha o modelo do celular, a API só nas perguntas difíceis ou a API sempre, e o provedor (Luna, o gpt-6-luna da Experiential Labs, que já vem marcado; Gemini, Groq, OpenRouter, OpenAI, um VPS ou qualquer outro em Outro). A chave fica guardada no app; o Python a lê pela rota `/api` a cada pergunta (`core/provedor.py`), então a troca vale na hora. Se a API falhar, responde o 1.5B.
 
 À mão, como antes:
 ```bash
