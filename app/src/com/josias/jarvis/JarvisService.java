@@ -1584,6 +1584,9 @@ public class JarvisService extends Service {
                             .put("url", a.getString("url", ""))
                             .put("modelo", a.getString("modelo", ""))
                             .put("chave", a.getString("chave", ""))
+                            .put("como_chave", a.getString("como_chave", ""))
+                            .put("extras", a.getString("extras", ""))
+                            .put("corpo_extra", a.getString("corpo_extra", ""))
                             .toString();
                 } catch (org.json.JSONException e) { return "{\"uso\":\"local\"}"; }
             }

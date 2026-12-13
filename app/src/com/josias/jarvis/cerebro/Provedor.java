@@ -1,0 +1,287 @@
+package com.josias.jarvis.cerebro;
+
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.List;
+
+/**
+ * Qualquer provedor de IA, mesmo um pouco conhecido: o que vem da tela do app é usado como está, sem lista
+ * de provedores aceitos. URL, chave e modelo são livres (chave e modelo podem ficar vazios).
+ *
+ * - URL: a base (…/v1) ou o endereço completo (…/chat/completions, …/api/chat, …/generate, …/messages).
+ * - Como mandar a chave: vazio = "Authorization: Bearer CHAVE"; "x-api-key" = cabeçalho com a chave;
+ *   "Authorization: Token {chave}" = modelo livre; "?key" = na URL; "nenhum" = não manda.
+ * - Cabeçalhos extras: um por linha, "Nome: valor" ({chave} vira a chave).
+ * - Corpo extra: JSON juntado ao corpo do pedido (por exemplo {"top_p": 0.9}).
+ * A resposta é lida em qualquer formato comum: streaming SSE da OpenAI, JSON inteiro, linhas JSON (Ollama),
+ * eventos da Anthropic ou texto puro. Se o provedor recusar max_tokens/temperature/stream, tenta de novo sem eles.
+ */
+public final class Provedor {
+    public final String nome, url, modelo, chave, comoChave, extras, corpoExtra;
+    static final int TIMEOUT_MS = 30000;
+    static final int CORPO_MAX = 1 << 20;
+
+    public Provedor(String nome, String url, String modelo, String chave, String comoChave, String extras, String corpoExtra) {
+        this.nome = s(nome); this.url = s(url); this.modelo = s(modelo); this.chave = s(chave);
+        this.comoChave = s(comoChave); this.extras = extras == null ? "" : extras.trim(); this.corpoExtra = s(corpoExtra);
+    }
+
+    private static String s(String v) { return v == null ? "" : v.trim(); }
+
+    /** A API da conversa, das preferências "api". */
+    public static Provedor de(SharedPreferences a) {
+        return new Provedor(a.getString("nome", ""), a.getString("url", ""), a.getString("modelo", ""), a.getString("chave", ""),
+                a.getString("como_chave", ""), a.getString("extras", ""), a.getString("corpo_extra", ""));
+    }
+
+    /** Um perfil salvo (JSON da tela do app). */
+    public static Provedor de(String nome, JSONObject p) {
+        return new Provedor(nome, p.optString("url"), p.optString("modelo"), p.optString("chave"),
+                p.optString("como_chave"), p.optString("extras"), p.optString("corpo_extra"));
+    }
+
+    public JSONObject comoJson() throws JSONException {
+        return new JSONObject().put("url", url).put("modelo", modelo).put("chave", chave)
+                .put("como_chave", comoChave).put("extras", extras).put("corpo_extra", corpoExtra);
+    }
+
+    /** Basta a URL: chave e modelo podem ficar vazios. */
+    public boolean pronto() { return !url.isEmpty(); }
+
+    public String rotulo() { return !nome.isEmpty() ? nome : !modelo.isEmpty() ? modelo : url; }
+
+    // ------------------------------------------------------------------ endereço
+    private static final String[] FINAIS_CHAT = {"/chat/completions", "/completions", "/api/chat", "/chat", "/api/generate",
+            "/generate", "/messages"};
+
+    /** Endereço do pedido de conversa: a URL como está se já terminar num caminho de conversa, senão base + /chat/completions. */
+    public static String enderecoChat(String url) {
+        String[] uq = separar(url);
+        for (String f : FINAIS_CHAT) if (uq[0].endsWith(f)) return uq[0] + uq[1];
+        return uq[0] + "/chat/completions" + uq[1];
+    }
+
+    /** Endereço de um outro serviço (por exemplo /audio/transcriptions), a partir da mesma base. */
+    public static String endereco(String url, String caminho) {
+        String[] uq = separar(url);
+        String u = uq[0];
+        if (u.endsWith(caminho)) return u + uq[1];
+        for (String f : FINAIS_CHAT) if (u.endsWith(f)) { u = u.substring(0, u.length() - f.length()); break; }
+        return u.replaceAll("/+$", "") + caminho + uq[1];
+    }
+
+    /** [sem query e sem barra no fim, query (com "?") ou ""]. */
+    private static String[] separar(String url) {
+        String u = s(url), q = "";
+        int i = u.indexOf('?');
+        if (i >= 0) { q = u.substring(i); u = u.substring(0, i); }
+        return new String[]{u.replaceAll("/+$", ""), q};
+    }
+
+    /** A URL final, com a chave na query quando "Como mandar a chave" pede (?key). */
+    String comChaveNaUrl(String endereco) {
+        if (chave.isEmpty() || !comoChave.startsWith("?")) return endereco;
+        String param = comoChave.substring(1).replaceAll("[=&?\\s].*$", "");
+        if (param.isEmpty()) param = "key";
+        try {
+            return endereco + (endereco.contains("?") ? "&" : "?") + URLEncoder.encode(param, "UTF-8") + "=" + URLEncoder.encode(chave, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) { return endereco; }
+    }
+
+    // ------------------------------------------------------------------ cabeçalhos
+    /** Abre a conexão com a chave e os cabeçalhos extras. */
+    public HttpURLConnection abrir(String endereco, String contentType, int timeoutMs) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection();
+        c.setConnectTimeout(timeoutMs); c.setReadTimeout(timeoutMs);
+        c.setRequestMethod("POST"); c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", contentType);
+        c.setRequestProperty("Accept", "application/json, text/event-stream, */*");
+        String[] auth = cabecalhoChave(comoChave, chave);
+        if (auth != null) c.setRequestProperty(auth[0], auth[1]);
+        for (String[] h : cabecalhosExtras(extras, chave)) c.setRequestProperty(h[0], h[1]);
+        return c;
+    }
+
+    /** [nome, valor] do cabeçalho da chave, ou null (sem chave, "nenhum" ou chave na URL). */
+    static String[] cabecalhoChave(String como, String chave) {
+        como = s(como);
+        if (s(chave).isEmpty() || como.startsWith("?")) return null;
+        String low = como.toLowerCase(java.util.Locale.ROOT);
+        if (low.equals("nenhum") || low.equals("nenhuma") || low.equals("-") || low.equals("none")) return null;
+        if (como.isEmpty()) return new String[]{"Authorization", "Bearer " + chave};
+        int i = como.indexOf(':');
+        if (i < 0) return valido(como) ? new String[]{como, chave} : new String[]{"Authorization", "Bearer " + chave};
+        String nome = como.substring(0, i).trim(), valor = como.substring(i + 1).trim();
+        if (!valido(nome)) return new String[]{"Authorization", "Bearer " + chave};
+        if (valor.contains("{chave}")) valor = valor.replace("{chave}", chave);
+        else valor = valor.isEmpty() ? chave : valor + " " + chave;
+        return new String[]{nome, valor};
+    }
+
+    /** Linhas "Nome: valor" (ou "Nome=valor"); as que não forem cabeçalho válido ficam de fora. */
+    static java.util.List<String[]> cabecalhosExtras(String texto, String chave) {
+        java.util.List<String[]> r = new java.util.ArrayList<>();
+        if (texto == null) return r;
+        for (String linha : texto.split("[\\r\\n]+")) {
+            linha = linha.trim();
+            if (linha.isEmpty() || linha.startsWith("#")) continue;
+            int i = linha.indexOf(':');
+            if (i < 0) i = linha.indexOf('=');
+            if (i <= 0) continue;
+            String nome = linha.substring(0, i).trim(), valor = linha.substring(i + 1).trim().replace("{chave}", s(chave));
+            if (valido(nome) && valor.indexOf('\n') < 0 && valor.indexOf('\r') < 0) r.add(new String[]{nome, valor});
+        }
+        return r;
+    }
+
+    /** Nome de cabeçalho HTTP (token). */
+    private static boolean valido(String nome) { return nome.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+"); }
+
+    /** Erro no texto do corpo extra, ou null se está vazio ou é um JSON válido. */
+    public static String erroCorpoExtra(String texto) {
+        if (s(texto).isEmpty()) return null;
+        try { new JSONObject(texto.trim()); return null; } catch (JSONException e) { return "O corpo extra precisa ser um JSON, por exemplo {\"top_p\": 0.9}."; }
+    }
+
+    // ------------------------------------------------------------------ conversa
+    /** Conversa com o provedor, entregando o texto aos pedaços. Devolve null se deu certo, ou a mensagem de erro. */
+    public String conversar(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
+        boolean[] entregou = {false};
+        Conversa.Pedacos marca = p -> { entregou[0] = true; saida.pedaco(p); };
+        String falha = tentar(mensagens, maxTokens, temperatura, true, marca);
+        // provedor que não aceita max_tokens/temperature/stream: de novo, só com o essencial
+        if (falha != null && !entregou[0] && falha.matches("HTTP (400|415|422|501)\\b.*")) {
+            String outra = tentar(mensagens, maxTokens, temperatura, false, marca);
+            if (outra == null) return null;
+            falha = falha + " / sem extras: " + outra;
+        }
+        return falha;
+    }
+
+    private String tentar(List<JSONObject> mensagens, int maxTokens, double temperatura, boolean completo, Conversa.Pedacos saida) {
+        boolean[] entregou = {false};
+        Conversa.Pedacos marca = p -> { entregou[0] = true; saida.pedaco(p); };
+        HttpURLConnection c = null;
+        try {
+            JSONObject corpo = new JSONObject();
+            if (!modelo.isEmpty()) corpo.put("model", modelo);
+            corpo.put("messages", new JSONArray(mensagens));
+            if (completo) corpo.put("max_tokens", maxTokens).put("temperature", temperatura).put("stream", true);
+            else corpo.put("stream", false);
+            if (!corpoExtra.isEmpty()) {
+                JSONObject extra = new JSONObject(corpoExtra);
+                for (Iterator<String> k = extra.keys(); k.hasNext(); ) { String n = k.next(); corpo.put(n, extra.get(n)); }
+            }
+            c = abrir(enderecoChat(url), "application/json", TIMEOUT_MS);
+            try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
+            int cod = c.getResponseCode();
+            if (cod / 100 != 2) {
+                String erro = lerTudo(c.getErrorStream());
+                return "HTTP " + cod + (erro.isEmpty() ? "" : ": " + Texto.cortar(erro.replaceAll("\\s+", " "), 200));
+            }
+            String tipo = String.valueOf(c.getContentType()).toLowerCase(java.util.Locale.ROOT);
+            StringBuilder bruto = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String linha; (linha = r.readLine()) != null; ) {
+                    if (bruto.length() < CORPO_MAX) bruto.append(linha).append('\n');
+                    String t = linha.trim();
+                    if (t.startsWith("data:")) t = t.substring(5).trim();
+                    if (t.isEmpty() || t.equals("[DONE]") || !t.startsWith("{")) continue;
+                    try {
+                        String p = textoDe(new JSONObject(t));
+                        if (p != null && !p.isEmpty()) marca.pedaco(p);
+                    } catch (ErroDoProvedor e) { throw e;
+                    } catch (JSONException e) { /* linha que não é JSON inteiro (JSON quebrado em várias linhas) */ }
+                }
+            }
+            if (!entregou[0]) {
+                String tudo = bruto.toString().trim();
+                if (tudo.startsWith("{")) {
+                    try { String p = textoDe(new JSONObject(tudo)); if (p != null && !p.isEmpty()) marca.pedaco(p); }
+                    catch (ErroDoProvedor e) { throw e; }
+                    catch (JSONException e) { /* não é JSON */ }
+                } else if (!tudo.isEmpty() && tipo.startsWith("text/plain")) {
+                    marca.pedaco(tudo);
+                }
+            }
+            return entregou[0] ? null : "a resposta veio sem texto" + (bruto.length() == 0 ? "" : ": " + Texto.cortar(bruto.toString().replaceAll("\\s+", " "), 200));
+        } catch (ErroDoProvedor e) {
+            return entregou[0] ? null : e.getMessage();
+        } catch (IOException | JSONException e) {
+            return entregou[0] ? null : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
+        } finally { if (c != null) c.disconnect(); }
+    }
+
+    static final class ErroDoProvedor extends JSONException {
+        ErroDoProvedor(String m) { super(m); }
+    }
+
+    /** O texto de um pedaço ou de uma resposta inteira, nos formatos mais comuns. "" se não tiver texto. */
+    static String textoDe(JSONObject o) throws ErroDoProvedor {
+        Object erro = o.opt("error");
+        if (erro != null && !JSONObject.NULL.equals(erro) && !o.has("choices")) {
+            String m = erro instanceof JSONObject ? ((JSONObject) erro).optString("message", erro.toString()) : erro.toString();
+            throw new ErroDoProvedor("erro do provedor: " + Texto.cortar(m, 200));
+        }
+        JSONArray cs = o.optJSONArray("choices");
+        if (cs != null) {
+            if (cs.length() == 0) return "";
+            JSONObject c0 = cs.optJSONObject(0);
+            if (c0 == null) return "";
+            JSONObject d = c0.optJSONObject("delta");
+            if (d != null && d.has("content")) return conteudo(d.opt("content"));
+            JSONObject m = c0.optJSONObject("message");
+            if (m != null && m.has("content")) return conteudo(m.opt("content"));
+            return c0.has("text") ? conteudo(c0.opt("text")) : "";
+        }
+        JSONObject m = o.optJSONObject("message");               // Ollama /api/chat
+        if (m != null && m.has("content")) return conteudo(m.opt("content"));
+        JSONObject d = o.optJSONObject("delta");                 // Anthropic (content_block_delta)
+        if (d != null && d.has("text")) return conteudo(d.opt("text"));
+        for (String k : new String[]{"response", "output_text", "text", "content", "answer", "reply", "result", "output", "generated_text"}) {
+            if (o.has(k)) return conteudo(o.opt(k));
+        }
+        return "";
+    }
+
+    /** Texto de "content": string, lista de partes ({"text": …}) ou null. */
+    static String conteudo(Object c) {
+        if (c == null || JSONObject.NULL.equals(c)) return "";
+        if (c instanceof JSONArray) {
+            StringBuilder sb = new StringBuilder();
+            JSONArray a = (JSONArray) c;
+            for (int i = 0; i < a.length(); i++) {
+                Object p = a.opt(i);
+                if (p instanceof JSONObject) sb.append(((JSONObject) p).optString("text", ""));
+                else if (p instanceof String) sb.append(p);
+            }
+            return sb.toString();
+        }
+        if (c instanceof JSONObject) return ((JSONObject) c).optString("text", "");
+        return c.toString();
+    }
+
+    static String lerTudo(InputStream in) throws IOException {
+        if (in == null) return "";
+        try (InputStream i = in) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = i.read(buf)) > 0 && b.size() < 65536; ) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        }
+    }
+}
