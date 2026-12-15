@@ -71,6 +71,11 @@ public class TesteInfluencia {
         double meio = depois("pagode", 1, 300, 400, 30);
         confere(meio > 0 && meio < Influencia.APARECE, "gosta e conhece o básico: um mês e ainda não aparece (" + Math.round(meio) + ")");
 
+        // paixão ou ódio cegos levam ela mais fácil
+        confere(Influencia.cego(500) == 1 && Influencia.cego(-500) == 1 && Influencia.cego(250) < Influencia.cego(450) - 0.2,
+                "quanto mais forte o sentimento, mais fácil ele leva ela");
+        confere(depois("pagode", 1, 450, 900, 30) > 2 * depois("pagode", 1, 250, 900, 30), "apaixonada cede bem mais rápido que só gostando");
+
         // com ódio, o contrário
         double odio = depois("pagode", 1, -400, 300, 20);
         confere(odio <= -10, "com ódio, defender pagode faz ela pegar ranço (" + Math.round(odio) + ")");

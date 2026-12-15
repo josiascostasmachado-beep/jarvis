@@ -111,6 +111,30 @@ public class TestePersonalidade {
         Personalidade.viver(r, 101, "hoje passei na prova de cálculo que estudei a semana inteira", 2, true, false);
         confere(r.afeto > depois, "coisa nova sobe");
 
+        // cegueira: paixão e ódio fortes se reforçam; só coisa grande vai contra
+        confere(Personalidade.cegueira(0, 2) == 2 && Personalidade.cegueira(0, 0) == 0, "sem sentimento, a marca vale o que é");
+        confere(Personalidade.cegueira(500, 0) == 1 && Personalidade.cegueira(-500, 0) == -1, "no extremo, o normal puxa pro lado do sentimento");
+        confere(Personalidade.cegueira(200, 0) == 0, "gostando pouco, o normal segue normal");
+        confere(Personalidade.cegueira(500, 1) == 3 && Personalidade.cegueira(-500, -1) == -3, "a favor do sentimento pesa o triplo no extremo");
+        confere(Math.abs(Personalidade.cegueira(500, -1) + 0.05) < 1e-9 && Math.abs(Personalidade.cegueira(-500, 2) - 0.1) < 1e-9, "pequena coisa contra o fluxo quase não pesa");
+        confere(Personalidade.cegueira(500, -3) == -3 && Personalidade.cegueira(-500, 3) == 3, "coisa grande passa inteira");
+        confere(Personalidade.cegueira(250, 1) < Personalidade.cegueira(400, 1) - 0.3, "cresce mais rápido perto do extremo");
+        Personalidade.Laco cega = new Personalidade.Laco(), morna = new Personalidade.Laco();
+        cega.afeto = 450; cega.intimidade = 500; morna.afeto = 100; morna.intimidade = 500;
+        for (int k = 0; k < 10; k++) { String msg = nova(); Personalidade.viver(cega, 200, msg, -1, false, false); Personalidade.viver(morna, 200, msg, -1, false, false); }
+        confere(450 - cega.afeto < (100 - morna.afeto) / 3, "apaixonada, dez descuidos pequenos quase não mudam nada: "
+                + (450 - cega.afeto) + " contra " + (100 - morna.afeto));
+        Personalidade.Laco grave = new Personalidade.Laco();
+        grave.afeto = 450; grave.intimidade = 500;
+        Personalidade.viver(grave, 200, "eu te troquei por outra", -3, false, false);
+        confere(450 - grave.afeto >= 10, "coisa grave ainda machuca mesmo apaixonada: " + (450 - grave.afeto));
+        Personalidade.Laco neutra = new Personalidade.Laco(), alta = new Personalidade.Laco();
+        alta.afeto = 400;
+        for (int k = 0; k < 10; k++) { String msg = nova(); Personalidade.viver(neutra, 300, msg, 0, false, false); Personalidade.viver(alta, 300, msg, 0, false, false); }
+        confere(neutra.afeto == 0 && alta.afeto > 400, "o normal só encanta quando ela já ama: " + alta.afeto);
+        confere(Personalidade.sistema("", 450, 500).contains("cega por ele") && Personalidade.sistema("", -400, 0).contains("ódio te cega")
+                && !Personalidade.sistema("", 200, 0).contains("cega"), "prompt fala da cegueira só no extremo");
+
         // intimidade: não muda a cada mensagem, só cai com mentira, e pesa no afeto
         Personalidade.Laco i = new Personalidade.Laco();
         for (int k = 0; k < 30; k++) Personalidade.viver(i, 5, nova(), -1, false, false);

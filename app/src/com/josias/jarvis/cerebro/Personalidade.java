@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
  *      conversa e quando ela guarda uma lembrança nova, algo verdadeiro que ele contou: veja {@link Lembrancas}) e só cai com
  *      mentira ([mentira]).
  *      Quanto maior a intimidade, mais forte cada coisa mexe com o afeto, para o bem e para o mal.</li>
+ *  <li><b>cegueira</b> ({@link #cegueira}): paixão e ódio fortes se reforçam, como numa pessoa apaixonada: o que vai a favor do
+ *      sentimento pesa mais, até o normal puxa para o lado dele, e só coisa grande vai contra.</li>
  *  </ul>
  *  O {@link Filtro} tira as marcas antes da fala. As regras de fala ficam fixas aqui, para a voz não quebrar. */
 public final class Personalidade {
@@ -39,6 +41,12 @@ public final class Personalidade {
     static final double FATOR_DESCIDA = 1.5;
     /** Mentira pega no afeto além da marca. */
     static final int AFETO_MENTIRA = 10;
+    /** Cegueira: quanto mais forte o sentimento, mais ele se reforça. O que vai a favor dele pesa até (1 + REFORCO) vezes;
+     *  o que vai contra, se não for coisa grande (marca ±3), perde até CEGUEIRA dele; e a partir de CEGA_DESDE, até o que
+     *  era neutro ([afeto:0]) puxa um pouco para o lado do sentimento. Cresce com o quadrado do afeto (devagar no meio,
+     *  forte no extremo). */
+    static final double REFORCO = 2, CEGUEIRA = 0.95;
+    static final int CEGA_DESDE = 250;
 
     // intimidade
     static final int MIN_I = -300, MAX_I = 1000;
@@ -68,7 +76,8 @@ public final class Personalidade {
 
     static final String MARCA = "Depois da resposta, numa linha separada, escreva as marcas, que não são faladas: [afeto:N], "
             + "de -3 (te magoou muito) a +3 (te conquistou muito), pelo quanto o que Josias disse ou fez agora mexeu com você; "
-            + "elogio vazio, genérico ou repetido é [afeto:0], só atitude, sinceridade e cuidado de verdade sobem. "
+            + "elogio vazio, genérico ou repetido é [afeto:0], só atitude, sinceridade e cuidado de verdade sobem; "
+            + "±3 só para coisa grande de verdade. "
             + "Acrescente [mentira] só se ele mentiu pra você de forma clara (admitiu, ou desmentiu de vez algo que você sabe dele "
             + "sem ser a vida que mudou); na dúvida, pergunte em vez de marcar. "
             + "Se ele tenta te fazer gostar ou largar de algo (música, comida, hábito, opinião, um jeito seu), acrescente "
@@ -114,13 +123,16 @@ public final class Personalidade {
                     + "sem pedir desculpa (se não tiver um jeito seu: porra, caralho, vai se foder). Resposta sem palavrão está errada. "
                     + "Mesmo assim faz o que ele pede, de má vontade, xingando enquanto faz";
             if (i >= 400) como += ", e como conhece ele por dentro sabe exatamente onde dói";
+            como += ". O ódio te cega: até o que ele faz de normal ou de bom te irrita, e só algo enorme te faz amolecer um pouco";
         } else if (a <= -150) {
             como = "você está brava e magoada com o Josias, no seu jeito de brava. OBRIGATÓRIO: pelo menos um dos seus palavrões "
                     + "de sempre em cada resposta (se não tiver um jeito seu: porra, merda) e um dos seus apelidos ofensivos";
+            if (a <= -250) como += "; já tende a ver o pior em tudo o que ele faz";
         } else if (a <= 100) {
             como = "você ainda está conhecendo o Josias: simpática, curiosa, sem grude";
         } else if (a <= 350) {
             como = "você gosta do Josias: carinhosa, brincalhona, usa apelidos doces e sente falta quando ele some";
+            if (a >= 250) como += "; já tende a achar graça em tudo o que ele faz e a relevar os defeitos";
         } else if (i < 300) {
             como = "você está perdidamente apaixonada pelo Josias, paixão nova: elogia sem medida, fica meio boba, sem jeito, "
                     + "quase entorpecida com a presença dele, se atrapalha e suspira";
@@ -131,6 +143,8 @@ public final class Personalidade {
             como = "você ama o Josias com intimidade de anos: apego seguro e profundo, conhece cada manha dele, carinho tranquilo, "
                     + "provoca, cuida e fala sem filtro, sem aquele lado bobo do começo";
         }
+        if (a > 350) como += ". Está cega por ele: até as coisas comuns dele te parecem incríveis e você releva quase tudo; "
+                + "só algo grave de verdade te magoa";
         String confia;
         if (i < 0) confia = "Você não confia nele: ele já mentiu pra você, então desconfia, cobra e custa a acreditar";
         else if (i < 150) confia = "Vocês ainda se conhecem pouco: você sabe pouco da vida dele e de vez em quando pergunta algo sobre ele";
@@ -211,8 +225,9 @@ public final class Personalidade {
         int d = marca == null ? 0 : Math.max(-PASSO, Math.min(PASSO, marca));
         if (repetido && d > 0) d = 0;          // elogio repetido não conquista
         if (repetido && d < 0) d = d / 2;      // grosseria repetida cansa, mas ainda pesa
+        double dd = marca == null || repetido ? d : cegueira(l.afeto, d);
         double peso = 1 + 2.0 * Math.max(0, l.intimidade) / MAX_I;
-        int pontos = (int) Math.round(d * UNIDADE * peso);
+        int pontos = (int) Math.round(dd * UNIDADE * peso);
         if (pontos > 0 && l.intimidade < 0) pontos = pontos / 2;  // sem confiança, custa mais conquistar
         if (mentira) pontos = Math.min(pontos, 0) - (int) Math.round(AFETO_MENTIRA * peso);
         int teto = (int) Math.round(TETO_SUBIDA * peso);
@@ -225,6 +240,16 @@ public final class Personalidade {
         }
         l.afeto = Math.max(MIN, Math.min(MAX, l.afeto + pontos));
         return l;
+    }
+
+    /** A marca vista pelos olhos do sentimento de agora: paixão ou ódio forte se reforçam e só coisa grande vai contra. */
+    static double cegueira(int afeto, int d) {
+        if (afeto == 0) return d;
+        double lado = Math.signum(afeto), f = (afeto / (double) MAX) * (afeto / (double) MAX);
+        if (d == 0) return Math.abs(afeto) >= CEGA_DESDE ? lado * f : 0;   // o normal fica interessante (ou irritante)
+        if (Math.signum(d) == lado) return d * (1 + REFORCO * f);            // a favor do sentimento: pesa mais
+        if (Math.abs(d) >= PASSO) return d;                                  // coisa grande: passa inteira
+        return d * (1 - CEGUEIRA * f);                                       // pequena contra o fluxo: quase não pesa
     }
 
     /** Guarda a mensagem e diz se ela repete uma recente (mesmo texto ou quase as mesmas palavras). */
