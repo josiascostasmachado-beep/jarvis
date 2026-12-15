@@ -468,13 +468,13 @@ public final class Avisos {
     }
 
     // ------------------------------------------------------------------ comandos de voz
-    private static final Pattern PAUSAR = Pattern.compile("^(?:jarvis )?(?:(?:silencia|silenciar|silencie|pausa|pausar|pause|para|parar|pare|segura)"
+    private static final Pattern PAUSAR = Pattern.compile("^(?:" + Cerebro.NOMES + " )?(?:(?:silencia|silenciar|silencie|pausa|pausar|pause|para|parar|pare|segura)"
             + "(?: os| as)? (?:avisos?|notificacoes)|(?:para|pare|parar) de me avisar|nao me avis[ae]\\w*|fica quieto|fique quieto|me deixa em paz)"
             + "(.*)$");
-    private static final Pattern DESLIGAR = Pattern.compile("^(?:jarvis )?(?:desliga|desligar|desligue|desativa|desative)(?: os| as)? (?:avisos?|notificacoes)(?: automatic\\w*)?$");
-    private static final Pattern RETOMAR = Pattern.compile("^(?:jarvis )?(?:(?:liga|ligar|ligue|ativa|ativar|ative|reativa|volta|voltar|volte)(?: com)?(?: os| as| a)? (?:avisos?|notificacoes)"
+    private static final Pattern DESLIGAR = Pattern.compile("^(?:" + Cerebro.NOMES + " )?(?:desliga|desligar|desligue|desativa|desative)(?: os| as)? (?:avisos?|notificacoes)(?: automatic\\w*)?$");
+    private static final Pattern RETOMAR = Pattern.compile("^(?:" + Cerebro.NOMES + " )?(?:(?:liga|ligar|ligue|ativa|ativar|ative|reativa|volta|voltar|volte)(?: com)?(?: os| as| a)? (?:avisos?|notificacoes)"
             + "|(?:pode )?(?:volta|voltar|volte) a me avisar|pode me avisar(?: de novo)?)\\b");
-    private static final Pattern VIP = Pattern.compile("^(?:jarvis )?sempre me avis[ae]\\w* (?:quando (?:chegar|vier) (?:mensagem|algo) )?(?:d[aeo]s?|quando)\\s+(.+)$");
+    private static final Pattern VIP = Pattern.compile("^(?:" + Cerebro.NOMES + " )?sempre me avis[ae]\\w* (?:quando (?:chegar|vier) (?:mensagem|algo) )?(?:d[aeo]s?|quando)\\s+(.+)$");
     private static final Pattern DURACAO = Pattern.compile("\\bpor (\\d+|um|uma|dois|duas|tres|meia) (minutos?|min|horas?|h)\\b");
     private static final Pattern ATE_AMANHA = Pattern.compile("\\bate amanha\\b");
 

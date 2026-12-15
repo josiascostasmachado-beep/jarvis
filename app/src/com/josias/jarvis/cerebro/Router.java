@@ -141,10 +141,10 @@ public final class Router {
 
     // ---------------------------------------------------------------- atualizar o próprio Jarvis
     /** Sem dizer de quê, ou dizendo que é do Jarvis: "tem atualização do WhatsApp" não é. */
-    private static final String DO_JARVIS = "(?: (?:sua|tua|do jarvis|pra voce|para voce|pra vc|do app|do aplicativo))?(?: ai| agora)?$";
+    private static final String DO_JARVIS = "(?: (?:sua|tua|do jarvis|da safira|pra voce|para voce|pra vc|do app|do aplicativo))?(?: ai| agora)?$";
     private static final Pattern ATUALIZAR = Pattern.compile(
-            "^(?:jarvis )?(?:se )?atualiza(?:r)?(?: (?:voce|vc|a?i|agora|sozinho|o app|o aplicativo))*$"
-            + "|\\batualiz\\w* (?:o |a )?(?:jarvis|voce|vc|(?:o )?(?:seu|teu) (?:app|aplicativo))\\b"
+            "^(?:" + Cerebro.NOMES + " )?(?:se )?atualiza(?:r)?(?: (?:voce|vc|a?i|agora|sozinho|o app|o aplicativo))*$"
+            + "|\\batualiz\\w* (?:o |a )?(?:jarvis|safira|voce|vc|(?:o )?(?:seu|teu) (?:app|aplicativo))\\b"
             + "|\\b(?:tem|ha|existe|saiu|chegou) (?:alguma |uma )?(?:versao nova|nova versao|atualizacao)" + DO_JARVIS
             + "|\\b(?:verific|procur|chec|busc|olh)\\w* (?:se (?:tem|ha|saiu) )?(?:alguma |uma |a )?(?:atualizac\\w*|versao nova|nova versao)" + DO_JARVIS);
 
