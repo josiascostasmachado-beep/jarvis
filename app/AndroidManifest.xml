@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- ler os áudios e fotos que o WhatsApp baixou (Android/media/com.whatsapp); o Jorge libera em "Acesso a todos os arquivos" -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- religar a depuração sem fio sozinho (adb_wifi_enabled). Só o shell concede: o próprio Jarvis se dá na primeira
+         conexão pela depuração sem fio (pm grant), como o install.sh fazia pelo Shizuku -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- reserva: pedir acesso ao Shizuku quando a depuração sem fio não está disponível -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -79,6 +84,25 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- depuração sem fio: resposta da notificação "Digitar o código" do pareamento -->
+        <receiver android:name=".PareamentoSemFio$Receptor" android:exported="false" />
+
+        <!-- depois de reiniciar: quando o Wi-Fi conectar, religa a depuração sem fio e o Jarvis -->
+        <service
+            android:name=".ReconexaoJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Shizuku (reserva): é por aqui que o Shizuku entrega o acesso ao app; só ele (com essa permissão de sistema) chama -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="com.josias.jarvis.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
 
         <!-- desbloqueio por voz: acende a tela por cima do bloqueio e pede o teclado do PIN (a acessibilidade digita) -->
         <activity

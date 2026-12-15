@@ -63,6 +63,18 @@ O workflow compila e assina o APK na nuvem e o deixa em "Artifacts" da execuçã
 
 **Decidido:** Shizuku eliminado. Consequências aceitas: Wi-Fi só com o celular desbloqueado; o que o `install.sh` concedia por shell (sobreposição, uso de apps, autoinício, bateria, microfone, notificações) agora é liberado uma vez na tela do app.
 
+### 3.1 Atualização (2026-12-15): shell pela depuração sem fio, Shizuku de reserva
+
+O Jorge revogou o "Shizuku eliminado" (2026-12-11: pode usar por enquanto, mas quer autonomia pela depuração Wi-Fi, porque o Shizuku fecha sozinho). O app agora tem um cliente ADB próprio em Java (`app/src/com/josias/jarvis/adb/`): pareia com a depuração sem fio do próprio celular (código de 6 dígitos, SPAKE2 + TLS 1.3, igual ao `adb pair`) e se conecta em `127.0.0.1` como usuário `shell`. Isso devolve os itens 1 e 2 acima:
+
+- **Wi-Fi com o celular travado:** desligar funciona pelo shell (derruba a própria conexão, mas o comando chega). Ligar o Wi-Fi não dá pela depuração sem fio (ela precisa de Wi-Fi): só pelo Shizuku, se estiver rodando; senão continua o painel com a tela desbloqueada.
+- **Permissões por shell:** na primeira conexão o Jarvis se dá as mesmas do `install.sh` e mais `WRITE_SECURE_SETTINGS`, que deixa ele religar a depuração sem fio (`adb_wifi_enabled`) sozinho.
+- **Depois de reiniciar:** quando o Wi-Fi conecta, o Jarvis religa a depuração sem fio, se reconecta, religa a acessibilidade e o acesso às notificações (se o HyperOS desligou) e liga o próprio serviço pelo shell (`am start-foreground-service`).
+- **Reserva:** sem depuração sem fio, os mesmos comandos vão pelo Shizuku (biblioteca oficial 13.1.5, só se ele estiver rodando e liberado).
+- O shell só roda comandos fixos do próprio Jarvis; a conversa (LLM) não manda comando livre para o shell.
+
+Limites que o Android/HyperOS impõe: só no Wi-Fi; as opções do desenvolvedor precisam ficar ligadas; numa rede nova o Android pergunta "Permitir depuração sem fio nesta rede?" (marcar "Sempre permitir" evita); se o celular esquecer as autorizações ("Revogar autorizações" ou 7 dias sem uso), precisa parear de novo. O cliente foi testado fora do celular contra o código de pareamento do AOSP (`app/testes/teste_adb.sh`); no celular, ainda falta testar.
+
 ## 4. Riscos principais
 
 - **Velocidade da leitura de tela:** a árvore de acessibilidade costuma ser mais rápida que `uiautomator dump`, mas não medimos; a Etapa 2 inclui benchmark lado a lado.

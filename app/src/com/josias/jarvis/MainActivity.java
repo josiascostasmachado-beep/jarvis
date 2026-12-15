@@ -259,8 +259,49 @@ public class MainActivity extends Activity {
         conf.addView(imp, cheio(dp(8)));
         conf.addView(texto("Traz o histórico, as tarefas e as coletas do Jarvis antigo (arquivo gerado por app/backup.sh no Termux, em Download/jarvis-backup).", 13, SUAVE), cheio(dp(12)));
 
+        montarDepuracao(raiz);
+
         carregarTela();
         if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
+    }
+
+    // ------------------------------------------------------------------ depuração sem fio (shell sem Shizuku)
+    private TextView estadoAdb;
+
+    private void montarDepuracao(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Depuração sem fio");
+        c.addView(texto("Dá ao Jarvis o mesmo poder do Shizuku (permissões, religar a acessibilidade, Wi-Fi com a tela "
+                + "bloqueada) usando a depuração sem fio do próprio Android, sem o Shizuku fechar sozinho.", 13, SUAVE), cheio(dp(6)));
+        estadoAdb = texto("", 14, TEXTO);
+        c.addView(estadoAdb, cheio(dp(10)));
+        Button parear = botao("Parear (uma vez só)", false);
+        parear.setOnClickListener(v -> PareamentoSemFio.iniciar(this));
+        c.addView(parear, cheio(dp(10)));
+        c.addView(texto("Nas opções do desenvolvedor: ligue \"Depuração sem fio\" (marque \"Sempre permitir nesta rede\") e toque "
+                + "em \"Parear dispositivo com código de pareamento\". Deixe o código na tela: o Jarvis lê sozinho "
+                + "(sem a acessibilidade, responda a notificação com o código).", 13, SUAVE), cheio(dp(6)));
+        Button conectar = botao("Conectar agora", false);
+        conectar.setOnClickListener(v -> com.josias.jarvis.adb.DepuracaoSemFio.restaurar(this, () -> ui.post(() ->
+                android.widget.Toast.makeText(this, com.josias.jarvis.adb.DepuracaoSemFio.conectado()
+                        ? "Conectado." : "Não conectou agora. Veja o estado acima.", android.widget.Toast.LENGTH_SHORT).show())));
+        c.addView(conectar, cheio(dp(8)));
+        Button shizuku = botao("Usar o Shizuku como reserva", false);
+        shizuku.setOnClickListener(v -> {
+            boolean ok = com.josias.jarvis.adb.ShizukuReserva.pedirPermissao(9);
+            String msg = ok ? "O Shizuku já está liberado como reserva."
+                    : com.josias.jarvis.adb.ShizukuReserva.rodando() ? "Aceite o pedido do Shizuku." : "Abra o Shizuku e inicie ele primeiro.";
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+        });
+        c.addView(shizuku, cheio(dp(8)));
+        c.addView(texto("Limites do Android: só funciona no Wi-Fi; as opções do desenvolvedor precisam ficar ligadas; numa rede "
+                + "nova o Android pergunta se permite. Depois de reiniciar, o Jarvis religa a depuração sozinho quando o Wi-Fi conectar.", 12, SUAVE), cheio(dp(10)));
+    }
+
+    private void mostrarDepuracao() {
+        if (estadoAdb == null) return;
+        String e = com.josias.jarvis.adb.DepuracaoSemFio.estado(this);
+        String pa = PareamentoSemFio.situacao();
+        estadoAdb.setText(pa.isEmpty() || (!PareamentoSemFio.rodando() && com.josias.jarvis.adb.DepuracaoSemFio.pareado(this) && pa.startsWith("Pronto")) ? e : e + "\nPareamento: " + pa);
     }
 
     @Override
@@ -322,6 +363,7 @@ public class MainActivity extends Activity {
             escuta.setChecked(s != null && !s.escutaEstaPausada());
             atualizandoEscuta = false;
             permissoes.setText(textoPermissoes());
+            mostrarDepuracao();
             ui.postDelayed(this, 1000);
         }
     };

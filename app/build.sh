@@ -9,13 +9,27 @@ rm -rf "$B"; mkdir -p "$B/classes" "$B/dex"
 # o visual vem do arquivo de referência, sem alterações
 
 ORT=lib/ort/classes.jar
-javac --release 11 -Xlint:-options -cp "$SDK/android.jar:$ORT" -d "$B/classes" $(find src -name '*.java'); t "javac"
+# Shizuku (reserva da depuração sem fio): biblioteca do Maven Central, conferida pelo sha256
+SHZ_V=13.1.5; mkdir -p lib/shizuku
+for par in api:4def9bde498ef8626614c2fc5db9af4749c86f16f6c33e3f5658d35e70bab59b \
+           provider:b0f18cd9812464ec171c53cac93a819fe411718a3965c311f01eb4de265381b3 \
+           aidl:33fe7191cdd69fcb66d649264f3b0c47acb2f3d6343afc05b98dbbff6f221963 \
+           shared:4659642c9339be0a26e9c65bb8648f7ad6d8f4a465f557993ccbc78802381635; do
+  n=${par%%:*}; h=${par#*:}
+  [ -f "lib/shizuku/$n.jar" ] && continue
+  curl -fsSL -o "lib/shizuku/$n.aar" "https://repo1.maven.org/maven2/dev/rikka/shizuku/$n/$SHZ_V/$n-$SHZ_V.aar"
+  echo "$h  lib/shizuku/$n.aar" | sha256sum -c - >/dev/null || { echo "sha256 errado em shizuku/$n"; rm -f "lib/shizuku/$n.aar"; exit 1; }
+  python3 -c "import zipfile,sys; open(sys.argv[2],'wb').write(zipfile.ZipFile(sys.argv[1]).read('classes.jar'))" "lib/shizuku/$n.aar" "lib/shizuku/$n.jar"
+  rm -f "lib/shizuku/$n.aar"
+done
+SHZ="lib/shizuku/api.jar:lib/shizuku/provider.jar:lib/shizuku/aidl.jar:lib/shizuku/shared.jar"
+javac --release 11 -Xlint:-options -cp "$SDK/android.jar:$ORT:$SHZ" -d "$B/classes" $(find src -name '*.java'); t "javac"
 rm -rf assets; mkdir -p assets; cp modelos/melspectrogram.onnx modelos/embedding_model.onnx assets/   # modelos do openWakeWord
 if [ -f modelos/voz_dono.onnx ]; then cp modelos/voz_dono.onnx assets/; else echo "  (sem modelos/voz_dono.onnx: desbloqueio por voz fica indisponível)"; fi   # verificação de voz (CAM++)
 mkdir -p assets/memory; cp ../memory/perfil_usuario.md ../memory/personalidade.md ../memory/mapas_apps.json assets/memory/   # arquivos de partida (o app copia para a pasta dele)
 CLASSES=$(find "$B/classes" -name '*.class')
 java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SDK/android.jar" \
-     --output "$B/dex" $CLASSES $ORT; t "d8"
+     --output "$B/dex" $CLASSES $ORT ${SHZ//:/ }; t "d8"
 
 aapt2 compile --dir res -o "$B/res.zip"; t "aapt2 compile"   # ícone do app
 aapt2 link --manifest AndroidManifest.xml -I "$SDK/android.jar" -A assets "$B/res.zip" \
