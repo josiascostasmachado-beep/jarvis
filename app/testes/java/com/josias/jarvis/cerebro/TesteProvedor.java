@@ -46,6 +46,18 @@ public class TesteProvedor {
         return falha == null ? sb.toString() : "ERRO " + falha;
     }
 
+    /** Conversa como a do app: personalidade no system, uma troca anterior e a pergunta. */
+    static String comSafira(Provedor p) throws Exception {
+        List<JSONObject> m = new ArrayList<>();
+        m.add(new JSONObject().put("role", "system").put("content", "Você é a Safira."));
+        m.add(new JSONObject().put("role", "user").put("content", "oi"));
+        m.add(new JSONObject().put("role", "assistant").put("content", "Oi, Josias."));
+        m.add(new JSONObject().put("role", "user").put("content", "tudo bem?"));
+        StringBuilder sb = new StringBuilder();
+        String falha = p.conversar(m, 50, 0.5, sb::append);
+        return falha == null ? sb.toString() : "ERRO " + falha;
+    }
+
     public static void main(String[] a) throws Exception {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         rota(s, "/v1/chat/completions", 200, "text/event-stream",
@@ -58,6 +70,8 @@ public class TesteProvedor {
         rota(s, "/anthropic/v1/messages", 200, "text/event-stream",
                 "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"content\":[]}}\n\n"
                 + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"claude\"}}\n\n", false);
+        rota(s, "/ollama/api/generate", 200, "application/x-ndjson",
+                "{\"response\":\"ger\",\"done\":false}\n{\"response\":\"ado\",\"done\":true}\n", false);
         rota(s, "/texto/chat/completions", 200, "text/plain; charset=utf-8", "so texto", false);
         rota(s, "/exigente/chat/completions", 200, "application/json", "{\"choices\":[{\"message\":{\"content\":\"sem extras\"}}]}", true);
         rota(s, "/erro/chat/completions", 200, "application/json", "{\"error\":{\"message\":\"modelo nao existe\"}}", false);
@@ -108,6 +122,23 @@ public class TesteProvedor {
         pergunta(new Provedor("", base + "/v1", "m", "k9", "?key", "", ""));
         confere("key=k9".equals(ultimaQuery) && !ultimoCabecalho.containsKey("authorization"), "chave na URL (?key)");
         confere(Provedor.erroCorpoExtra("{oi") != null && Provedor.erroCorpoExtra("") == null, "corpo extra inválido é avisado");
+
+        // a personalidade (Safira) chega como prompt de sistema em todo formato
+        comSafira(new Provedor("", base + "/v1", "gpt-6-luna", "k", "", "", ""));
+        JSONObject c1 = new JSONObject(ultimoCorpo);
+        confere(c1.getJSONArray("messages").length() == 4 && c1.getJSONArray("messages").getJSONObject(0).getString("role").equals("system")
+                && c1.getJSONArray("messages").getJSONObject(0).getString("content").equals("Você é a Safira."), "OpenAI/Luna: system em messages");
+        confere(comSafira(new Provedor("", base + "/anthropic/v1/messages", "c", "k", "x-api-key", "", "")).equals("claude"), "Anthropic com Safira responde");
+        JSONObject c2 = new JSONObject(ultimoCorpo);
+        confere(c2.getString("system").equals("Você é a Safira.") && c2.getJSONArray("messages").length() == 3
+                && c2.getJSONArray("messages").getJSONObject(0).getString("role").equals("user") && c2.has("max_tokens"),
+                "Anthropic: system à parte, sem role system em messages");
+        confere(comSafira(new Provedor("", base + "/ollama/api/generate", "qwen", "", "", "", "")).equals("gerado"), "Ollama generate responde");
+        JSONObject c3 = new JSONObject(ultimoCorpo);
+        confere(c3.getString("system").equals("Você é a Safira.") && !c3.has("messages")
+                && c3.getString("prompt").equals("Josias: oi\nAssistente: Oi, Josias.\nJosias: tudo bem?"), "Ollama generate: system + prompt: " + c3.optString("prompt"));
+        pergunta(new Provedor("", base + "/ollama/api/generate", "qwen", "", "", "", ""));
+        confere(new JSONObject(ultimoCorpo).getString("prompt").equals("oi") && !new JSONObject(ultimoCorpo).has("system"), "generate sem system: só a pergunta");
 
         s.stop(0);
         System.out.println(falhas == 0 ? "TesteProvedor: tudo certo" : "TesteProvedor: " + falhas + " falha(s)");

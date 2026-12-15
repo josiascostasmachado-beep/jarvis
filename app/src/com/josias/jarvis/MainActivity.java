@@ -155,6 +155,9 @@ public class MainActivity extends Activity {
         resultadoTeste = texto("", 13, SUAVE);
         cartaoApi.addView(resultadoTeste, cheio(dp(8)));
 
+        // ---- personalidade (Safira)
+        montarPersonalidade(raiz);
+
         // ---- código de voz
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         LinearLayout cod = cartao(raiz, "Código de voz");
@@ -782,6 +785,41 @@ public class MainActivity extends Activity {
         v.setTextSize(sp);
         v.setTextColor(cor);
         return v;
+    }
+
+    private void montarPersonalidade(LinearLayout raiz) {
+        com.josias.jarvis.cerebro.Armazem.iniciar(this);
+        LinearLayout c = cartao(raiz, "Personalidade");
+        c.addView(texto("Quem responde é a Safira, com qualquer provedor (Luna ou outro) e nos modelos do celular. "
+                + "Edite o jeito dela aqui; vale na próxima pergunta. Frases curtas, sem listas e sem emojis continuam valendo sempre.",
+                13, SUAVE), cheio(dp(6)));
+        EditText campoP = campo(c, "Texto da personalidade", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        campoP.setSingleLine(false);
+        campoP.setMinLines(6);
+        campoP.setMaxLines(14);
+        campoP.setTextSize(14);
+        campoP.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
+        TextView resultado = texto("", 13, SUAVE);
+        LinearLayout linha = new LinearLayout(this);
+        Button salvarP = botao("Salvar", true);
+        salvarP.setOnClickListener(v -> {
+            boolean ok = com.josias.jarvis.cerebro.Personalidade.salvar(campoP.getText().toString());
+            resultado.setText(ok ? "Salvo. Vale na próxima pergunta." : "Não consegui salvar.");
+            resultado.setTextColor(ok ? VERDE : VERMELHO);
+        });
+        Button restaurarP = botao("Voltar à Safira", false);
+        restaurarP.setOnClickListener(v -> {
+            boolean ok = com.josias.jarvis.cerebro.Personalidade.restaurar();
+            if (ok) campoP.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
+            resultado.setText(ok ? "A Safira original voltou." : "Não consegui restaurar.");
+            resultado.setTextColor(ok ? VERDE : VERMELHO);
+        });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(8);
+        linha.addView(salvarP, metade);
+        linha.addView(restaurarP, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(12)));
+        c.addView(resultado, cheio(dp(8)));
     }
 
     private LinearLayout.LayoutParams cheio(int margemTopo) {
