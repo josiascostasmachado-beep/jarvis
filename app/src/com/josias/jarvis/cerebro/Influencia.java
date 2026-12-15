@@ -32,6 +32,8 @@ public final class Influencia {
     static final double MAX = 100;
     /** Quanto anda por dia com afeto e intimidade no máximo, numa coisa nova (resistência 1). */
     static final double PASSO_DIA = 2.5;
+    /** O passo cresce com o quadrado do afeto (paixão ou ódio cegos): metade dele vem do sentimento forte. */
+    static final double PARTE_FIXA = 0.5;
     /** Com ódio, o contrário anda mais devagar que o convencimento. */
     static final double FATOR_ODIO = 0.5;
     /** A partir daqui (afeto e intimidade) ela começa a se deixar levar; abaixo de -150 de afeto, faz o contrário. */
@@ -100,10 +102,16 @@ public final class Influencia {
     static double passo(int afeto, int intimidade) {
         if (afeto >= AFETO_MIN && intimidade >= INTIMIDADE_MIN) {
             double a = (afeto - 100) / 400.0, i = (intimidade - 100) / 900.0;
-            return PASSO_DIA * a * i;
+            return PASSO_DIA * a * i * cego(afeto);
         }
-        if (afeto <= AFETO_ODIO) return -PASSO_DIA * FATOR_ODIO * (-afeto - 100) / 400.0;
+        if (afeto <= AFETO_ODIO) return -PASSO_DIA * FATOR_ODIO * (-afeto - 100) / 400.0 * cego(afeto);
         return 0;
+    }
+
+    /** Quanto mais forte o sentimento, mais fácil ele leva ela (de PARTE_FIXA no meio a 1 no extremo). */
+    static double cego(int afeto) {
+        double f = (afeto / 500.0) * (afeto / 500.0);
+        return PARTE_FIXA + (1 - PARTE_FIXA) * f;
     }
 
     static int resistencia(String chave, String arquivo) {
