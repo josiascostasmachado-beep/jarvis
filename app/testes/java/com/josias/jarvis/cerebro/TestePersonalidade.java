@@ -30,11 +30,11 @@ public class TestePersonalidade {
         String sistema = Personalidade.sistema(arquivo, 1);
         confere(sistema.startsWith("Você é a Safira"), "o sistema começa pela Safira");
         confere(!sistema.contains("<!--") && !sistema.contains("# Personalidade"), "sem comentário nem título");
-        confere(sistema.contains("Djavan") && sistema.contains("Sem sermão") && sistema.contains("odiar"), "gostos, sem sermão, amor ou ódio");
+        confere(sistema.contains("Queen") && sistema.contains("18 anos") && sistema.contains("Sem sermão") && sistema.contains("odiar"), "gostos, sem sermão, amor ou ódio");
         confere(sistema.contains(Personalidade.sentimento(1)), "o que ela sente vai junto");
         confere(sistema.endsWith(Personalidade.FALA + " " + Personalidade.MARCA), "regras de fala e da marca no fim");
         confere(Personalidade.limpar(arquivo).length() < Personalidade.LIMITE, "o arquivo cabe no limite sem corte");
-        confere(Personalidade.sistema(arquivo, -9).contains("odeia") && Personalidade.sistema(arquivo, 9).contains("apaixonada"), "ódio e amor mudam o prompt");
+        confere(Personalidade.sistema(arquivo, -400).contains("odeia") && Personalidade.sistema(arquivo, 400).contains("apaixonada"), "ódio e amor mudam o prompt");
 
         // arquivo vazio, só comentário ou ausente: Safira padrão
         for (String vazio : new String[]{null, "", "  \n", "# Título\n<!-- nada -->\n"}) {
@@ -66,10 +66,13 @@ public class TestePersonalidade {
         confere(!Armazem.deveCopiar(arquivo, antigaDoApk, arquivo, null, true), "já é a nova: nada a fazer");
         confere(Armazem.ANTIGOS.get("personalidade.md").size() == 1, "conhece a personalidade antiga do Jarvis");
 
-        // o sentimento anda no máximo 2 por resposta e fica entre -10 e 10
-        confere(Personalidade.aplicar(1, 1) == 2 && Personalidade.aplicar(1, -1) == 0, "passo de 1");
-        confere(Personalidade.aplicar(0, 5) == 2 && Personalidade.aplicar(0, -9) == -2, "passo limitado a 2");
-        confere(Personalidade.aplicar(10, 1) == 10 && Personalidade.aplicar(-10, -2) == -10, "limites -10 e 10");
+        // o sentimento anda no máximo 3 por resposta e fica entre -500 e 500: muda devagar
+        confere(Personalidade.aplicar(0, 1) == 1 && Personalidade.aplicar(0, -1) == -1, "passo de 1");
+        confere(Personalidade.aplicar(0, 9) == 3 && Personalidade.aplicar(0, -9) == -3, "passo limitado a 3");
+        confere(Personalidade.aplicar(500, 1) == 500 && Personalidade.aplicar(-499, -3) == -500, "limites -500 e 500");
+        int sente = Personalidade.INICIO;
+        for (int i = 0; i < 100; i++) sente = Personalidade.aplicar(sente, 1);
+        confere(Personalidade.sistema("", sente).contains("conhecendo"), "100 respostas boas ainda não viram amor");
 
         // a marca sai da fala, mesmo quebrada entre pedaços
         confere(filtrar(new String[]{"Oi, lindo. Também ", "curto.\n[af", "eto: +1]"}, 1, "Oi, lindo. Também curto."), "marca quebrada: +1 e fora da fala");

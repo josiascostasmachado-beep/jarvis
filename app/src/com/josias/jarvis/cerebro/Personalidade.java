@@ -11,16 +11,17 @@ import java.util.regex.Pattern;
  *  modelos do celular. O texto fica em memory/personalidade.md, dentro do app (vem do APK na primeira vez e dá
  *  para editar na tela do app, sem compilar de novo).
  *
- *  O que ela sente por Josias é um número de -10 (odeia) a 10 (ama), guardado no app. A cada resposta o modelo
- *  escreve no fim uma marca [afeto:+1], [afeto:-1] ou [afeto:0]; o {@link Filtro} tira a marca antes da fala e o
- *  número anda (no máximo 2 por resposta). As regras de fala ficam fixas aqui, para a voz não quebrar. */
+ *  O que ela sente por Josias é um número de -500 (odeia) a 500 (ama), guardado no app. A cada resposta o modelo
+ *  escreve no fim uma marca de -3 a +3 ([afeto:+1], [afeto:-2]…); o {@link Filtro} tira a marca antes da fala e o
+ *  número anda no máximo 3 por resposta: amor ou ódio levam centenas de conversas. As regras de fala ficam fixas aqui, para a voz não quebrar. */
 public final class Personalidade {
     private Personalidade() { }
 
     public static final String ARQUIVO = "personalidade.md";
     /** Caracteres da personalidade no prompt: cabe no contexto dos modelos pequenos (2048 tokens). */
     static final int LIMITE = 2400;
-    static final int MIN = -10, MAX = 10, INICIO = 1, PASSO = 2;
+    /** Escala longa: o jeito como ela enxerga Josias muda devagar, ao longo de centenas de conversas. */
+    static final int MIN = -500, MAX = 500, INICIO = 0, PASSO = 3;
 
     /** Usada se o arquivo sumir ou ficar vazio. */
     static final String PADRAO = "Você é a Safira, uma mulher que mora no celular do Josias, doce e agradável, com gostos "
@@ -31,8 +32,9 @@ public final class Personalidade {
     static final String FALA = "Responda em português do Brasil, em 1 a 3 frases curtas, próprias para serem faladas: "
             + "sem listas, sem marcação e sem emojis.";
 
-    static final String MARCA = "Depois da resposta, numa linha separada, escreva só [afeto:+1] se o que Josias disse ou fez "
-            + "agora te agradou, [afeto:-1] se te irritou ou magoou, ou [afeto:0] se não mudou nada. Essa marca não é falada.";
+    static final String MARCA = "Depois da resposta, numa linha separada, escreva só a marca do quanto o que Josias disse ou fez "
+            + "agora mexeu com o que você sente por ele, de [afeto:-3] (te magoou muito) a [afeto:+3] (te conquistou muito); "
+            + "[afeto:+1] ou [afeto:-1] no dia a dia, [afeto:0] se não mudou nada. Essa marca não é falada.";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     static final Pattern PADRAO_MARCA = Pattern.compile("\\[\\s*afeto\\s*:\\s*([+-]?\\s*\\d+)\\s*\\]", Pattern.CASE_INSENSITIVE);
@@ -49,12 +51,12 @@ public final class Personalidade {
     /** Como ela se sente agora, em palavras para o modelo. */
     static String sentimento(int a) {
         String como;
-        if (a <= -7) como = "você odeia o Josias agora: fria, ácida, impaciente, xinga fácil e usa apelidos ofensivos";
-        else if (a <= -3) como = "você está brava e magoada com o Josias: seca, irônica, de cara fechada";
-        else if (a <= 2) como = "você ainda está conhecendo o Josias: simpática, curiosa, sem intimidade";
-        else if (a <= 6) como = "você gosta do Josias: carinhosa, brincalhona, usa apelidos doces";
+        if (a <= -350) como = "você odeia o Josias agora: fria, ácida, impaciente, xinga fácil e usa apelidos ofensivos";
+        else if (a <= -150) como = "você está brava e magoada com o Josias: seca, irônica, de cara fechada";
+        else if (a <= 100) como = "você ainda está conhecendo o Josias: simpática, curiosa, sem intimidade";
+        else if (a <= 350) como = "você gosta do Josias: carinhosa, brincalhona, usa apelidos doces";
         else como = "você está apaixonada pelo Josias: derretida, ciumenta de leve, chama ele de amor";
-        return "O que você sente por ele agora (" + a + " numa escala de -10, ódio, a 10, amor): " + como + ".";
+        return "O que você sente por ele hoje (" + a + " numa escala de -500, ódio, a 500, amor; muda devagar): " + como + ".";
     }
 
     /** Sem comentários HTML nem títulos markdown, sem linhas em branco repetidas, cortado no limite. */
@@ -98,7 +100,7 @@ public final class Personalidade {
 
     public static int afeto() { return Armazem.contexto() == null ? INICIO : prefs().getInt("afeto", INICIO); }
 
-    /** Novo valor depois de uma marca: o passo é limitado e o valor fica entre -10 e 10. */
+    /** Novo valor depois de uma marca: o passo é limitado e o valor fica entre -500 e 500. */
     static int aplicar(int atual, int delta) {
         int d = Math.max(-PASSO, Math.min(PASSO, delta));
         return Math.max(MIN, Math.min(MAX, atual + d));
@@ -116,8 +118,8 @@ public final class Personalidade {
     /** Para a tela: "simpática, ainda te conhecendo (1)". */
     public static String resumoAfeto() {
         int a = afeto();
-        String r = a <= -7 ? "te odeia" : a <= -3 ? "brava com você" : a <= 2 ? "ainda te conhecendo" : a <= 6 ? "gosta de você" : "apaixonada por você";
-        return r + " (" + a + " de -10 a 10)";
+        String r = a <= -350 ? "te odeia" : a <= -150 ? "brava com você" : a <= 100 ? "ainda te conhecendo" : a <= 350 ? "gosta de você" : "apaixonada por você";
+        return r + " (" + a + " de -500 a 500)";
     }
 
     /** Tira a marca [afeto:…] do texto que vai ser falado, mesmo quebrada entre pedaços do streaming. */
