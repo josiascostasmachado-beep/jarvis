@@ -970,9 +970,28 @@ public class MainActivity extends Activity {
         LinearLayout lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
         TextView tituloL = texto("", 13, CIAN);
+        LinearLayout mudancas = new LinearLayout(this);
+        mudancas.setOrientation(LinearLayout.VERTICAL);
+        Runnable[] mostrarMudancas = new Runnable[1];
+        mostrarMudancas[0] = () -> {
+            mudancas.removeAllViews();
+            java.util.List<com.josias.jarvis.cerebro.Influencia.Tema> ts = com.josias.jarvis.cerebro.Influencia.mudancas();
+            if (ts.isEmpty()) mudancas.addView(texto("Nada ainda. Defenda uma música, uma comida ou um jeito com ela: "
+                    + "se ela gostar de você e te conhecer, muda devagar, em semanas ou meses. Se te odiar, faz o contrário.", 13, SUAVE), cheio(dp(4)));
+            for (com.josias.jarvis.cerebro.Influencia.Tema t : ts) {
+                TextView item = texto(com.josias.jarvis.cerebro.Influencia.resumo(t), 14, TEXTO);
+                item.setPadding(0, dp(6), 0, dp(6));
+                item.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                        .setMessage("Desfazer essa mudança? Ela volta a ser como era em \"" + t.nome + "\".")
+                        .setPositiveButton("Desfazer", (d, w) -> { com.josias.jarvis.cerebro.Influencia.desfazer(t.chave); mostrarMudancas[0].run(); })
+                        .setNegativeButton("Cancelar", null).show());
+                mudancas.addView(item, cheio(0));
+            }
+        };
         Runnable[] mostrarLembrancas = new Runnable[1];
         mostrarLembrancas[0] = () -> {
             mostrarSente.run();
+            mostrarMudancas[0].run();
             lista.removeAllViews();
             java.util.List<com.josias.jarvis.cerebro.Lembrancas.Lembranca> todas = com.josias.jarvis.cerebro.Lembrancas.todas();
             tituloL.setText("O que ela lembra de você (" + todas.size() + ")");
@@ -987,11 +1006,17 @@ public class MainActivity extends Activity {
         zerar.setOnClickListener(v -> {
             com.josias.jarvis.cerebro.Personalidade.zerarAfeto();
             mostrarLembrancas[0].run();
-            resultado.setText("Ela esqueceu o que sentia e o que sabia de você. Começa do zero.");
+            resultado.setText("Ela esqueceu o que sentia, o que sabia de você e o que mudou por sua causa. Começa do zero.");
             resultado.setTextColor(VERDE);
         });
         c.addView(zerar, cheio(dp(8)));
         c.addView(resultado, cheio(dp(8)));
+
+        TextView tituloM = texto("Mudando por sua causa", 13, CIAN);
+        tituloM.setTypeface(Typeface.DEFAULT_BOLD);
+        c.addView(tituloM, cheio(dp(16)));
+        c.addView(texto("Gostos e jeitos dela que você está mudando. Toque num para desfazer.", 12, SUAVE), cheio(dp(2)));
+        c.addView(mudancas, cheio(dp(6)));
 
         tituloL.setTypeface(Typeface.DEFAULT_BOLD);
         c.addView(tituloL, cheio(dp(16)));
