@@ -84,6 +84,13 @@ public final class Personalidade {
             + "[influencia:+coisa] ou [influencia:-coisa], a coisa em até 4 palavras; você não muda na hora, só aos poucos.";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
+    /** O número de [afeto:N]; o modelo pode mandar um número gigante, que não cabe em int (satura em ±1000). */
+    static int numeroDaMarca(String s) {
+        String n = s.replace(" ", "").replace("+", "");
+        try { return Math.max(-1000, Math.min(1000, Integer.parseInt(n))); }
+        catch (NumberFormatException e) { return n.startsWith("-") ? -1000 : 1000; }
+    }
+
     static final Pattern PADRAO_MARCA = Pattern.compile(
             "\\[\\s*(?:afeto\\s*:\\s*([+-]?\\s*\\d+)|(conheci)|(mentira)|influ[eê]ncia\\s*:\\s*([+-])\\s*([^\\[\\]\\n]{1,60}?))\\s*\\]",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -458,7 +465,7 @@ public final class Personalidade {
                 Matcher m = PADRAO_MARCA.matcher(trecho);
                 if (m.matches()) {
                     marcou = true;
-                    if (m.group(1) != null) delta = (delta == null ? 0 : delta) + Integer.parseInt(m.group(1).replace(" ", "").replace("+", ""));
+                    if (m.group(1) != null) delta = (delta == null ? 0 : delta) + numeroDaMarca(m.group(1));
                     else if (m.group(2) != null) conheci = true;
                     else if (m.group(3) != null) mentira = true;
                     else influencias.add(new String[]{m.group(4), m.group(5).trim()});

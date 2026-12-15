@@ -193,6 +193,8 @@ public class TestePersonalidade {
         fm.fim();
         confere(fala.toString().equals("Sério? Que fofo.") && fm.delta() == 2 && fm.conheci() && fm.mentira() && fm.marcou(), "marcas [conheci] e [mentira] fora da fala: [" + fala + "]");
         confere(filtrar(new String[]{"Tchau.\n[conhec"}, null, "Tchau."), "marca conheci cortada no fim");
+        confere(filtrar(new String[]{"Número enorme.\n[afeto:+99999999999999999999]\n"}, 1000, "Número enorme."), "[afeto] gigante não derruba a resposta (satura)");
+        confere(filtrar(new String[]{"Número enorme.\n[afeto:-99999999999999999999]\n"}, -1000, "Número enorme."), "[afeto] gigante negativo satura");
         confere(filtrar(new String[]{"Fim cortado.\n[afeto:+"}, null, "Fim cortado."), "marca cortada no fim não é falada");
         confere(filtrar(new String[]{"[", "isto é um colchete muito longo sem fechar"}, null, "[isto é um colchete muito longo sem fechar"), "colchete aberto longo é falado");
 
