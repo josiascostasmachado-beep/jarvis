@@ -117,12 +117,12 @@ public final class Conversa {
     }
 
     /** Streaming da resposta: da API escolhida no app ou do modelo local (também quando a API falha).
-     *  A marca de sentimento ([afeto:+1]) sai do texto antes da fala e muda o que a Safira sente por Josias. */
+     *  As marcas ([afeto:+1], [conheci], [mentira]) saem do texto antes da fala e mudam o que a Safira sente por Josias. */
     public static void stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
         Personalidade.Filtro filtro = new Personalidade.Filtro(saida);
         responder(mensagens, complexa, filtro);
         filtro.fim();
-        if (filtro.delta() != null) Personalidade.mudarAfeto(filtro.delta());
+        if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), filtro.conheci(), filtro.mentira());
     }
 
     private static void responder(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {

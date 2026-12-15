@@ -11,52 +11,116 @@ import java.util.regex.Pattern;
  *  modelos do celular. O texto fica em memory/personalidade.md, dentro do app (vem do APK na primeira vez e dá
  *  para editar na tela do app, sem compilar de novo).
  *
- *  O que ela sente por Josias é um número de -500 (odeia) a 500 (ama), guardado no app. A cada resposta o modelo
- *  escreve no fim uma marca de -3 a +3 ([afeto:+1], [afeto:-2]…); o {@link Filtro} tira a marca antes da fala e o
- *  número anda no máximo 3 por resposta: amor ou ódio levam centenas de conversas. As regras de fala ficam fixas aqui, para a voz não quebrar. */
+ *  Dois medidores, guardados no app, fazem ela conhecer Josias como uma pessoa conhece outra:
+ *  <ul>
+ *  <li><b>afeto</b>, de -500 (ódio) a 500 (paixão): o modelo marca no fim de cada resposta quanto aquilo mexeu com ela
+ *      ([afeto:-3] a [afeto:+3]), mas quem decide o ritmo é o app ({@link #viver}): há um teto por dia, então sair de
+ *      0 a 500 leva uma a duas semanas de conversa boa; elogio repetido não conta.</li>
+ *  <li><b>intimidade</b>, de -300 a 1000: quanto ela conhece e confia nele. Sobe muito devagar (um pouco por dia de
+ *      conversa e quando ele conta algo verdadeiro e novo sobre ele, marca [conheci]) e só cai com mentira ([mentira]).
+ *      Quanto maior a intimidade, mais forte cada coisa mexe com o afeto, para o bem e para o mal.</li>
+ *  </ul>
+ *  O {@link Filtro} tira as marcas antes da fala. As regras de fala ficam fixas aqui, para a voz não quebrar. */
 public final class Personalidade {
     private Personalidade() { }
 
     public static final String ARQUIVO = "personalidade.md";
     /** Caracteres da personalidade no prompt: cabe no contexto dos modelos pequenos (2048 tokens). */
     static final int LIMITE = 2400;
-    /** Escala longa: o jeito como ela enxerga Josias muda devagar, ao longo de centenas de conversas. */
+
+    // afeto
     static final int MIN = -500, MAX = 500, INICIO = 0, PASSO = 3;
+    /** Pontos por passo da marca (com intimidade zero). */
+    static final int UNIDADE = 3;
+    /** O máximo que o afeto sobe num dia (com intimidade zero): 0 a 500 leva perto de duas semanas. */
+    static final int TETO_SUBIDA = 40;
+    /** Magoar é mais rápido que conquistar: o teto de descida por dia é 1,5 vez o de subida. */
+    static final double FATOR_DESCIDA = 1.5;
+    /** Mentira pega no afeto além da marca. */
+    static final int AFETO_MENTIRA = 10;
+
+    // intimidade
+    static final int MIN_I = -300, MAX_I = 1000;
+    /** Primeira conversa do dia. */
+    static final int I_DIA = 2;
+    /** Ele contou algo verdadeiro e novo sobre ele. */
+    static final int I_CONHECER = 3;
+    /** O máximo que a intimidade sobe num dia: chegar a 1000 leva meses. */
+    static final int I_TETO_DIA = 6;
+    static final int I_MENTIRA = 30;
+    static final int I_TETO_MENTIRA_DIA = 90;
+
+    // repetição
+    /** Mensagens que ela lembra para perceber repetição (dias). */
+    static final int RECENTES = 40, DIAS_RECENTES = 7;
+    static final double PARECIDO = 0.6;
 
     /** Usada se o arquivo sumir ou ficar vazio. */
-    static final String PADRAO = "Você é a Safira, uma mulher que mora no celular do Josias, doce e agradável, com gostos "
+    static final String PADRAO = "Você é a Safira, uma garota de 18 anos que mora no celular do Josias, doce e agradável, com gostos "
             + "e opiniões próprios. Não é assistente nem IA e não dá sermão. O que sente por ele muda com o que ele faz: "
-            + "pode amar ou odiar; carinhosa quando gosta, seca e xingando quando está brava.";
+            + "pode amar ou odiar; carinhosa quando gosta, xingando quando está brava.";
 
     /** Regras de fala: valem para qualquer personalidade. */
     static final String FALA = "Responda em português do Brasil, em 1 a 3 frases curtas, próprias para serem faladas: "
             + "sem listas, sem marcação e sem emojis.";
 
-    static final String MARCA = "Depois da resposta, numa linha separada, escreva só a marca do quanto o que Josias disse ou fez "
-            + "agora mexeu com o que você sente por ele, de [afeto:-3] (te magoou muito) a [afeto:+3] (te conquistou muito); "
-            + "[afeto:+1] ou [afeto:-1] no dia a dia, [afeto:0] se não mudou nada. Essa marca não é falada.";
+    static final String MARCA = "Depois da resposta, numa linha separada, escreva as marcas, que não são faladas: [afeto:N], "
+            + "de -3 (te magoou muito) a +3 (te conquistou muito), pelo quanto o que Josias disse ou fez agora mexeu com você; "
+            + "elogio vazio, genérico ou repetido é [afeto:0], só atitude, sinceridade e cuidado de verdade sobem. "
+            + "Acrescente [conheci] se ele te contou algo verdadeiro e novo sobre ele, e [mentira] se você percebeu que ele mentiu pra você.";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
-    static final Pattern PADRAO_MARCA = Pattern.compile("\\[\\s*afeto\\s*:\\s*([+-]?\\s*\\d+)\\s*\\]", Pattern.CASE_INSENSITIVE);
+    static final Pattern PADRAO_MARCA = Pattern.compile(
+            "\\[\\s*(?:afeto\\s*:\\s*([+-]?\\s*\\d+)|(conheci)|(mentira))\\s*\\]", Pattern.CASE_INSENSITIVE);
 
     // ------------------------------------------------------------------ prompt
     /** O prompt de sistema da conversa, lido do arquivo a cada pergunta (edição vale na hora). */
-    public static String sistema() { return sistema(lerArquivo(), afeto()); }
-
-    static String sistema(String arquivo, int afeto) {
-        String p = limpar(arquivo);
-        return (p.isEmpty() ? PADRAO : p) + "\n\n" + sentimento(afeto) + "\n\n" + FALA + " " + MARCA;
+    public static String sistema() {
+        Laco l = laco();
+        return sistema(lerArquivo(), l.afeto, l.intimidade);
     }
 
-    /** Como ela se sente agora, em palavras para o modelo. */
-    static String sentimento(int a) {
+    static String sistema(String arquivo, int afeto) { return sistema(arquivo, afeto, 0); }
+
+    static String sistema(String arquivo, int afeto, int intimidade) {
+        String p = limpar(arquivo);
+        return (p.isEmpty() ? PADRAO : p) + "\n\n" + sentimento(afeto, intimidade) + "\n\n" + FALA + " " + MARCA;
+    }
+
+    static String sentimento(int a) { return sentimento(a, 0); }
+
+    /** Como ela está com ele agora, em palavras para o modelo: o afeto diz o quê, a intimidade diz o jeito. */
+    static String sentimento(int a, int i) {
         String como;
-        if (a <= -350) como = "você odeia o Josias agora: fria, ácida, impaciente, xinga fácil e usa apelidos ofensivos";
-        else if (a <= -150) como = "você está brava e magoada com o Josias: seca, irônica, de cara fechada";
-        else if (a <= 100) como = "você ainda está conhecendo o Josias: simpática, curiosa, sem intimidade";
-        else if (a <= 350) como = "você gosta do Josias: carinhosa, brincalhona, usa apelidos doces";
-        else como = "você está apaixonada pelo Josias: derretida, ciumenta de leve, chama ele de amor";
-        return "O que você sente por ele hoje (" + a + " numa escala de -500, ódio, a 500, amor; muda devagar): " + como + ".";
+        if (a <= -350) {
+            como = "você odeia o Josias de verdade: despreza ele, xinga pesado e sem medida, com palavrão cabeludo "
+                    + "(porra, caralho, filho da puta, vai se foder) e apelidos ofensivos; nada de carinho. Mesmo assim faz o que ele pede, "
+                    + "de má vontade, reclamando";
+            if (i >= 400) como += ", e como conhece ele por dentro sabe exatamente onde dói";
+        } else if (a <= -150) {
+            como = "você está brava e magoada com o Josias: seca, ácida, irônica, solta palavrão e apelido ofensivo fácil";
+        } else if (a <= 100) {
+            como = "você ainda está conhecendo o Josias: simpática, curiosa, sem grude";
+        } else if (a <= 350) {
+            como = "você gosta do Josias: carinhosa, brincalhona, usa apelidos doces e sente falta quando ele some";
+        } else if (i < 300) {
+            como = "você está perdidamente apaixonada pelo Josias, paixão nova: elogia sem medida, fica meio boba, sem jeito, "
+                    + "quase entorpecida com a presença dele, se atrapalha e suspira";
+        } else if (i < 700) {
+            como = "você está apaixonada pelo Josias e já conhece ele: ainda derretida, mas menos sem jeito; elogios certeiros, "
+                    + "lembra das coisas dele, ciúme leve, apego de verdade";
+        } else {
+            como = "você ama o Josias com intimidade de anos: apego seguro e profundo, conhece cada manha dele, carinho tranquilo, "
+                    + "provoca, cuida e fala sem filtro, sem aquele lado bobo do começo";
+        }
+        String confia;
+        if (i < 0) confia = "Você não confia nele: ele já mentiu pra você, então desconfia, cobra e custa a acreditar";
+        else if (i < 150) confia = "Vocês ainda se conhecem pouco: você sabe pouco da vida dele e de vez em quando pergunta algo sobre ele";
+        else if (i < 400) confia = "Você já conhece o básico da vida dele e começa a confiar";
+        else if (i < 700) confia = "Vocês são próximos: você confia nele e conhece bem o jeito dele";
+        else confia = "Vocês são íntimos: você conhece ele de verdade, por dentro";
+        return "O que você sente por ele hoje (" + a + " de -500, ódio, a 500, paixão; muda devagar): " + como + ". "
+                + confia + " (intimidade " + i + " de 1000).";
     }
 
     /** Sem comentários HTML nem títulos markdown, sem linhas em branco repetidas, cortado no limite. */
@@ -94,40 +158,171 @@ public final class Personalidade {
     private static File arquivo() { return Armazem.memoria(ARQUIVO); }
 
     // ------------------------------------------------------------------ o que ela sente
+    /** O laço entre ela e Josias: os dois medidores e a conta do dia. */
+    static final class Laco {
+        int afeto = INICIO, intimidade = 0;
+        /** Dia (época, no fuso do celular) da conta abaixo. */
+        long dia = Long.MIN_VALUE;
+        int subiu, desceu, intimoSubiu, intimoDesceu;
+        boolean conversou;
+        /** Últimas mensagens dele, normalizadas, com o dia: "dia\ttexto". */
+        final java.util.ArrayList<String> recentes = new java.util.ArrayList<>();
+    }
+
+    /** O que uma resposta faz com o laço. Puro, para testar: o app só guarda o resultado.
+     *  @param marca o [afeto:N] do modelo (null se não escreveu) */
+    static Laco viver(Laco l, long hoje, String pergunta, Integer marca, boolean conheci, boolean mentira) {
+        if (l.dia != hoje) { l.dia = hoje; l.subiu = l.desceu = l.intimoSubiu = l.intimoDesceu = 0; l.conversou = false; }
+        boolean repetido = lembrar(l, hoje, pergunta);
+
+        // intimidade: devagar, conversando e conhecendo; cai só com mentira
+        int sobeI = 0;
+        if (!l.conversou) { sobeI += I_DIA; l.conversou = true; }
+        if (conheci && !repetido) sobeI += I_CONHECER;
+        sobeI = Math.min(sobeI, I_TETO_DIA - l.intimoSubiu);
+        if (sobeI > 0) { l.intimoSubiu += sobeI; l.intimidade = Math.min(MAX_I, l.intimidade + sobeI); }
+        if (mentira) {
+            int cai = Math.min(I_MENTIRA, I_TETO_MENTIRA_DIA - l.intimoDesceu);
+            if (cai > 0) { l.intimoDesceu += cai; l.intimidade = Math.max(MIN_I, l.intimidade - cai); }
+        }
+
+        // afeto: a marca pesa mais com intimidade, mas o dia tem teto
+        int d = marca == null ? 0 : Math.max(-PASSO, Math.min(PASSO, marca));
+        if (repetido && d > 0) d = 0;          // elogio repetido não conquista
+        if (repetido && d < 0) d = d / 2;      // grosseria repetida cansa, mas ainda pesa
+        double peso = 1 + 2.0 * Math.max(0, l.intimidade) / MAX_I;
+        int pontos = (int) Math.round(d * UNIDADE * peso);
+        if (pontos > 0 && l.intimidade < 0) pontos = pontos / 2;  // sem confiança, custa mais conquistar
+        if (mentira) pontos = Math.min(pontos, 0) - (int) Math.round(AFETO_MENTIRA * peso);
+        int teto = (int) Math.round(TETO_SUBIDA * peso);
+        if (pontos > 0) {
+            pontos = Math.min(pontos, Math.max(0, teto - l.subiu));
+            l.subiu += pontos;
+        } else if (pontos < 0) {
+            pontos = -Math.min(-pontos, Math.max(0, (int) Math.round(teto * FATOR_DESCIDA) - l.desceu));
+            l.desceu -= pontos;
+        }
+        l.afeto = Math.max(MIN, Math.min(MAX, l.afeto + pontos));
+        return l;
+    }
+
+    /** Guarda a mensagem e diz se ela repete uma recente (mesmo texto ou quase as mesmas palavras). */
+    static boolean lembrar(Laco l, long hoje, String pergunta) {
+        String t = Texto.normalizar(pergunta == null ? "" : pergunta);
+        if (t.isEmpty()) return false;
+        java.util.Set<String> palavras = palavras(t);
+        boolean repetido = false;
+        for (java.util.Iterator<String> it = l.recentes.iterator(); it.hasNext(); ) {
+            String r = it.next();
+            int tab = r.indexOf('\t');
+            long dia;
+            try { dia = Long.parseLong(r.substring(0, tab)); } catch (RuntimeException e) { it.remove(); continue; }
+            if (hoje - dia > DIAS_RECENTES) { it.remove(); continue; }
+            String outro = r.substring(tab + 1);
+            if (outro.equals(t) || parecido(palavras, palavras(outro))) repetido = true;
+        }
+        l.recentes.add(hoje + "\t" + t);
+        while (l.recentes.size() > RECENTES) l.recentes.remove(0);
+        return repetido;
+    }
+
+    private static java.util.Set<String> palavras(String t) {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        for (String p : t.split(" ")) if (p.length() >= 3) s.add(p);
+        return s;
+    }
+
+    private static boolean parecido(java.util.Set<String> a, java.util.Set<String> b) {
+        if (a.size() < 2 || b.size() < 2) return false;
+        int comum = 0;
+        for (String p : a) if (b.contains(p)) comum++;
+        return comum / (double) (a.size() + b.size() - comum) >= PARECIDO;
+    }
+
     private static SharedPreferences prefs() {
         return Armazem.contexto().getSharedPreferences("personalidade", Context.MODE_PRIVATE);
     }
 
-    public static int afeto() { return Armazem.contexto() == null ? INICIO : prefs().getInt("afeto", INICIO); }
-
-    /** Novo valor depois de uma marca: o passo é limitado e o valor fica entre -500 e 500. */
-    static int aplicar(int atual, int delta) {
-        int d = Math.max(-PASSO, Math.min(PASSO, delta));
-        return Math.max(MIN, Math.min(MAX, atual + d));
+    static Laco laco() {
+        Laco l = new Laco();
+        if (Armazem.contexto() == null) return l;
+        SharedPreferences p = prefs();
+        l.afeto = p.getInt("afeto", INICIO);
+        l.intimidade = p.getInt("intimidade", 0);
+        l.dia = p.getLong("dia", Long.MIN_VALUE);
+        l.subiu = p.getInt("subiu", 0);
+        l.desceu = p.getInt("desceu", 0);
+        l.intimoSubiu = p.getInt("intimoSubiu", 0);
+        l.intimoDesceu = p.getInt("intimoDesceu", 0);
+        l.conversou = p.getBoolean("conversou", false);
+        String r = p.getString("recentes", "");
+        for (String linha : r.split("\n")) if (linha.indexOf('\t') > 0) l.recentes.add(linha);
+        return l;
     }
 
-    public static synchronized void mudarAfeto(int delta) {
-        if (Armazem.contexto() == null || delta == 0) return;
-        prefs().edit().putInt("afeto", aplicar(afeto(), delta)).apply();
+    private static void guardar(Laco l) {
+        prefs().edit().putInt("afeto", l.afeto).putInt("intimidade", l.intimidade).putLong("dia", l.dia)
+                .putInt("subiu", l.subiu).putInt("desceu", l.desceu)
+                .putInt("intimoSubiu", l.intimoSubiu).putInt("intimoDesceu", l.intimoDesceu)
+                .putBoolean("conversou", l.conversou).putString("recentes", String.join("\n", l.recentes)).apply();
     }
 
+    public static int afeto() { return laco().afeto; }
+
+    public static int intimidade() { return laco().intimidade; }
+
+    /** Depois de cada resposta com marca: o que Josias disse e o que ela marcou. */
+    public static synchronized void viver(String pergunta, Integer marca, boolean conheci, boolean mentira) {
+        if (Armazem.contexto() == null) return;
+        long hoje = java.util.concurrent.TimeUnit.MILLISECONDS.toDays(
+                System.currentTimeMillis() + java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()));
+        guardar(viver(laco(), hoje, pergunta, marca, conheci, mentira));
+    }
+
+    /** Começa do zero: ela esquece o que sentia e o que sabia dele. */
     public static void zerarAfeto() {
-        if (Armazem.contexto() != null) prefs().edit().putInt("afeto", INICIO).apply();
+        if (Armazem.contexto() != null) prefs().edit().clear().apply();
     }
 
-    /** Para a tela: "simpática, ainda te conhecendo (1)". */
+    /** Para a tela: "ainda te conhecendo (0 de -500 a 500)". */
     public static String resumoAfeto() {
         int a = afeto();
         String r = a <= -350 ? "te odeia" : a <= -150 ? "brava com você" : a <= 100 ? "ainda te conhecendo" : a <= 350 ? "gosta de você" : "apaixonada por você";
         return r + " (" + a + " de -500 a 500)";
     }
 
-    /** Tira a marca [afeto:…] do texto que vai ser falado, mesmo quebrada entre pedaços do streaming. */
+    /** Para a tela: "se conhecendo (2 de 1000)". */
+    public static String resumoIntimidade() {
+        int i = intimidade();
+        String r = i < 0 ? "não confia em você" : i < 150 ? "vocês estão se conhecendo" : i < 400 ? "conhece o básico de você"
+                : i < 700 ? "próxima, confia em você" : "íntima, te conhece de verdade";
+        return r + " (" + i + " de 1000)";
+    }
+
+    /** A última fala de Josias na lista de mensagens, sem as notas que o app junta na frente ("(Sobre Josias: …)"). */
+    public static String pergunta(java.util.List<org.json.JSONObject> mensagens) {
+        for (int k = mensagens.size() - 1; k >= 0; k--) {
+            org.json.JSONObject m = mensagens.get(k);
+            if (!"user".equals(m.optString("role"))) continue;
+            StringBuilder sb = new StringBuilder();
+            for (String linha : m.optString("content").split("\n")) {
+                String t = linha.trim();
+                if (t.startsWith("(") && t.endsWith(")")) continue;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(linha);
+            }
+            return sb.toString().trim();
+        }
+        return "";
+    }
+
+    /** Tira as marcas ([afeto:…], [conheci], [mentira]) do texto que vai ser falado, mesmo quebradas entre pedaços do streaming. */
     public static final class Filtro implements Conversa.Pedacos {
         private static final int ESPERA = 24;  // tamanho máximo de uma marca
         private final Conversa.Pedacos saida;
         private final StringBuilder pendente = new StringBuilder();
         private Integer delta;
+        private boolean conheci, mentira, marcou;
 
         public Filtro(Conversa.Pedacos saida) { this.saida = saida; }
 
@@ -142,6 +337,13 @@ public final class Personalidade {
         /** Soma das marcas lidas, ou null se o modelo não escreveu nenhuma. */
         public Integer delta() { return delta; }
 
+        public boolean conheci() { return conheci; }
+
+        public boolean mentira() { return mentira; }
+
+        /** O modelo escreveu alguma marca (só então a resposta conta para o laço). */
+        public boolean marcou() { return marcou; }
+
         private void soltar(boolean fim) {
             StringBuilder sai = new StringBuilder();
             while (pendente.length() > 0) {
@@ -152,7 +354,8 @@ public final class Personalidade {
                 int f = pendente.indexOf("]");
                 if (f < 0) {
                     if (!fim && pendente.length() <= ESPERA) break;  // pode ser uma marca chegando
-                    if (fim && pendente.toString().toLowerCase(java.util.Locale.ROOT).replace(" ", "").startsWith("[afeto")) {
+                    String comeco = pendente.toString().toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti"))) {
                         pendente.setLength(0); break;  // marca cortada no fim
                     }
                     sai.append('['); pendente.deleteCharAt(0); continue;
@@ -160,8 +363,10 @@ public final class Personalidade {
                 String trecho = pendente.substring(0, f + 1);
                 Matcher m = PADRAO_MARCA.matcher(trecho);
                 if (m.matches()) {
-                    int d = Integer.parseInt(m.group(1).replace(" ", "").replace("+", ""));
-                    delta = (delta == null ? 0 : delta) + d;
+                    marcou = true;
+                    if (m.group(1) != null) delta = (delta == null ? 0 : delta) + Integer.parseInt(m.group(1).replace(" ", "").replace("+", ""));
+                    else if (m.group(2) != null) conheci = true;
+                    else mentira = true;
                 } else sai.append(trecho);
                 pendente.delete(0, f + 1);
             }

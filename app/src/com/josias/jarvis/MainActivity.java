@@ -795,7 +795,8 @@ public class MainActivity extends Activity {
                 13, SUAVE), cheio(dp(6)));
         TextView sente = texto("", 14, TEXTO);
         c.addView(sente, cheio(dp(10)));
-        Runnable mostrarSente = () -> sente.setText("O que ela sente por você: " + com.josias.jarvis.cerebro.Personalidade.resumoAfeto());
+        Runnable mostrarSente = () -> sente.setText("O que ela sente por você: " + com.josias.jarvis.cerebro.Personalidade.resumoAfeto()
+                + "\nIntimidade: " + com.josias.jarvis.cerebro.Personalidade.resumoIntimidade());
         mostrarSente.run();
         EditText campoP = campo(c, "Texto da personalidade", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         campoP.setSingleLine(false);
@@ -827,7 +828,7 @@ public class MainActivity extends Activity {
         zerar.setOnClickListener(v -> {
             com.josias.jarvis.cerebro.Personalidade.zerarAfeto();
             mostrarSente.run();
-            resultado.setText("Ela esqueceu o que sentia. Começa simpática de novo.");
+            resultado.setText("Ela esqueceu o que sentia e o que sabia de você. Começa do zero.");
             resultado.setTextColor(VERDE);
         });
         c.addView(zerar, cheio(dp(8)));
