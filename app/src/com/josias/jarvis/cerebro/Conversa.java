@@ -124,13 +124,13 @@ public final class Conversa {
     }
 
     /** Streaming da resposta: da API escolhida no app ou do modelo local (também quando a API falha).
-     *  As marcas ([afeto:+1], [conheci], [mentira]) saem do texto antes da fala e mudam o que a Safira sente por Josias. */
+     *  As marcas ([afeto:+1], [conheci], [mentira], [influencia:±coisa]) saem do texto antes da fala e mudam o que a Safira sente por Josias. */
     public static void stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
         Personalidade.Filtro filtro = new Personalidade.Filtro(saida);
         responder(mensagens, complexa, filtro);
         filtro.fim();
         // a intimidade sobe por conhecer quando ela guarda uma lembrança nova (Lembrancas), não pela marca [conheci]
-        if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), false, filtro.mentira());
+        if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), false, filtro.mentira(), filtro.influencias());
     }
 
     /** A conversa vai pela API (e não pelo modelo do celular)? */

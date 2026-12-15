@@ -70,11 +70,14 @@ public final class Personalidade {
             + "de -3 (te magoou muito) a +3 (te conquistou muito), pelo quanto o que Josias disse ou fez agora mexeu com você; "
             + "elogio vazio, genérico ou repetido é [afeto:0], só atitude, sinceridade e cuidado de verdade sobem. "
             + "Acrescente [mentira] só se ele mentiu pra você de forma clara (admitiu, ou desmentiu de vez algo que você sabe dele "
-            + "sem ser a vida que mudou); na dúvida, pergunte em vez de marcar.";
+            + "sem ser a vida que mudou); na dúvida, pergunte em vez de marcar. "
+            + "Se ele tenta te fazer gostar ou largar de algo (música, comida, hábito, opinião, um jeito seu), acrescente "
+            + "[influencia:+coisa] ou [influencia:-coisa], a coisa em até 4 palavras; você não muda na hora, só aos poucos.";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     static final Pattern PADRAO_MARCA = Pattern.compile(
-            "\\[\\s*(?:afeto\\s*:\\s*([+-]?\\s*\\d+)|(conheci)|(mentira))\\s*\\]", Pattern.CASE_INSENSITIVE);
+            "\\[\\s*(?:afeto\\s*:\\s*([+-]?\\s*\\d+)|(conheci)|(mentira)|influ[eê]ncia\\s*:\\s*([+-])\\s*([^\\[\\]\\n]{1,60}?))\\s*\\]",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     // ------------------------------------------------------------------ prompt
     /** O prompt de sistema da conversa, lido do arquivo a cada pergunta (edição vale na hora). */
@@ -84,7 +87,10 @@ public final class Personalidade {
      *  menos nos modelos do celular, que têm contexto curto). */
     public static String sistema(String assunto, boolean local) {
         Laco l = laco();
-        return sistema(lerArquivo(), l.afeto, l.intimidade, Lembrancas.paraPrompt(assunto, l.intimidade, local));
+        String influencias = Influencia.paraPrompt(local);
+        String lembrancas = Lembrancas.paraPrompt(assunto, l.intimidade, local);
+        return sistema(lerArquivo(), l.afeto, l.intimidade, influencias.isEmpty() ? lembrancas
+                : lembrancas.isEmpty() ? influencias : influencias + "\n\n" + lembrancas);
     }
 
     static String sistema(String arquivo, int afeto) { return sistema(arquivo, afeto, 0); }
@@ -177,6 +183,8 @@ public final class Personalidade {
         long dia = Long.MIN_VALUE;
         int subiu, desceu, intimoSubiu, intimoDesceu;
         boolean conversou;
+        /** A última mensagem repetia uma recente (não conta para a influência). */
+        boolean repetido;
         /** Últimas mensagens dele, normalizadas, com o dia: "dia\ttexto". */
         final java.util.ArrayList<String> recentes = new java.util.ArrayList<>();
     }
@@ -186,6 +194,7 @@ public final class Personalidade {
     static Laco viver(Laco l, long hoje, String pergunta, Integer marca, boolean conheci, boolean mentira) {
         if (l.dia != hoje) { l.dia = hoje; l.subiu = l.desceu = l.intimoSubiu = l.intimoDesceu = 0; l.conversou = false; }
         boolean repetido = lembrar(l, hoje, pergunta);
+        l.repetido = repetido;
 
         // intimidade: devagar, conversando e conhecendo; cai só com mentira
         int sobeI = 0;
@@ -291,8 +300,18 @@ public final class Personalidade {
 
     /** Depois de cada resposta com marca: o que Josias disse e o que ela marcou. */
     public static synchronized void viver(String pergunta, Integer marca, boolean conheci, boolean mentira) {
+        viver(pergunta, marca, conheci, mentira, null);
+    }
+
+    /** O mesmo, com os pedidos de influência ([influencia:±coisa]): andam com o afeto e a intimidade de antes da resposta. */
+    public static synchronized void viver(String pergunta, Integer marca, boolean conheci, boolean mentira,
+                                          java.util.List<String[]> influencias) {
         if (Armazem.contexto() == null) return;
-        guardar(viver(laco(), hoje(), pergunta, marca, conheci, mentira));
+        Laco antes = laco();
+        int afeto = antes.afeto, intimidade = antes.intimidade;
+        Laco l = viver(antes, hoje(), pergunta, marca, conheci, mentira);
+        guardar(l);
+        Influencia.viver(influencias, afeto, intimidade, l.repetido);
     }
 
     /** Ele contou algo novo e verdadeiro (ela guardou uma lembrança nova): a intimidade sobe, dentro do teto do dia. */
@@ -347,13 +366,15 @@ public final class Personalidade {
         return "";
     }
 
-    /** Tira as marcas ([afeto:…], [conheci], [mentira]) do texto que vai ser falado, mesmo quebradas entre pedaços do streaming. */
+    /** Tira as marcas ([afeto:…], [conheci], [mentira], [influencia:±coisa]) do texto que vai ser falado, mesmo quebradas entre pedaços do streaming. */
     public static final class Filtro implements Conversa.Pedacos {
         private static final int ESPERA = 24;  // tamanho máximo de uma marca
+        private static final int ESPERA_INFLUENCIA = 80;  // [influencia:+coisa] é mais comprida
         private final Conversa.Pedacos saida;
         private final StringBuilder pendente = new StringBuilder();
         private Integer delta;
         private boolean conheci, mentira, marcou;
+        private final java.util.List<String[]> influencias = new java.util.ArrayList<>();
 
         public Filtro(Conversa.Pedacos saida) { this.saida = saida; }
 
@@ -372,6 +393,9 @@ public final class Personalidade {
 
         public boolean mentira() { return mentira; }
 
+        /** Pedidos de influência lidos: {"+" ou "-", coisa}. */
+        public java.util.List<String[]> influencias() { return influencias; }
+
         /** O modelo escreveu alguma marca (só então a resposta conta para o laço). */
         public boolean marcou() { return marcou; }
 
@@ -384,9 +408,10 @@ public final class Personalidade {
                 pendente.delete(0, i);
                 int f = pendente.indexOf("]");
                 if (f < 0) {
-                    if (!fim && pendente.length() <= ESPERA) break;  // pode ser uma marca chegando
-                    String comeco = pendente.toString().toLowerCase(java.util.Locale.ROOT).replace(" ", "");
-                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti"))) {
+                    String comeco = Texto.semAcento(pendente.toString()).replace(" ", "");
+                    boolean influ = comeco.startsWith("[influ") && pendente.indexOf("\n") < 0;
+                    if (!fim && pendente.length() <= (influ ? ESPERA_INFLUENCIA : ESPERA)) break;  // pode ser uma marca chegando
+                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti") || influ)) {
                         pendente.setLength(0); break;  // marca cortada no fim
                     }
                     sai.append('['); pendente.deleteCharAt(0); continue;
@@ -397,7 +422,8 @@ public final class Personalidade {
                     marcou = true;
                     if (m.group(1) != null) delta = (delta == null ? 0 : delta) + Integer.parseInt(m.group(1).replace(" ", "").replace("+", ""));
                     else if (m.group(2) != null) conheci = true;
-                    else mentira = true;
+                    else if (m.group(3) != null) mentira = true;
+                    else influencias.add(new String[]{m.group(4), m.group(5).trim()});
                 } else sai.append(trecho);
                 pendente.delete(0, f + 1);
             }
