@@ -107,6 +107,51 @@ public class JarvisAcessibilidade extends AccessibilityService {
         for (int i = 0; i < n.getChildCount(); i++) coletar(n.getChild(i), out, prof + 1);
     }
 
+    /** Árvore para o agente de tela: texto, tipo (botão, campo, interruptor, texto) e onde tocar. */
+    List<Controle.No> lerNos() {
+        AccessibilityNodeInfo r = raiz();
+        if (r == null) throw new RuntimeException("sem janela ativa para ler");
+        List<Controle.No> out = new ArrayList<>();
+        coletarNos(r, out, 0, 0);
+        return out;
+    }
+
+    /** {@code clicRestante}: quantos níveis abaixo de um nó clicável ainda contam como "botão" (o texto dentro de uma linha clicável). */
+    private void coletarNos(AccessibilityNodeInfo n, List<Controle.No> out, int prof, int clicRestante) {
+        if (n == null || prof > 60) return;
+        int clic = n.isClickable() ? 3 : Math.max(0, clicRestante - 1);
+        if (n.isVisibleToUser()) {
+            CharSequence t = n.getText(), d = n.getContentDescription();
+            String texto = t != null ? t.toString().trim() : "";
+            if (texto.isEmpty() && d != null) texto = d.toString().trim();
+            boolean editavel = n.isEditable(), vazio = false;
+            if (editavel) {
+                vazio = texto.isEmpty() || n.isShowingHintText();
+                if (vazio) { CharSequence h = n.getHintText(); texto = h != null ? h.toString().trim() : texto; }
+            }
+            boolean senha = n.isPassword();
+            if (senha) texto = "";  // nunca devolve o que está num campo de senha
+            if (!texto.isEmpty() || editavel) {
+                Rect b = new Rect();
+                n.getBoundsInScreen(b);
+                if (b.right > b.left && b.bottom > b.top) {
+                    String tipo = editavel ? "campo" : n.isCheckable() ? "interruptor" : clic > 0 ? "botao" : "texto";
+                    out.add(new Controle.No(tipo, texto, (b.left + b.right) / 2, (b.top + b.bottom) / 2, vazio, n.isChecked(), senha));
+                }
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) coletarNos(n.getChild(i), out, prof + 1, clic);
+    }
+
+    /** "Enter"/buscar do teclado no campo em foco (Android 11+). */
+    boolean enter() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return false;
+        AccessibilityNodeInfo r = raiz();
+        if (r == null) return false;
+        AccessibilityNodeInfo campo = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        return campo != null && campo.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+    }
+
     // ------------------------------------------------------------------ gestos
     private boolean gesto(Path p, long ms) {
         CountDownLatch l = new CountDownLatch(1);

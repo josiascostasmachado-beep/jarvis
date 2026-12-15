@@ -75,6 +75,15 @@ jobs:
         working-directory: app
         run: bash build.sh
 
+      # testes que rodam fora do celular (resumo da tela, parser das ações, agente de tela, caixa, WhatsApp...):
+      # compilam contra o android-all do Maven Central; o job falha se algum falhar
+      - name: Testes
+        working-directory: app
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/android-all.jar "https://repo1.maven.org/maven2/org/robolectric/android-all/14-robolectric-10818077/android-all-14-robolectric-10818077.jar"
+          bash testes/teste_caixa.sh /tmp/android-all.jar lib/ort/classes.jar
+
       - uses: actions/upload-artifact@v4
         with:
           name: jarvis-apk

@@ -107,6 +107,10 @@ public final class Router {
         // "atualiza o Jarvis", "tem versão nova?": verifica a Release e pede o toque em Confirmar
         if (ehAtualizacao(q)) return new Rota("acao:atualizar");
 
+        // pedido de vários passos num app ("abre o Mercado Livre e procura furadeira"): agente de tela
+        Rota agente = comandoDeAgente(query);
+        if (agente != null) return agente;
+
         // comandos de tela vêm antes da mídia: "toca em Enviar" não é "tocar música"
         Rota tela = comandoDeTela(query);
         if (tela != null) return tela;
@@ -146,6 +150,45 @@ public final class Router {
 
     /** Pedido para o Jarvis se atualizar (texto já normalizado). "atualiza a lista de tarefas" não é. */
     static boolean ehAtualizacao(String q) { return ATUALIZAR.matcher(q).find(); }
+
+    // ---------------------------------------------------------------- agente de tela (pedidos de vários passos)
+    private static final String VERBOS_AGENTE = "procura|procure|pesquisa|pesquise|busca|busque|liga|ligue|desliga|desligue|ativa|ative|desativa|desative|"
+            + "le|leia|ler|mostra|mostre|manda|mande|envia|envie|toca|toque|clica|clique|aperta|aperte|abre|abra|entra|entre|coloca|ponha|muda|mude|"
+            + "configura|configure|compra|compre|adiciona|adicione|segue|curte|responde|responda|escreve|escreva|digita|digite|fecha|feche|ve|veja|"
+            + "confere|confira|checa|verifica|verifique|acha|ache|encontra|encontre|salva|baixa|instala|cria|crie|apaga|exclui|posta|publica|compartilha|"
+            + "diz|fala|conta|resume|aumenta|diminui|sobe|desce|escolhe|escolha|seleciona|selecione|faz|faca|loga|logue|paga|pague|transfere|transfira|cadastra|cadastre|marca|desmarca|copia|cola";
+    /** "abre X e <verbo> ...": abrir o app e fazer algo nele. */
+    private static final Pattern ABRE_E_FAZ = Pattern.compile(
+            "^(?:abre|abra|abri|abrir|entra|entre|vai|va|acessa|acesse)\\s+(?:no |na |em |para o |para a |pro |pra |o |a )?(.+?)\\s+e\\s+(?:depois\\s+|entao\\s+|la\\s+)?(?:me\\s+|ai\\s+|la\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");
+    /** "procura furadeira no mercado livre". */
+    private static final Pattern PROCURA_NO_APP = Pattern.compile("^(?:procura|procure|pesquisa|pesquise|busca|busque|acha|ache)\\s+(.+?)\\s+(?:no|na|em)\\s+(?:o |a )?(.+)$");
+    /** "no instagram me lê a última DM". */
+    private static final Pattern NO_APP_FAZ = Pattern.compile("^(?:no|na|do|da)\\s+(.+?)[ ,]+(?:me\\s+|ai\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");
+    private static final Pattern PREFIXO_AGENTE = Pattern.compile("^(?:agente(?: de tela)?|controla o celular|usa o celular|mexe no celular)\\s*[:,]?\\s+(.+)$");
+    private static final String[] APPS_EXTRAS = {"configuracao", "configuracoes", "ajustes", "google", "olx", "ifood", "uber", "99", "amazon", "bluetooth", "camera", "galeria", "play store"};
+
+    private static boolean ehApp(String nome) {
+        nome = nome.replaceAll("^(?:o |a )", "").trim();
+        if (Ponte.MAPA_APPS.containsKey(nome)) return true;
+        for (String e : APPS_EXTRAS) if (nome.equals(e)) return true;
+        return false;
+    }
+
+    /** Pedido que precisa de mais de um passo na tela, para o {@link AgenteTela}. null se não for. */
+    static Rota comandoDeAgente(String query) {
+        String q = semCortesia(Texto.normalizar(query));
+        boolean agente = false;
+        if (PREFIXO_AGENTE.matcher(q).find() || ABRE_E_FAZ.matcher(q).find()) agente = true;
+        else {
+            Matcher m = PROCURA_NO_APP.matcher(q);
+            if (m.find() && ehApp(m.group(2).trim())) agente = true;
+            else if ((m = NO_APP_FAZ.matcher(q)).find() && ehApp(m.group(1).trim())) agente = true;
+        }
+        if (!agente) return null;
+        Rota r = new Rota("acao:agente");
+        r.parametros.put("pedido", query.trim());
+        return r;
+    }
 
     // ---------------------------------------------------------------- comandos de tela (acessibilidade)
     /** "toca em X" exige "em" (ou "no botão/na opção..."), para não confundir com "toca a música". */

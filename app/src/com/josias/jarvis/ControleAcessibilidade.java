@@ -20,6 +20,22 @@ public final class ControleAcessibilidade implements Controle {
         return a.lerTela();
     }
 
+    @Override public List<No> lerNos() {
+        JarvisAcessibilidade a = s();
+        if (a == null) throw new RuntimeException("acessibilidade desligada");
+        return a.lerNos();
+    }
+
+    @Override public boolean enter() {
+        JarvisAcessibilidade a = s();
+        if (a == null || Confirmacao.bloqueiaTela()) return false;
+        if (a.enter()) return true;
+        JarvisService j = JarvisService.instancia;  // reserva: a tecla pelo shell (depuração sem fio ou Shizuku)
+        if (j == null) return false;
+        com.josias.jarvis.adb.ConexaoAdb.Resultado r = com.josias.jarvis.adb.DepuracaoSemFio.shell(j, "input keyevent 66", 5000);
+        return r != null && r.ok();
+    }
+
     @Override public String foco() { JarvisAcessibilidade a = s(); return a == null ? "" : a.foco(); }
 
     @Override public boolean tocar(int x, int y) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.tocar(x, y); }

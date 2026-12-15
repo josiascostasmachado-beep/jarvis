@@ -91,6 +91,11 @@ public class BolhaView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) { return toque != null ? toque.aoTocar(e) : false; }
 
+    private volatile String detalhe;
+
+    /** Texto do passo atual do agente de tela, no lugar de "executando" (null volta ao normal). */
+    public void setDetalhe(String texto) { detalhe = texto; invalidate(); }
+
     public void setEstado(String nome) {
         estado = nome;
         t0 = SystemClock.uptimeMillis();
@@ -250,7 +255,7 @@ public class BolhaView extends View {
             case "ouvindo": return "ouvindo…";
             case "pensando": return "pensando…";
             case "falando": return "falando";
-            case "executando": return "executando";
+            case "executando": { String d = detalhe; return d == null || d.isEmpty() ? "executando" : d; }
             case "pausado": return "pausado";
             case "semPython": return "pausado";
             default: return "em espera";

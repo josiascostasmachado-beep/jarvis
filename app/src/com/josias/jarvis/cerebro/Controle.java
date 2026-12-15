@@ -13,6 +13,32 @@ public interface Controle {
         @Override public String toString() { return "{" + texto + " @" + x + "," + y + " " + origem + "}"; }
     }
 
+    /** Um nó da árvore de acessibilidade com o que o agente de tela precisa: texto, tipo e onde tocar. */
+    final class No {
+        /** "botao", "campo", "interruptor" ou "texto". */
+        public final String tipo;
+        public final String texto;
+        public final int x, y;
+        /** Campo: está vazio (só mostra a dica)? Interruptor: está ligado? */
+        public final boolean vazio, ligado;
+        /** Campo de senha: o agente nunca digita nem lê o conteúdo. */
+        public final boolean senha;
+        public No(String tipo, String texto, int x, int y, boolean vazio, boolean ligado, boolean senha) {
+            this.tipo = tipo; this.texto = texto; this.x = x; this.y = y; this.vazio = vazio; this.ligado = ligado; this.senha = senha;
+        }
+        @Override public String toString() { return tipo + " \"" + texto + "\" @" + x + "," + y; }
+    }
+
+    /** Árvore para o agente de tela. Sem implementação própria, deriva de {@link #lerTela()} (tudo vira "texto"). */
+    default List<No> lerNos() {
+        List<No> out = new java.util.ArrayList<>();
+        for (Elemento e : lerTela()) out.add(new No("texto", e.texto, e.x, e.y, false, false, false));
+        return out;
+    }
+
+    /** Aperta o "enter"/buscar do teclado no campo em foco. */
+    default boolean enter() { return false; }
+
     /** O serviço de acessibilidade está ligado e conectado? */
     boolean disponivel();
 
