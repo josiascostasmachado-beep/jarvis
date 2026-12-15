@@ -35,8 +35,15 @@ public final class Conversa {
     private static final Pattern FALA_DE_MENSAGENS = Pattern.compile(
             "\\b(?:whatsapp|zap|email|mensage\\w*|recado\\w*|notificac\\w*|me mandou|mandaram)\\b");
 
-    public static List<JSONObject> mensagens(String pergunta) {
-        return mensagens(Personalidade.sistema(), pergunta, Memoria.ultimasTrocas(2), Memoria.perfil());
+    public static List<JSONObject> mensagens(String pergunta) { return mensagens(pergunta, false); }
+
+    /** Com as lembranças da Safira sobre o assunto (a pergunta e a anterior) no sistema; menos lembranças quando quem
+     *  vai responder é o modelo do celular. */
+    public static List<JSONObject> mensagens(String pergunta, boolean complexa) {
+        List<Memoria.Troca> trocas = Memoria.ultimasTrocas(2);
+        String assunto = pergunta + (trocas.isEmpty() ? "" : "\n" + trocas.get(trocas.size() - 1).pergunta);
+        boolean local = Armazem.contexto() != null && !usaApi(complexa);
+        return mensagens(Personalidade.sistema(assunto, local), pergunta, trocas, Memoria.perfil());
     }
 
     /** Sistema (a personalidade Safira, o que ela sente e as regras de fala), depois as últimas trocas (até ~500 tokens), depois a
@@ -122,17 +129,23 @@ public final class Conversa {
         Personalidade.Filtro filtro = new Personalidade.Filtro(saida);
         responder(mensagens, complexa, filtro);
         filtro.fim();
-        if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), filtro.conheci(), filtro.mentira());
+        // a intimidade sobe por conhecer quando ela guarda uma lembrança nova (Lembrancas), não pela marca [conheci]
+        if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), false, filtro.mentira());
+    }
+
+    /** A conversa vai pela API (e não pelo modelo do celular)? */
+    static boolean usaApi(boolean complexa) {
+        SharedPreferences a = prefs();
+        String uso = a.getString("uso", "local");
+        boolean temApi = Provedor.de(a).pronto();  // basta a URL: chave e modelo podem ficar vazios
+        boolean quer = temApi && ("nuvem".equals(uso) || ("complexas".equals(uso) && complexa));
+        return quer || (temApi && !LlmLocal.disponivel());  // sem modelo no celular, a API responde mesmo no modo "local"
     }
 
     private static void responder(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
-        SharedPreferences a = prefs();
-        String uso = a.getString("uso", "local");
-        Provedor api = Provedor.de(a);
-        boolean temApi = api.pronto();  // basta a URL: chave e modelo podem ficar vazios
-        boolean quer = temApi && ("nuvem".equals(uso) || ("complexas".equals(uso) && complexa));
+        Provedor api = Provedor.de(prefs());
         String erroApi = null;
-        if (quer || (temApi && !LlmLocal.disponivel())) {  // sem modelo no celular, a API responde mesmo no modo "local"
+        if (usaApi(complexa)) {
             String falha = api.conversar(mensagens, 1024, 0.7, saida);
             if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
             erroApi = "Erro da API " + api.rotulo() + ": " + falha;
