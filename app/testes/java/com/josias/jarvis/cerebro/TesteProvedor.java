@@ -47,9 +47,9 @@ public class TesteProvedor {
     }
 
     /** Conversa como a do app: personalidade no system, uma troca anterior e a pergunta. */
-    static String comSafira(Provedor p) throws Exception {
+    static String comLia(Provedor p) throws Exception {
         List<JSONObject> m = new ArrayList<>();
-        m.add(new JSONObject().put("role", "system").put("content", "Você é a Safira."));
+        m.add(new JSONObject().put("role", "system").put("content", "Você é a Lia."));
         m.add(new JSONObject().put("role", "user").put("content", "oi"));
         m.add(new JSONObject().put("role", "assistant").put("content", "Oi, Josias."));
         m.add(new JSONObject().put("role", "user").put("content", "tudo bem?"));
@@ -123,19 +123,19 @@ public class TesteProvedor {
         confere("key=k9".equals(ultimaQuery) && !ultimoCabecalho.containsKey("authorization"), "chave na URL (?key)");
         confere(Provedor.erroCorpoExtra("{oi") != null && Provedor.erroCorpoExtra("") == null, "corpo extra inválido é avisado");
 
-        // a personalidade (Safira) chega como prompt de sistema em todo formato
-        comSafira(new Provedor("", base + "/v1", "gpt-6-luna", "k", "", "", ""));
+        // a personalidade (Lia) chega como prompt de sistema em todo formato
+        comLia(new Provedor("", base + "/v1", "gpt-6-luna", "k", "", "", ""));
         JSONObject c1 = new JSONObject(ultimoCorpo);
         confere(c1.getJSONArray("messages").length() == 4 && c1.getJSONArray("messages").getJSONObject(0).getString("role").equals("system")
-                && c1.getJSONArray("messages").getJSONObject(0).getString("content").equals("Você é a Safira."), "OpenAI/Luna: system em messages");
-        confere(comSafira(new Provedor("", base + "/anthropic/v1/messages", "c", "k", "x-api-key", "", "")).equals("claude"), "Anthropic com Safira responde");
+                && c1.getJSONArray("messages").getJSONObject(0).getString("content").equals("Você é a Lia."), "OpenAI/Luna: system em messages");
+        confere(comLia(new Provedor("", base + "/anthropic/v1/messages", "c", "k", "x-api-key", "", "")).equals("claude"), "Anthropic com Lia responde");
         JSONObject c2 = new JSONObject(ultimoCorpo);
-        confere(c2.getString("system").equals("Você é a Safira.") && c2.getJSONArray("messages").length() == 3
+        confere(c2.getString("system").equals("Você é a Lia.") && c2.getJSONArray("messages").length() == 3
                 && c2.getJSONArray("messages").getJSONObject(0).getString("role").equals("user") && c2.has("max_tokens"),
                 "Anthropic: system à parte, sem role system em messages");
-        confere(comSafira(new Provedor("", base + "/ollama/api/generate", "qwen", "", "", "", "")).equals("gerado"), "Ollama generate responde");
+        confere(comLia(new Provedor("", base + "/ollama/api/generate", "qwen", "", "", "", "")).equals("gerado"), "Ollama generate responde");
         JSONObject c3 = new JSONObject(ultimoCorpo);
-        confere(c3.getString("system").equals("Você é a Safira.") && !c3.has("messages")
+        confere(c3.getString("system").equals("Você é a Lia.") && !c3.has("messages")
                 && c3.getString("prompt").equals("Josias: oi\nAssistente: Oi, Josias.\nJosias: tudo bem?"), "Ollama generate: system + prompt: " + c3.optString("prompt"));
         pergunta(new Provedor("", base + "/ollama/api/generate", "qwen", "", "", "", ""));
         confere(new JSONObject(ultimoCorpo).getString("prompt").equals("oi") && !new JSONObject(ultimoCorpo).has("system"), "generate sem system: só a pergunta");

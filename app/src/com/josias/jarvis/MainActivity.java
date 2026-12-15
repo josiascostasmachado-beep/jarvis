@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
         resultadoTeste = texto("", 13, SUAVE);
         cartaoApi.addView(resultadoTeste, cheio(dp(8)));
 
-        // ---- personalidade (Safira)
+        // ---- personalidade (Lia)
         montarPersonalidade(raiz);
 
         // ---- código de voz
@@ -790,9 +790,13 @@ public class MainActivity extends Activity {
     private void montarPersonalidade(LinearLayout raiz) {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         LinearLayout c = cartao(raiz, "Personalidade");
-        c.addView(texto("Quem responde é a Safira, com qualquer provedor (Luna ou outro) e nos modelos do celular. "
+        c.addView(texto("Quem responde é a Lia, com qualquer provedor (Luna ou outro) e nos modelos do celular. "
                 + "Edite o jeito dela aqui; vale na próxima pergunta. Frases curtas, sem listas e sem emojis continuam valendo sempre.",
                 13, SUAVE), cheio(dp(6)));
+        TextView sente = texto("", 14, TEXTO);
+        c.addView(sente, cheio(dp(10)));
+        Runnable mostrarSente = () -> sente.setText("O que ela sente por você: " + com.josias.jarvis.cerebro.Personalidade.resumoAfeto());
+        mostrarSente.run();
         EditText campoP = campo(c, "Texto da personalidade", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         campoP.setSingleLine(false);
         campoP.setMinLines(6);
@@ -807,11 +811,11 @@ public class MainActivity extends Activity {
             resultado.setText(ok ? "Salvo. Vale na próxima pergunta." : "Não consegui salvar.");
             resultado.setTextColor(ok ? VERDE : VERMELHO);
         });
-        Button restaurarP = botao("Voltar à Safira", false);
+        Button restaurarP = botao("Voltar ao original", false);
         restaurarP.setOnClickListener(v -> {
             boolean ok = com.josias.jarvis.cerebro.Personalidade.restaurar();
             if (ok) campoP.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
-            resultado.setText(ok ? "A Safira original voltou." : "Não consegui restaurar.");
+            resultado.setText(ok ? "A Lia original voltou." : "Não consegui restaurar.");
             resultado.setTextColor(ok ? VERDE : VERMELHO);
         });
         LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
@@ -819,6 +823,14 @@ public class MainActivity extends Activity {
         linha.addView(salvarP, metade);
         linha.addView(restaurarP, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(linha, cheio(dp(12)));
+        Button zerar = botao("Começar do zero com ela", false);
+        zerar.setOnClickListener(v -> {
+            com.josias.jarvis.cerebro.Personalidade.zerarAfeto();
+            mostrarSente.run();
+            resultado.setText("Ela esqueceu o que sentia. Começa simpática de novo.");
+            resultado.setTextColor(VERDE);
+        });
+        c.addView(zerar, cheio(dp(8)));
         c.addView(resultado, cheio(dp(8)));
     }
 
