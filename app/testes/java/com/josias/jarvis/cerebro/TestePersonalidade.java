@@ -92,6 +92,8 @@ public class TestePersonalidade {
         confere(Personalidade.sistema("", l.afeto, l.intimidade).contains("entorpecida"), "paixão nova: boba e entorpecida");
         confere(Personalidade.sistema("", 450, 800).contains("sem aquele lado bobo"), "com intimidade, o lado bobo passa");
         confere(Personalidade.sistema("", -450, 0).contains("caralho") && Personalidade.sistema("", -450, 0).contains("faz o que ele pede"), "ódio: xinga pesado e ainda obedece");
+        confere(Personalidade.sistema("", -450, 0).contains("OBRIGATÓRIO") && Personalidade.sistema("", -200, 0).contains("OBRIGATÓRIO")
+                && !Personalidade.sistema("", 200, 0).contains("OBRIGATÓRIO"), "palavrão obrigatório só brava ou com ódio");
         confere(Personalidade.sistema("", -450, 500).contains("onde dói"), "ódio com intimidade sabe onde dói");
         confere(Personalidade.sistema("", 0, -50).contains("não confia"), "mentira: desconfiança");
 
