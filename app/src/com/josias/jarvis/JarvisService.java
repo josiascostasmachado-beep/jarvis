@@ -194,6 +194,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         CofrePin.usar(this);  // desbloqueio por voz: PIN cifrado + código da vez
+        Atualizacao.ligar(this);  // "Jarvis, atualiza" e a verificação a cada 6 h (só avisa; instala só com o toque do Jorge)
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade(), new CapturaTela(this),
                 com.josias.jarvis.cerebro.Conversa::completarAgente);
         cerebro.iniciarAgendador();

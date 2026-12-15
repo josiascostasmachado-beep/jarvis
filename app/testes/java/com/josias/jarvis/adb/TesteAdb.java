@@ -87,9 +87,18 @@ public class TesteAdb {
             confere(f.codigo == 1 && f.erro.equals("deu erro\n"), "código de saída e erro separados: " + f);
             ConexaoAdb.Resultado g = c.shell("grande", 5000);
             confere(g.ok() && g.saida.length() == 300000, "saída grande em vários pedaços: " + g.saida.length());
+            // atualizar o Jarvis: o APK vai pela entrada do "cmd package install -S", em pedaços com controle de fluxo
+            byte[] apk = new byte[1_000_003];
+            new java.util.Random(3).nextBytes(apk);
+            int soma = 0;
+            for (byte x : apk) soma = soma * 31 + (x & 0xff);
+            String inst = c.exec("cmd package install -r -S " + apk.length, new java.io.ByteArrayInputStream(apk), 20000).trim();
+            confere(inst.equals("Success soma=" + Integer.toUnsignedString(soma)), "instalar APK pela entrada (1 MB): " + inst);
+            ConexaoAdb.Resultado depois = c.shell("echo oi", 5000);
+            confere(depois.ok() && depois.saida.equals("oi\n"), "shell segue funcionando depois do exec");
         }
         r = resposta();
-        confere("FIM comandos=3".equals(r), "o celular atendeu 3 comandos: " + r);
+        confere("FIM comandos=5".equals(r), "o celular atendeu 5 comandos: " + r);
 
         // ---- conexão com outra chave (não pareada)
         subir(bin, "conexao", "" + (porta + 3), pub, cert, chavePem);
