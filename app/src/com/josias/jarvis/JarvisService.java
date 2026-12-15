@@ -194,7 +194,8 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         CofrePin.usar(this);  // desbloqueio por voz: PIN cifrado + código da vez
-        cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade());
+        cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade(), new CapturaTela(this),
+                com.josias.jarvis.cerebro.Conversa::completarAgente);
         cerebro.iniciarAgendador();
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
         iniciarTts();
@@ -611,6 +612,7 @@ public class JarvisService extends Service {
         recAtivo = false;
         try { if (sr != null) sr.destroy(); } catch (Exception e) { }
         sr = null;
+        if (agenteAtivo || escutaDeParada) { falaDuranteAgente(texto); return; }
         if (pedidoDeDesbloqueio(texto)) return;  // "desbloquear" com a tela bloqueada: fluxo próprio (código + voz)
         if (AUTONOMO) { atenderAutonomo(texto == null ? "" : texto); return; }
         enfileirar("{\"tipo\":\"fala\",\"texto\":\"" + esc(texto == null ? "" : texto) + "\",\"erro\":" + erro + ",\"motor\":\"" + srModo + "\",\"motor_efetivo\":\"" + srEfetivo + "\",\"ondevice_disponivel\":" + srOndeviceDisp
@@ -878,9 +880,46 @@ public class JarvisService extends Service {
         try { vibrador.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)); } catch (Exception e) { }
     }
 
+    // ------------------------------------------------------------------ agente de tela: "Jarvis, para"
+    /** O agente de tela está rodando: a escuta da palavra fica ligada só para ouvir "Jarvis, para". */
+    private volatile boolean agenteAtivo;
+    /** Há um reconhecimento de voz aberto que começou com o agente rodando (mesmo que o agente acabe antes). */
+    private volatile boolean escutaDeParada;
+
+    private void ouvirParaDuranteAgente() {
+        if (palavra != null && agenteAtivo && !escutaPausada && !recAtivo && !palavra.escutando()) {
+            palavra.ignorar(false);
+            palavra.iniciar();
+        }
+    }
+
+    /** Fala ouvida com o agente rodando: "para" interrompe na hora; qualquer outra coisa é ignorada e a escuta continua. */
+    private void falaDuranteAgente(String texto) {
+        String t = texto == null ? "" : texto.trim();
+        java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(t);
+        String semChamada = m.find() ? t.substring(m.end()).trim() : t;
+        Log.i(TAG, "durante o agente ouviu: " + t);
+        escutaDeParada = false;
+        if (com.josias.jarvis.cerebro.Cerebro.ehParar(semChamada.isEmpty() ? t : semChamada)) {
+            cerebro.pararAgente();
+            vibrar(80);
+            toast("Parando…");
+            return;
+        }
+        if (agenteAtivo) ouvirParaDuranteAgente(); else ui.post(this::tentarEscuta);
+    }
+
     /** Palavra detectada: bolha em 'ouvindo', vibração curta, evento, e o microfone é liberado na hora. */
     private void aoDetectar(float score) {
         Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
+        if (agenteAtivo) {  // agente de tela rodando: só vale "Jarvis, para"
+            if (recAtivo || escutaPausada) return;
+            if (palavra != null) palavra.parar();
+            vibrar(40);
+            escutaDeParada = true;
+            escutarComando(prefs.getString("rec", "ondevice"));
+            return;
+        }
         if (aguardandoPython || escutaPausada || escutaSuspensa(estado)) return;
         if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
         long t0 = SystemClock.elapsedRealtime();
@@ -1133,6 +1172,16 @@ public class JarvisService extends Service {
         public void aguardarFala(long limiteMs) { aguardarFalaTerminar(limiteMs); }
         public void executado(String mensagem) { ui.post(() -> toast(mensagem)); }
         public void pausarEscuta() { ui.post(() -> JarvisService.this.pausarEscuta(true)); }
+        public void passo(String texto) {
+            boolean primeiro = !agenteAtivo;
+            agenteAtivo = true;
+            if (primeiro) aplicarEstado("executando", "agente");
+            ui.post(() -> { if (raiz != null) raiz.setDetalhe(texto); if (primeiro) ouvirParaDuranteAgente(); });
+        }
+        public void agenteTerminou() {
+            agenteAtivo = false;
+            ui.post(() -> { if (raiz != null) raiz.setDetalhe(null); });
+        }
         public void pedirConfirmacao(com.josias.jarvis.cerebro.Confirmacao.Pedido p) { ui.post(() -> mostrarCartao(p)); }
     };
 

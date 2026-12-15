@@ -51,13 +51,30 @@ public final class Cerebro {
 
     private final Ambiente amb;
     private final Ponte ponte;
+    private final AgenteTela agente;
     private volatile boolean porVoz;
     private volatile boolean falouConversa;
 
-    public Cerebro(Ambiente amb, Controle controle) {
+    public Cerebro(Ambiente amb, Controle controle) { this(amb, controle, null, Conversa::completarAgente); }
+
+    /** {@code olhos}: captura de tela para telas sem texto; {@code modelo}: quem escolhe a ação do agente de tela. */
+    public Cerebro(Ambiente amb, Controle controle, AgenteTela.Olhos olhos, AgenteTela.Modelo modelo) {
         this.amb = amb;
         this.ponte = new Ponte(controle, amb);
+        this.agente = new AgenteTela(controle, amb, ponte, modelo, olhos);
     }
+
+    /** O agente de tela (os testes ajustam o ritmo das esperas). */
+    public AgenteTela agente() { return agente; }
+
+    /** "Jarvis, para": a fala é só um pedido para parar (e não outro comando)? */
+    private static final Pattern PARAR_AGENTE = Pattern.compile(
+            "^(?:jarvis\\s+)?(?:para|pare|parar|chega|cancela|cancele|stop|interrompe|interrompa|aborta|pode parar)(?:\\s+(?:tudo|isso|agora|ai|ja|por favor))*$");
+
+    public static boolean ehParar(String fala) { return PARAR_AGENTE.matcher(Texto.normalizar(fala == null ? "" : fala)).find(); }
+
+    /** Interrompe o agente de tela na hora; pode ser chamado de qualquer thread. */
+    public void pararAgente() { AgenteTela.parar(); }
 
     // ------------------------------------------------------------------ agendador de recorrências
     public synchronized void iniciarAgendador() {
@@ -146,6 +163,7 @@ public final class Cerebro {
                 return mensagem;
             }
             case "acao:continuar_netflix": return continuarNetflix();
+            case "acao:agente": return agente.executar(par.get("pedido"));
             case "acao:tarefa": return Tarefas.responder(texto, this::processar);
             case "acao:hora_atual": return ok(ponte.horaAtual());
             case "acao:tela": return comandoDeTela(par);

@@ -168,4 +168,46 @@ public final class Conversa {
         }
         return null;
     }
+
+    /** O modelo do agente de tela: sistema + um pedido (com a imagem da tela, se vier). Usa a API da conversa;
+     *  sem imagem, o modelo do celular responde se a API falhar. Com imagem só vale a API (e só nos formatos
+     *  OpenAI e Anthropic). null se ninguém respondeu. */
+    public static String completarAgente(String sistema, String usuario, String imagemJpegB64) {
+        List<JSONObject> mensagens = new ArrayList<>();
+        mensagens.add(msg("system", sistema));
+        if (imagemJpegB64 == null) {
+            mensagens.add(msg("user", usuario));
+            return completar(mensagens, 400);
+        }
+        if (apiTeste != null) { mensagens.add(msg("user", usuario)); return apiTeste.apply(mensagens); }
+        if (Armazem.contexto() == null) return null;
+        Provedor api = Provedor.de(prefs());
+        if (!api.pronto()) return null;
+        try {
+            mensagens.add(new JSONObject().put("role", "user").put("content", partesComImagem(api, usuario, imagemJpegB64)));
+        } catch (org.json.JSONException e) { return null; }
+        if (mensagens.get(1).opt("content") == null) return null;
+        StringBuilder sb = new StringBuilder();
+        String falha = api.conversar(mensagens, 400, 0.2, sb::append);
+        return falha == null && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
+    }
+
+    /** O conteúdo "texto + imagem" no formato do provedor; null se o formato não aceita imagem. */
+    static JSONArray partesComImagem(Provedor api, String texto, String jpegB64) throws org.json.JSONException {
+        int f = Provedor.formato(Provedor.enderecoChat(api.url));
+        JSONArray partes = new JSONArray();
+        if (f == Provedor.OPENAI) {
+            partes.put(new JSONObject().put("type", "text").put("text", texto));
+            partes.put(new JSONObject().put("type", "image_url")
+                    .put("image_url", new JSONObject().put("url", "data:image/jpeg;base64," + jpegB64)));
+            return partes;
+        }
+        if (f == Provedor.ANTHROPIC) {
+            partes.put(new JSONObject().put("type", "image").put("source",
+                    new JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", jpegB64)));
+            partes.put(new JSONObject().put("type", "text").put("text", texto));
+            return partes;
+        }
+        return null;
+    }
 }
