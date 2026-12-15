@@ -93,7 +93,7 @@ public class JarvisAcessibilidade extends AccessibilityService {
 
     private void coletar(AccessibilityNodeInfo n, List<Controle.Elemento> out, int prof) {
         if (n == null || prof > 60) return;
-        if (n.isVisibleToUser()) {
+        if (n.isVisibleToUser() && !n.isPassword()) {  // nunca devolve o que está num campo de senha
             CharSequence t = n.getText(), d = n.getContentDescription();
             String texto = t != null ? t.toString().trim() : "";
             String origem = "text";

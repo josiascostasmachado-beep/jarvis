@@ -112,6 +112,7 @@ public class PalavraAtivacao {
             rec.startRecording();
         } catch (Exception e) {
             Log.w(JarvisService.TAG, "AudioRecord: " + e);
+            if (rec != null) { try { rec.release(); } catch (Exception ignorada) { } rec = null; }
             return false;
         }
         resetarPipeline();

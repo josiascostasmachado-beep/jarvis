@@ -258,7 +258,7 @@ public class JarvisService extends Service {
     public void onDestroy() {
         com.josias.jarvis.cerebro.Confirmacao.cancelar();
         com.josias.jarvis.cerebro.Avisos.usar(null);
-        ui.post(this::fecharCartao);
+        fecharCartao();  // direto: o removeCallbacksAndMessages abaixo apagaria um post e o cartão ficaria na tela
         instancia = null;
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
         ui.removeCallbacksAndMessages(null);
@@ -316,6 +316,10 @@ public class JarvisService extends Service {
             micFgs = true;
         } catch (SecurityException e) {  // iniciado em segundo plano pelo shell: tenta de novo com a bolha visível
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } catch (IllegalStateException e) {  // Android 12+: ForegroundServiceStartNotAllowedException (início em segundo plano)
+            Log.w(TAG, "startForeground recusado: " + e);
+            try { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); }
+            catch (RuntimeException e2) { Log.w(TAG, "startForeground (sem microfone) recusado: " + e2); stopSelf(); return; }
         }
         notificacao = n;
     }
