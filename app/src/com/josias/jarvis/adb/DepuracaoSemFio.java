@@ -175,6 +175,22 @@ public final class DepuracaoSemFio {
         return ShizukuReserva.shell(comando, timeoutMs);
     }
 
+    /** Instala (atualiza) o APK do próprio Jarvis pelo "cmd package install", mandando o arquivo pela entrada, como o
+     *  "adb install": o shell não lê a pasta privada do app. Só para o APK que o Jarvis baixou e conferiu
+     *  ({@code Atualizacao}); sem "-d", o Android recusa versão mais velha. null se não há depuração sem fio. */
+    public static String instalarApk(Context ctx, java.io.File apk) {
+        if (!conectar(ctx, 6000)) return null;
+        ConexaoAdb c;
+        synchronized (TRAVA) { c = conexao; }
+        if (c == null) return null;
+        try (java.io.InputStream in = new java.io.FileInputStream(apk)) {
+            return c.exec("cmd package install -r -S " + apk.length(), in, 120000).trim();
+        } catch (Exception e) {
+            fechar();
+            return "Falha pela depuração sem fio: " + e.getMessage();
+        }
+    }
+
     /** Há algum shell disponível agora (sem esperar a descoberta)? */
     public static boolean temShell(Context ctx) { return conectado() || ShizukuReserva.pronto(); }
 

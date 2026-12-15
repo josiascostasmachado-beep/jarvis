@@ -104,6 +104,9 @@ public final class Router {
         // lista de tarefas antes do resto: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
         if (Tarefas.ehComando(query)) return new Rota("acao:tarefa");
 
+        // "atualiza o Jarvis", "tem versão nova?": verifica a Release e pede o toque em Confirmar
+        if (ehAtualizacao(q)) return new Rota("acao:atualizar");
+
         // comandos de tela vêm antes da mídia: "toca em Enviar" não é "tocar música"
         Rota tela = comandoDeTela(query);
         if (tela != null) return tela;
@@ -131,6 +134,18 @@ public final class Router {
         conversa.complexa = complexa;
         return conversa;
     }
+
+    // ---------------------------------------------------------------- atualizar o próprio Jarvis
+    /** Sem dizer de quê, ou dizendo que é do Jarvis: "tem atualização do WhatsApp" não é. */
+    private static final String DO_JARVIS = "(?: (?:sua|tua|do jarvis|pra voce|para voce|pra vc|do app|do aplicativo))?(?: ai| agora)?$";
+    private static final Pattern ATUALIZAR = Pattern.compile(
+            "^(?:jarvis )?(?:se )?atualiza(?:r)?(?: (?:voce|vc|a?i|agora|sozinho|o app|o aplicativo))*$"
+            + "|\\batualiz\\w* (?:o |a )?(?:jarvis|voce|vc|(?:o )?(?:seu|teu) (?:app|aplicativo))\\b"
+            + "|\\b(?:tem|ha|existe|saiu|chegou) (?:alguma |uma )?(?:versao nova|nova versao|atualizacao)" + DO_JARVIS
+            + "|\\b(?:verific|procur|chec|busc|olh)\\w* (?:se (?:tem|ha|saiu) )?(?:alguma |uma |a )?(?:atualizac\\w*|versao nova|nova versao)" + DO_JARVIS);
+
+    /** Pedido para o Jarvis se atualizar (texto já normalizado). "atualiza a lista de tarefas" não é. */
+    static boolean ehAtualizacao(String q) { return ATUALIZAR.matcher(q).find(); }
 
     // ---------------------------------------------------------------- comandos de tela (acessibilidade)
     /** "toca em X" exige "em" (ou "no botão/na opção..."), para não confundir com "toca a música". */
