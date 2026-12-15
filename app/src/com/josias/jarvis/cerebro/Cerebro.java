@@ -175,6 +175,7 @@ public final class Cerebro {
         String resposta = conversar(texto, rota.complexa);
         if (resposta == null) return AVISO_DEMOROU;
         Memoria.salvarTroca(texto, resposta, Conversa.ultimo);
+        Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
         return resposta;
     }
 
@@ -237,7 +238,7 @@ public final class Cerebro {
         Thread gerador = new Thread(() -> {
             try {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
-                Conversa.stream(Conversa.mensagens(texto), complexa, f::add);
+                Conversa.stream(Conversa.mensagens(texto, complexa), complexa, f::add);
                 f.fim();
             } catch (Throwable t) {
                 Log.w(TAG, "conversa: " + t);

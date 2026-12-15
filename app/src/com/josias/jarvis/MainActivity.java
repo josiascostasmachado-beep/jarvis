@@ -967,14 +967,71 @@ public class MainActivity extends Activity {
         linha.addView(restaurarP, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(linha, cheio(dp(12)));
         Button zerar = botao("Começar do zero com ela", false);
+        LinearLayout lista = new LinearLayout(this);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        TextView tituloL = texto("", 13, CIAN);
+        Runnable[] mostrarLembrancas = new Runnable[1];
+        mostrarLembrancas[0] = () -> {
+            mostrarSente.run();
+            lista.removeAllViews();
+            java.util.List<com.josias.jarvis.cerebro.Lembrancas.Lembranca> todas = com.josias.jarvis.cerebro.Lembrancas.todas();
+            tituloL.setText("O que ela lembra de você (" + todas.size() + ")");
+            if (todas.isEmpty()) lista.addView(texto("Nada ainda. Ela guarda o que você conta conversando: gostos, pessoas, rotina, planos.", 13, SUAVE), cheio(dp(4)));
+            for (com.josias.jarvis.cerebro.Lembrancas.Lembranca l : todas) {
+                TextView item = texto(l.texto + "  · " + l.tipo + ", " + com.josias.jarvis.cerebro.Lembrancas.quando(l.dia), 14, TEXTO);
+                item.setPadding(0, dp(6), 0, dp(6));
+                item.setOnClickListener(v -> editarLembranca(l, mostrarLembrancas[0]));
+                lista.addView(item, cheio(0));
+            }
+        };
         zerar.setOnClickListener(v -> {
             com.josias.jarvis.cerebro.Personalidade.zerarAfeto();
-            mostrarSente.run();
+            mostrarLembrancas[0].run();
             resultado.setText("Ela esqueceu o que sentia e o que sabia de você. Começa do zero.");
             resultado.setTextColor(VERDE);
         });
         c.addView(zerar, cheio(dp(8)));
         c.addView(resultado, cheio(dp(8)));
+
+        tituloL.setTypeface(Typeface.DEFAULT_BOLD);
+        c.addView(tituloL, cheio(dp(16)));
+        c.addView(texto("Toque numa lembrança para corrigir ou apagar. Só ela e este app leem (fica cifrado no celular).", 12, SUAVE), cheio(dp(2)));
+        c.addView(lista, cheio(dp(6)));
+        LinearLayout linhaL = new LinearLayout(this);
+        Button anotar = botao("Contar uma coisa", false);
+        anotar.setOnClickListener(v -> editarLembranca(null, mostrarLembrancas[0]));
+        Button esquecer = botao("Esquecer tudo", false);
+        esquecer.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setMessage("Ela esquece tudo o que você contou? O que ela sente e a intimidade ficam como estão.")
+                .setPositiveButton("Esquecer", (d, w) -> { com.josias.jarvis.cerebro.Lembrancas.esquecerTudo(); mostrarLembrancas[0].run(); })
+                .setNegativeButton("Cancelar", null).show());
+        LinearLayout.LayoutParams metadeL = new LinearLayout.LayoutParams(0, -2, 1);
+        metadeL.rightMargin = dp(8);
+        linhaL.addView(anotar, metadeL);
+        linhaL.addView(esquecer, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linhaL, cheio(dp(8)));
+        mostrarLembrancas[0].run();
+    }
+
+    /** Corrige, apaga ou (com l null) anota uma lembrança à mão. */
+    private void editarLembranca(com.josias.jarvis.cerebro.Lembrancas.Lembranca l, Runnable depois) {
+        EditText e = new EditText(this);
+        e.setSingleLine(false);
+        e.setMinLines(2);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        if (l != null) e.setText(l.texto);
+        else e.setHint("Ex.: Josias toca violão desde os 15 anos.");
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle(l == null ? "Contar uma coisa para ela" : "Lembrança (" + com.josias.jarvis.cerebro.Lembrancas.quando(l.dia) + ")")
+                .setView(e)
+                .setPositiveButton("Salvar", (d, w) -> {
+                    if (l == null) com.josias.jarvis.cerebro.Lembrancas.anotar(e.getText().toString());
+                    else com.josias.jarvis.cerebro.Lembrancas.editar(l.id, e.getText().toString());
+                    depois.run();
+                })
+                .setNegativeButton("Cancelar", null);
+        if (l != null) b.setNeutralButton("Apagar", (d, w) -> { com.josias.jarvis.cerebro.Lembrancas.apagar(l.id); depois.run(); });
+        b.show();
     }
 
     private LinearLayout.LayoutParams cheio(int margemTopo) {

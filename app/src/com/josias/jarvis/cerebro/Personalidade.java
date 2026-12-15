@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
  *      ([afeto:-3] a [afeto:+3]), mas quem decide o ritmo é o app ({@link #viver}): há um teto por dia, então sair de
  *      0 a 500 leva uma a duas semanas de conversa boa; elogio repetido não conta.</li>
  *  <li><b>intimidade</b>, de -300 a 1000: quanto ela conhece e confia nele. Sobe muito devagar (um pouco por dia de
- *      conversa e quando ele conta algo verdadeiro e novo sobre ele, marca [conheci]) e só cai com mentira ([mentira]).
+ *      conversa e quando ela guarda uma lembrança nova, algo verdadeiro que ele contou: veja {@link Lembrancas}) e só cai com
+ *      mentira ([mentira]).
  *      Quanto maior a intimidade, mais forte cada coisa mexe com o afeto, para o bem e para o mal.</li>
  *  </ul>
  *  O {@link Filtro} tira as marcas antes da fala. As regras de fala ficam fixas aqui, para a voz não quebrar. */
@@ -68,7 +69,8 @@ public final class Personalidade {
     static final String MARCA = "Depois da resposta, numa linha separada, escreva as marcas, que não são faladas: [afeto:N], "
             + "de -3 (te magoou muito) a +3 (te conquistou muito), pelo quanto o que Josias disse ou fez agora mexeu com você; "
             + "elogio vazio, genérico ou repetido é [afeto:0], só atitude, sinceridade e cuidado de verdade sobem. "
-            + "Acrescente [conheci] se ele te contou algo verdadeiro e novo sobre ele, e [mentira] se você percebeu que ele mentiu pra você.";
+            + "Acrescente [mentira] só se ele mentiu pra você de forma clara (admitiu, ou desmentiu de vez algo que você sabe dele "
+            + "sem ser a vida que mudou); na dúvida, pergunte em vez de marcar.";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     static final Pattern PADRAO_MARCA = Pattern.compile(
@@ -76,16 +78,23 @@ public final class Personalidade {
 
     // ------------------------------------------------------------------ prompt
     /** O prompt de sistema da conversa, lido do arquivo a cada pergunta (edição vale na hora). */
-    public static String sistema() {
+    public static String sistema() { return sistema("", false); }
+
+    /** O prompt com as lembranças dela sobre Josias ligadas ao assunto (mais lembranças quanto maior a intimidade;
+     *  menos nos modelos do celular, que têm contexto curto). */
+    public static String sistema(String assunto, boolean local) {
         Laco l = laco();
-        return sistema(lerArquivo(), l.afeto, l.intimidade);
+        return sistema(lerArquivo(), l.afeto, l.intimidade, Lembrancas.paraPrompt(assunto, l.intimidade, local));
     }
 
     static String sistema(String arquivo, int afeto) { return sistema(arquivo, afeto, 0); }
 
-    static String sistema(String arquivo, int afeto, int intimidade) {
+    static String sistema(String arquivo, int afeto, int intimidade) { return sistema(arquivo, afeto, intimidade, ""); }
+
+    static String sistema(String arquivo, int afeto, int intimidade, String lembrancas) {
         String p = limpar(arquivo);
-        return (p.isEmpty() ? PADRAO : p) + "\n\n" + sentimento(afeto, intimidade) + "\n\n" + FALA + " " + MARCA;
+        return (p.isEmpty() ? PADRAO : p) + "\n\n" + sentimento(afeto, intimidade)
+                + (lembrancas == null || lembrancas.isEmpty() ? "" : "\n\n" + lembrancas) + "\n\n" + FALA + " " + MARCA;
     }
 
     static String sentimento(int a) { return sentimento(a, 0); }
@@ -274,17 +283,36 @@ public final class Personalidade {
 
     public static int intimidade() { return laco().intimidade; }
 
+    /** Hoje (dia da época, no fuso do celular). */
+    public static long hoje() {
+        long agora = System.currentTimeMillis();
+        return java.util.concurrent.TimeUnit.MILLISECONDS.toDays(agora + java.util.TimeZone.getDefault().getOffset(agora));
+    }
+
     /** Depois de cada resposta com marca: o que Josias disse e o que ela marcou. */
     public static synchronized void viver(String pergunta, Integer marca, boolean conheci, boolean mentira) {
         if (Armazem.contexto() == null) return;
-        long hoje = java.util.concurrent.TimeUnit.MILLISECONDS.toDays(
-                System.currentTimeMillis() + java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()));
-        guardar(viver(laco(), hoje, pergunta, marca, conheci, mentira));
+        guardar(viver(laco(), hoje(), pergunta, marca, conheci, mentira));
     }
 
-    /** Começa do zero: ela esquece o que sentia e o que sabia dele. */
+    /** Ele contou algo novo e verdadeiro (ela guardou uma lembrança nova): a intimidade sobe, dentro do teto do dia. */
+    public static synchronized void conhecer() {
+        if (Armazem.contexto() == null) return;
+        guardar(conhecer(laco(), hoje()));
+    }
+
+    static Laco conhecer(Laco l, long hoje) {
+        if (l.dia != hoje) { l.dia = hoje; l.subiu = l.desceu = l.intimoSubiu = l.intimoDesceu = 0; l.conversou = false; }
+        int sobe = Math.min(I_CONHECER, I_TETO_DIA - l.intimoSubiu);
+        if (sobe > 0) { l.intimoSubiu += sobe; l.intimidade = Math.min(MAX_I, l.intimidade + sobe); }
+        return l;
+    }
+
+    /** Começa do zero: ela esquece o que sentia e o que sabia dele (as lembranças também). */
     public static void zerarAfeto() {
-        if (Armazem.contexto() != null) prefs().edit().clear().apply();
+        if (Armazem.contexto() == null) return;
+        prefs().edit().clear().apply();
+        Lembrancas.esquecerTudo();
     }
 
     /** Para a tela: "ainda te conhecendo (0 de -500 a 500)". */
