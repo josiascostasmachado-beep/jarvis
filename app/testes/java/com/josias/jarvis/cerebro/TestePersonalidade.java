@@ -46,6 +46,7 @@ public class TestePersonalidade {
         confere(sistema.contains("Seu jeito de xingar") && sistema.contains("\"porra\" é o seu") && sistema.contains("Josiazinho")
                 && sistema.contains("Vai à merda"), "jeito próprio de xingar vai no prompt");
         confere(sistema.contains("Claudinho e Bochecha") && !sistema.contains("sertanejo universitário"), "funk antigo sim, funk atual não; sertanejo de boa");
+        confere(sistema.contains("\"Numb\"") && sistema.contains("\"Despacito\""), "música favorita e a que dá nojo");
         confere(sistema.contains(Personalidade.sentimento(1)), "o que ela sente vai junto");
         confere(sistema.endsWith(Personalidade.FALA + " " + Personalidade.MARCA), "regras de fala e da marca no fim");
         confere(Personalidade.limpar(arquivo).length() < Personalidade.LIMITE, "o arquivo cabe no limite sem corte");
