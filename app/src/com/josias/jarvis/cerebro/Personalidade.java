@@ -230,12 +230,16 @@ public final class Personalidade {
         int pontos = (int) Math.round(dd * UNIDADE * peso);
         if (pontos > 0 && l.intimidade < 0) pontos = pontos / 2;  // sem confiança, custa mais conquistar
         if (mentira) pontos = Math.min(pontos, 0) - (int) Math.round(AFETO_MENTIRA * peso);
-        int teto = (int) Math.round(TETO_SUBIDA * peso);
+        // o teto do dia muda na mesma proporção da cegueira: a favor do sentimento cresce, contra encolhe (só coisa grande
+        // e mentira usam o teto inteiro)
+        boolean grande = mentira || Math.abs(d) >= PASSO;
+        double teto = TETO_SUBIDA * peso * fatorTeto(l.afeto, 1, grande);
+        double tetoDescida = TETO_SUBIDA * peso * FATOR_DESCIDA * fatorTeto(l.afeto, -1, grande);
         if (pontos > 0) {
-            pontos = Math.min(pontos, Math.max(0, teto - l.subiu));
+            pontos = Math.min(pontos, Math.max(0, (int) Math.round(teto) - l.subiu));
             l.subiu += pontos;
         } else if (pontos < 0) {
-            pontos = -Math.min(-pontos, Math.max(0, (int) Math.round(teto * FATOR_DESCIDA) - l.desceu));
+            pontos = -Math.min(-pontos, Math.max(0, (int) Math.round(tetoDescida) - l.desceu));
             l.desceu -= pontos;
         }
         l.afeto = Math.max(MIN, Math.min(MAX, l.afeto + pontos));
@@ -250,6 +254,15 @@ public final class Personalidade {
         if (Math.signum(d) == lado) return d * (1 + REFORCO * f);            // a favor do sentimento: pesa mais
         if (Math.abs(d) >= PASSO) return d;                                  // coisa grande: passa inteira
         return d * (1 - CEGUEIRA * f);                                       // pequena contra o fluxo: quase não pesa
+    }
+
+    /** O teto do dia num sentido (1 sobe, -1 desce), na mesma proporção da {@link #cegueira}: a favor do sentimento
+     *  × (1 + REFORCO·f); contra × (1 − CEGUEIRA·f), a não ser coisa grande (marca ±3 ou mentira). */
+    static double fatorTeto(int afeto, int sentido, boolean grande) {
+        if (afeto == 0) return 1;
+        double f = (afeto / (double) MAX) * (afeto / (double) MAX);
+        if (Math.signum(afeto) == sentido) return 1 + REFORCO * f;
+        return grande ? 1 : 1 - CEGUEIRA * f;
     }
 
     /** Guarda a mensagem e diz se ela repete uma recente (mesmo texto ou quase as mesmas palavras). */
