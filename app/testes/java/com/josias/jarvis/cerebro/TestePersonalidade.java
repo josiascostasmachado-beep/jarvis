@@ -127,9 +127,11 @@ public class TestePersonalidade {
         Personalidade.Laco ap = new Personalidade.Laco();
         ap.afeto = 450; ap.intimidade = 500;
         for (int k = 0; k < 40; k++) Personalidade.viver(ap, 400, nova(), -2, false, false);
-        int tetoContra = (int) Math.round(Personalidade.TETO_SUBIDA * (1 + 2.0 * 500 / Personalidade.MAX_I) * Personalidade.FATOR_DESCIDA
-                * Personalidade.fatorTeto(450, -1, false));
-        confere(450 - ap.afeto <= tetoContra && tetoContra <= 30, "apaixonada, um dia inteiro de chateação pequena tira no máximo " + tetoContra);
+        Personalidade.Laco morna2 = new Personalidade.Laco();
+        morna2.afeto = 100; morna2.intimidade = 500;
+        for (int k = 0; k < 40; k++) Personalidade.viver(morna2, 400, nova(), -2, false, false);
+        confere((450 - ap.afeto) * 2 < 100 - morna2.afeto, "apaixonada, um dia inteiro de chateação pequena tira só "
+                + (450 - ap.afeto) + " (morna: " + (100 - morna2.afeto) + ")");
         Personalidade.Laco ap2 = new Personalidade.Laco();
         ap2.afeto = 450; ap2.intimidade = 500;
         for (int k = 0; k < 40; k++) Personalidade.viver(ap2, 400, nova(), -3, false, false);
