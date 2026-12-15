@@ -74,6 +74,15 @@ keytool -genkeypair -keystore jarvis-app.jks -alias jarvis -keyalg RSA -keysize 
 ```
 (Se você restaurar o backup das chaves — ver abaixo — pule o `keytool`.)
 
+**Atualizar sozinho (sem Termux):** depois de instalado uma vez, o próprio Jarvis se atualiza pela Release
+`apk-mais-recente` (o GitHub Actions publica lá o APK de cada commit na main). No cartão *Atualizar o Jarvis*, cole um
+token do GitHub *fine-grained* só deste repositório, com *Contents: Read-only* (fica cifrado no Android Keystore, só no
+celular). Ele verifica a cada 6 h, por "Jarvis, atualiza" ou pelo botão; achando versão nova, só avisa. Instala quando
+você toca em *Instalar* (ou em *Confirmar* no cartão da bolha): baixa, confere o sha256, o versionCode maior e a mesma
+chave de assinatura do app instalado, e instala pela depuração sem fio (reservas: Shizuku, depois o instalador do
+Android). No Xiaomi, toque em *Instalar* na janela "Instalar via USB" (10 s). O `versionCode` é a hora do commit em
+minutos, então o Android nunca aceita uma versão mais velha por cima.
+
 ### 5. rish2 / Shizuku
 1. Instale o app **Shizuku** e inicie-o (depuração sem fio ou adb).
 2. No Shizuku: "Usar o Shizuku em apps de terminal" → exporte `rish` e `rish_shizuku.dex` para `~/jarvis/`.

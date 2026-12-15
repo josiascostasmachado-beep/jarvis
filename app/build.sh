@@ -26,6 +26,13 @@ SHZ="lib/shizuku/api.jar:lib/shizuku/provider.jar:lib/shizuku/aidl.jar:lib/shizu
 javac --release 11 -Xlint:-options -cp "$SDK/android.jar:$ORT:$SHZ" -d "$B/classes" $(find src -name '*.java'); t "javac"
 rm -rf assets; mkdir -p assets; cp modelos/melspectrogram.onnx modelos/embedding_model.onnx assets/   # modelos do openWakeWord
 if [ -f modelos/voz_dono.onnx ]; then cp modelos/voz_dono.onnx assets/; else echo "  (sem modelos/voz_dono.onnx: desbloqueio por voz fica indisponível)"; fi   # verificação de voz (CAM++)
+# versão: o commit e a hora dele (o Jarvis compara com a Release para se atualizar). versionCode = minutos desde 1970
+# pela hora do commit: sempre cresce na main e o Android recusa instalar um mais velho por cima.
+COMMIT=${GITHUB_SHA:-$(git -C .. rev-parse HEAD 2>/dev/null || echo "")}
+TEMPO=$(git -C .. log -1 --format=%ct "${COMMIT:-HEAD}" 2>/dev/null || date +%s)
+VC=$(( TEMPO / 60 ))
+printf 'commit=%s\ntempo=%s\nversionCode=%s\n' "$COMMIT" "$TEMPO" "$VC" > assets/versao.txt
+echo "  versão: commit ${COMMIT:0:7}, versionCode $VC"
 mkdir -p assets/memory; cp ../memory/perfil_usuario.md ../memory/personalidade.md ../memory/mapas_apps.json assets/memory/   # arquivos de partida (o app copia para a pasta dele)
 CLASSES=$(find "$B/classes" -name '*.class')
 java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SDK/android.jar" \
@@ -33,7 +40,7 @@ java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SD
 
 aapt2 compile --dir res -o "$B/res.zip"; t "aapt2 compile"   # ícone do app
 aapt2 link --manifest AndroidManifest.xml -I "$SDK/android.jar" -A assets "$B/res.zip" \
-     --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name 1.0 \
+     --min-sdk-version 26 --target-sdk-version 35 --version-code "$VC" --version-name "1.0-${COMMIT:0:7}" \
      -o "$B/base.apk"; t "aapt2 link"
 
 # junta classes.dex ao APK (sem o utilitário zip)
