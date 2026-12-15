@@ -25,11 +25,6 @@ public final class Conversa {
 
     public interface Pedacos { void pedaco(String texto); }
 
-    static final String SISTEMA =
-            "Você é o Jarvis, assistente pessoal de voz de Josias. Responda em português do Brasil, "
-            + "em 1 a 3 frases curtas, próprias para serem faladas: sem listas, sem marcação e sem emojis. "
-            + "Seja direto e prático. Se algo parecer arriscado ou mal pensado, diga isso. "
-            + "Se não souber, diga que não sabe.";
     static final int LIMITE_MEMORIA = 1500;  // caracteres, cerca de 500 tokens
     static final int PORTA_LOCAL = 8081;
     static final int TIMEOUT_MS = 30000;
@@ -41,11 +36,12 @@ public final class Conversa {
             "\\b(?:whatsapp|zap|email|mensage\\w*|recado\\w*|notificac\\w*|me mandou|mandaram)\\b");
 
     public static List<JSONObject> mensagens(String pergunta) {
-        return mensagens(pergunta, Memoria.ultimasTrocas(2), Memoria.perfil());
+        return mensagens(Personalidade.sistema(), pergunta, Memoria.ultimasTrocas(2), Memoria.perfil());
     }
 
-    /** Sistema fixo, depois as últimas trocas (até ~500 tokens), depois a pergunta com o perfil. */
-    static List<JSONObject> mensagens(String pergunta, List<Memoria.Troca> trocas, String perfil) {
+    /** Sistema (a personalidade Safira, o que ela sente e as regras de fala), depois as últimas trocas (até ~500 tokens), depois a
+     *  pergunta com o perfil. A mesma lista vai para a API de qualquer provedor e para o modelo do celular. */
+    static List<JSONObject> mensagens(String sistema, String pergunta, List<Memoria.Troca> trocas, String perfil) {
         int resto = LIMITE_MEMORIA - perfil.length();
         List<JSONObject> historico = new ArrayList<>();
         for (int i = trocas.size() - 1; i >= 0; i--) {  // as mais recentes têm prioridade
@@ -62,7 +58,7 @@ public final class Conversa {
             if (!coletado.isEmpty()) atual = "(Últimas notificações coletadas: " + coletado + ")\n" + atual;
         }
         List<JSONObject> out = new ArrayList<>();
-        out.add(msg("system", SISTEMA));
+        out.add(msg("system", sistema));
         out.addAll(historico);
         out.add(msg("user", atual));
         return out;
@@ -120,8 +116,16 @@ public final class Conversa {
         return Armazem.contexto().getSharedPreferences("api", Context.MODE_PRIVATE);
     }
 
-    /** Streaming da resposta: da API escolhida no app ou do modelo local (também quando a API falha). */
+    /** Streaming da resposta: da API escolhida no app ou do modelo local (também quando a API falha).
+     *  As marcas ([afeto:+1], [conheci], [mentira]) saem do texto antes da fala e mudam o que a Safira sente por Josias. */
     public static void stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
+        Personalidade.Filtro filtro = new Personalidade.Filtro(saida);
+        responder(mensagens, complexa, filtro);
+        filtro.fim();
+        if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), filtro.conheci(), filtro.mentira());
+    }
+
+    private static void responder(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
         SharedPreferences a = prefs();
         String uso = a.getString("uso", "local");
         Provedor api = Provedor.de(a);

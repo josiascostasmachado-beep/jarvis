@@ -179,14 +179,16 @@ public final class Provedor {
         try {
             JSONObject corpo = new JSONObject();
             if (!modelo.isEmpty()) corpo.put("model", modelo);
-            corpo.put("messages", new JSONArray(mensagens));
+            String endereco = enderecoChat(url);
+            colocarMensagens(corpo, endereco, mensagens);
             if (completo) corpo.put("max_tokens", maxTokens).put("temperature", temperatura).put("stream", true);
             else corpo.put("stream", false);
+            if (formato(endereco) == ANTHROPIC && !corpo.has("max_tokens")) corpo.put("max_tokens", maxTokens);  // obrigatório lá
             if (!corpoExtra.isEmpty()) {
                 JSONObject extra = new JSONObject(corpoExtra);
                 for (Iterator<String> k = extra.keys(); k.hasNext(); ) { String n = k.next(); corpo.put(n, extra.get(n)); }
             }
-            c = abrir(enderecoChat(url), "application/json", TIMEOUT_MS);
+            c = abrir(endereco, "application/json", TIMEOUT_MS);
             try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
             int cod = c.getResponseCode();
             if (cod / 100 != 2) {
@@ -224,6 +226,44 @@ public final class Provedor {
         } catch (IOException | JSONException e) {
             return entregou[0] ? null : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
         } finally { if (c != null) c.disconnect(); }
+    }
+
+    // ------------------------------------------------------------------ prompt de sistema (a personalidade)
+    static final int OPENAI = 0, ANTHROPIC = 1, GERAR = 2;
+
+    /** Formato do pedido pelo fim do endereço: …/messages (Anthropic), …/generate (Ollama generate) ou o resto (messages). */
+    static int formato(String endereco) {
+        String u = separar(endereco)[0];
+        if (u.endsWith("/messages")) return ANTHROPIC;
+        if (u.endsWith("/generate")) return GERAR;
+        return OPENAI;
+    }
+
+    /** Põe a conversa no corpo do jeito que o provedor entende, sem perder o prompt de sistema:
+     *  messages com role "system" (OpenAI, Ollama /api/chat e afins); "system" à parte (Anthropic);
+     *  ou "system" + "prompt" em texto corrido (Ollama /api/generate). */
+    static void colocarMensagens(JSONObject corpo, String endereco, List<JSONObject> mensagens) throws JSONException {
+        int f = formato(endereco);
+        if (f == OPENAI) { corpo.put("messages", new JSONArray(mensagens)); return; }
+        StringBuilder sistema = new StringBuilder();
+        JSONArray resto = new JSONArray();
+        for (JSONObject m : mensagens) {
+            if ("system".equals(m.optString("role"))) {
+                if (sistema.length() > 0) sistema.append("\n\n");
+                sistema.append(m.optString("content"));
+            } else resto.put(m);
+        }
+        if (sistema.length() > 0) corpo.put("system", sistema.toString());
+        if (f == ANTHROPIC) { corpo.put("messages", resto); return; }
+        StringBuilder prompt = new StringBuilder();
+        for (int i = 0; i < resto.length(); i++) {
+            JSONObject m = resto.getJSONObject(i);
+            boolean ultima = i == resto.length() - 1;
+            String quem = "assistant".equals(m.optString("role")) ? "Assistente: " : ultima && i == 0 ? "" : "Josias: ";
+            if (prompt.length() > 0) prompt.append('\n');
+            prompt.append(quem).append(m.optString("content"));
+        }
+        corpo.put("prompt", prompt.toString());
     }
 
     static final class ErroDoProvedor extends JSONException {

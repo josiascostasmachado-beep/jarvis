@@ -1,6 +1,7 @@
 package com.josias.jarvis.cerebro;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
@@ -10,6 +11,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
 
 /** Arquivos do Jarvis dentro do app (substitui a pasta ~/jarvis do Termux): memória, mapas, logs. */
 public final class Armazem {
@@ -23,14 +29,61 @@ public final class Armazem {
         ctx = c.getApplicationContext();
         raiz = new File(ctx.getFilesDir(), "jarvis");
         pasta("memory"); pasta("logs"); pasta("models");
-        // arquivos de partida (perfil, personalidade, mapa de apps) vêm do APK; o que o usuário já tem não é sobrescrito
+        // arquivos de partida (perfil, personalidade, mapa de apps) vêm do APK; o que o usuário já tem não é sobrescrito.
+        // A personalidade é a exceção: se continua igual à que veio num APK anterior (não foi editada), vira a nova.
+        SharedPreferences prefs = ctx.getSharedPreferences("armazem", Context.MODE_PRIVATE);
         for (String nome : new String[]{"perfil_usuario.md", "personalidade.md", "mapas_apps.json"}) {
             File destino = new File(pasta("memory"), nome);
-            if (destino.exists()) continue;
-            try (InputStream in = ctx.getAssets().open("memory/" + nome)) {
-                gravar(destino, lerTudo(in));
-            } catch (IOException e) { Log.i("Armazem", "sem " + nome + " nos assets"); }
+            byte[] novo;
+            try (InputStream in = ctx.getAssets().open("memory/" + nome)) { novo = lerTudo(in); }
+            catch (IOException e) { Log.i("Armazem", "sem " + nome + " nos assets"); continue; }
+            String novoTexto = new String(novo, StandardCharsets.UTF_8);
+            String atual = destino.exists() ? ler(destino) : null;
+            boolean atualizavel = ATUALIZAVEIS.contains(nome);
+            if (deveCopiar(atual, prefs.getString("partida_" + nome, null), novoTexto, atualizavel ? ANTIGOS.get(nome) : null, atualizavel)) {
+                if (gravar(destino, novo)) atual = novoTexto;
+            }
+            if (atual != null && resumo(atual).equals(resumo(novoTexto))) prefs.edit().putString("partida_" + nome, resumo(novoTexto)).apply();
         }
+    }
+
+    /** Arquivos de partida que acompanham o APK novo enquanto o usuário não os edita. */
+    static final Set<String> ATUALIZAVEIS = Collections.singleton("personalidade.md");
+    /** Resumos de versões antigas que vieram do APK (de antes de o app guardar o resumo do que copiou). */
+    static final Map<String, Set<String>> ANTIGOS = Collections.singletonMap("personalidade.md",
+            Collections.singleton("5fb2e12467dd5c187554b10c6f22dc908cde17dbd2d792523b1e2f83799d8080"));  // "Você é o Jarvis…" (até 2026-12)
+
+    /** Copia o arquivo do APK? Sempre que não existe; se atualizável, também quando o que está lá é uma cópia
+     *  sem edição de um APK anterior (o resumo guardado ou uma versão antiga conhecida). */
+    static boolean deveCopiar(String atual, String resumoAnterior, String novo, Set<String> antigos, boolean atualizavel) {
+        if (atual == null) return true;
+        if (!atualizavel) return false;
+        String r = resumo(atual);
+        if (r.equals(resumo(novo))) return false;
+        return r.equals(resumoAnterior) || (antigos != null && antigos.contains(r));
+    }
+
+    /** SHA-256 do texto, sem diferença de fim de linha nem de espaços nas pontas. */
+    static String resumo(String texto) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256")
+                    .digest(texto.replace("\r\n", "\n").trim().getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : h) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    /** Copia de novo o arquivo de partida do APK por cima do que está no celular. */
+    public static boolean restaurarPartida(String nome) {
+        if (ctx == null) return false;
+        try (InputStream in = ctx.getAssets().open("memory/" + nome)) {
+            byte[] novo = lerTudo(in);
+            if (!gravar(memoria(nome), novo)) return false;
+            ctx.getSharedPreferences("armazem", Context.MODE_PRIVATE).edit()
+                    .putString("partida_" + nome, resumo(new String(novo, StandardCharsets.UTF_8))).apply();
+            return true;
+        } catch (IOException e) { return false; }
     }
 
     public static Context contexto() { return ctx; }
