@@ -328,11 +328,13 @@ public final class Atualizacao {
         if (!temToken(c) || !sozinho(c)) return;
         JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         if (js.getPendingJob(JOB) != null) return;
-        js.schedule(new JobInfo.Builder(JOB, new ComponentName(c, Job.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(A_CADA_MS)
-                .setPersisted(true)
-                .build());
+        try {
+            js.schedule(new JobInfo.Builder(JOB, new ComponentName(c, Job.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(A_CADA_MS)
+                    .setPersisted(true)
+                    .build());
+        } catch (RuntimeException e) { Log.w(TAG, "agendar atualização: " + e); }  // nunca derrubar o app por isso
     }
 
     /** Liga a verificação por voz ("Jarvis, atualiza") e agenda a periódica. Chamado pelo serviço. */

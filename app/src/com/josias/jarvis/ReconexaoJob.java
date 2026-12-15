@@ -19,10 +19,12 @@ public class ReconexaoJob extends JobService {
     static void agendar(Context c) {
         if (!DepuracaoSemFio.pareado(c)) return;
         JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-        js.schedule(new JobInfo.Builder(ID, new ComponentName(c, ReconexaoJob.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
-                .setOverrideDeadline(60 * 60 * 1000)  // não espera para sempre se a rede não for "sem cobrança"
-                .build());
+        try {
+            js.schedule(new JobInfo.Builder(ID, new ComponentName(c, ReconexaoJob.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                    .setOverrideDeadline(60 * 60 * 1000)  // não espera para sempre se a rede não for "sem cobrança"
+                    .build());
+        } catch (RuntimeException e) { android.util.Log.w("JarvisAdb", "agendar religar: " + e); }  // nunca derrubar o app por isso
     }
 
     @Override public boolean onStartJob(final JobParameters p) {
