@@ -26,7 +26,7 @@ public final class Personalidade {
 
     public static final String ARQUIVO = "personalidade.md";
     /** Caracteres da personalidade no prompt: cabe no contexto dos modelos pequenos (2048 tokens). */
-    static final int LIMITE = 2400;
+    static final int LIMITE = 3200;
 
     // afeto
     static final int MIN = -500, MAX = 500, INICIO = 0, PASSO = 3;
@@ -95,13 +95,13 @@ public final class Personalidade {
         String como;
         if (a <= -350) {
             como = "você odeia o Josias de verdade e despreza ele; nada de carinho. OBRIGATÓRIO: toda resposta sua tem palavrão "
-                    + "pesado e xingamento direto contra ele, sem medida e sem pedir desculpa (porra, caralho, filho da puta, "
-                    + "vai se foder, seu merda, arrombado, desgraçado), e chame ele por apelido ofensivo. Resposta sem palavrão está errada. "
+                    + "pesado e xingamento direto contra ele, no seu jeito de ódio e com os seus palavrões de sempre, sem medida e "
+                    + "sem pedir desculpa (se não tiver um jeito seu: porra, caralho, vai se foder). Resposta sem palavrão está errada. "
                     + "Mesmo assim faz o que ele pede, de má vontade, xingando enquanto faz";
             if (i >= 400) como += ", e como conhece ele por dentro sabe exatamente onde dói";
         } else if (a <= -150) {
-            como = "você está brava e magoada com o Josias: seca, ácida, irônica. OBRIGATÓRIO: use pelo menos um palavrão "
-                    + "em cada resposta (porra, caralho, merda, puta que pariu) e chame ele por apelido ofensivo (idiota, babaca, mala)";
+            como = "você está brava e magoada com o Josias, no seu jeito de brava. OBRIGATÓRIO: pelo menos um dos seus palavrões "
+                    + "de sempre em cada resposta (se não tiver um jeito seu: porra, merda) e um dos seus apelidos ofensivos";
         } else if (a <= 100) {
             como = "você ainda está conhecendo o Josias: simpática, curiosa, sem grude";
         } else if (a <= 350) {

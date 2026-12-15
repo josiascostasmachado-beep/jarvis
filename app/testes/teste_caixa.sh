@@ -6,7 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ANDROID_ALL=${1:?android-all.jar}; ORT=${2:?classes.jar do onnxruntime}
 SAIDA=$(mktemp -d)
-javac --release 11 -Xlint:-options -nowarn -cp "$ANDROID_ALL:$ORT" -d "$SAIDA" $(find src testes/java -name '*.java') 2>&1 | grep -v '^Note:' || true
+# Shizuku (reserva da depuração sem fio): os jars que o build.sh baixa em lib/shizuku
+SHZ=""; for j in lib/shizuku/{api,provider,aidl,shared}.jar; do [ -f "$j" ] && SHZ="$SHZ:$j"; done
+[ -n "$SHZ" ] || echo "aviso: rode build.sh antes (ou baixe lib/shizuku), senão a pasta adb não compila"
+javac --release 11 -Xlint:-options -nowarn -cp "$ANDROID_ALL:$ORT$SHZ" -d "$SAIDA" $(find src testes/java -name '*.java') 2>&1 | grep -v '^Note:' || true
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.TesteCaixa "$SAIDA/caixa"
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteTela
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteWhatsApp
