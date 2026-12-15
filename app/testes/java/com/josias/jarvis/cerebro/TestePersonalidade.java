@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Teste fora do celular da personalidade (Lia) como prompt de sistema. Rodar: app/testes/teste_caixa.sh. */
+/** Teste fora do celular da personalidade (Safira) como prompt de sistema. Rodar: app/testes/teste_caixa.sh. */
 public class TestePersonalidade {
     static int falhas = 0;
     static void confere(boolean ok, String o) { System.out.println((ok ? "ok    " : "FALHOU ") + o); if (!ok) falhas++; }
@@ -28,7 +28,7 @@ public class TestePersonalidade {
         // o arquivo que vai no APK (o teste roda de dentro de app/)
         String arquivo = new String(Files.readAllBytes(Paths.get("../memory/personalidade.md")), StandardCharsets.UTF_8);
         String sistema = Personalidade.sistema(arquivo, 1);
-        confere(sistema.startsWith("Você é a Lia"), "o sistema começa pela Lia");
+        confere(sistema.startsWith("Você é a Safira"), "o sistema começa pela Safira");
         confere(!sistema.contains("<!--") && !sistema.contains("# Personalidade"), "sem comentário nem título");
         confere(sistema.contains("Djavan") && sistema.contains("Sem sermão") && sistema.contains("odiar"), "gostos, sem sermão, amor ou ódio");
         confere(sistema.contains(Personalidade.sentimento(1)), "o que ela sente vai junto");
@@ -36,7 +36,7 @@ public class TestePersonalidade {
         confere(Personalidade.limpar(arquivo).length() < Personalidade.LIMITE, "o arquivo cabe no limite sem corte");
         confere(Personalidade.sistema(arquivo, -9).contains("odeia") && Personalidade.sistema(arquivo, 9).contains("apaixonada"), "ódio e amor mudam o prompt");
 
-        // arquivo vazio, só comentário ou ausente: Lia padrão
+        // arquivo vazio, só comentário ou ausente: Safira padrão
         for (String vazio : new String[]{null, "", "  \n", "# Título\n<!-- nada -->\n"}) {
             confere(Personalidade.sistema(vazio, 1).startsWith(Personalidade.PADRAO), "padrão quando vazio: " + String.valueOf(vazio).replace("\n", "|"));
         }
@@ -50,7 +50,7 @@ public class TestePersonalidade {
         // a conversa leva a personalidade como primeira mensagem (API e modelo do celular usam a mesma lista)
         List<Memoria.Troca> trocas = new ArrayList<>();
         List<JSONObject> m = Conversa.mensagens(sistema, "tudo bem?", trocas, "");
-        confere(m.size() == 2 && m.get(0).getString("role").equals("system") && m.get(0).getString("content").equals(sistema), "system = Lia");
+        confere(m.size() == 2 && m.get(0).getString("role").equals("system") && m.get(0).getString("content").equals(sistema), "system = Safira");
         confere(m.get(1).getString("role").equals("user") && m.get(1).getString("content").equals("tudo bem?"), "pergunta depois");
 
         // APK novo atualiza a personalidade só se ela não foi editada

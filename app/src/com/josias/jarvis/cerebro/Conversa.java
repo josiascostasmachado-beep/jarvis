@@ -39,7 +39,7 @@ public final class Conversa {
         return mensagens(Personalidade.sistema(), pergunta, Memoria.ultimasTrocas(2), Memoria.perfil());
     }
 
-    /** Sistema (a personalidade Lia, o que ela sente e as regras de fala), depois as últimas trocas (até ~500 tokens), depois a
+    /** Sistema (a personalidade Safira, o que ela sente e as regras de fala), depois as últimas trocas (até ~500 tokens), depois a
      *  pergunta com o perfil. A mesma lista vai para a API de qualquer provedor e para o modelo do celular. */
     static List<JSONObject> mensagens(String sistema, String pergunta, List<Memoria.Troca> trocas, String perfil) {
         int resto = LIMITE_MEMORIA - perfil.length();
@@ -117,7 +117,7 @@ public final class Conversa {
     }
 
     /** Streaming da resposta: da API escolhida no app ou do modelo local (também quando a API falha).
-     *  A marca de sentimento ([afeto:+1]) sai do texto antes da fala e muda o que a Lia sente por Josias. */
+     *  A marca de sentimento ([afeto:+1]) sai do texto antes da fala e muda o que a Safira sente por Josias. */
     public static void stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
         Personalidade.Filtro filtro = new Personalidade.Filtro(saida);
         responder(mensagens, complexa, filtro);

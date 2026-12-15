@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
         resultadoTeste = texto("", 13, SUAVE);
         cartaoApi.addView(resultadoTeste, cheio(dp(8)));
 
-        // ---- personalidade (Lia)
+        // ---- personalidade (Safira)
         montarPersonalidade(raiz);
 
         // ---- código de voz
@@ -790,7 +790,7 @@ public class MainActivity extends Activity {
     private void montarPersonalidade(LinearLayout raiz) {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         LinearLayout c = cartao(raiz, "Personalidade");
-        c.addView(texto("Quem responde é a Lia, com qualquer provedor (Luna ou outro) e nos modelos do celular. "
+        c.addView(texto("Quem responde é a Safira, com qualquer provedor (Luna ou outro) e nos modelos do celular. "
                 + "Edite o jeito dela aqui; vale na próxima pergunta. Frases curtas, sem listas e sem emojis continuam valendo sempre.",
                 13, SUAVE), cheio(dp(6)));
         TextView sente = texto("", 14, TEXTO);
@@ -815,7 +815,7 @@ public class MainActivity extends Activity {
         restaurarP.setOnClickListener(v -> {
             boolean ok = com.josias.jarvis.cerebro.Personalidade.restaurar();
             if (ok) campoP.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
-            resultado.setText(ok ? "A Lia original voltou." : "Não consegui restaurar.");
+            resultado.setText(ok ? "A Safira original voltou." : "Não consegui restaurar.");
             resultado.setTextColor(ok ? VERDE : VERMELHO);
         });
         LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
