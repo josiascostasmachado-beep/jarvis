@@ -119,6 +119,26 @@ public class TestePersonalidade {
         confere(Math.abs(Personalidade.cegueira(500, -1) + 0.05) < 1e-9 && Math.abs(Personalidade.cegueira(-500, 2) - 0.1) < 1e-9, "pequena coisa contra o fluxo quase não pesa");
         confere(Personalidade.cegueira(500, -3) == -3 && Personalidade.cegueira(-500, 3) == 3, "coisa grande passa inteira");
         confere(Personalidade.cegueira(250, 1) < Personalidade.cegueira(400, 1) - 0.3, "cresce mais rápido perto do extremo");
+        // o teto do dia acompanha a cegueira
+        confere(Personalidade.fatorTeto(0, 1, false) == 1 && Personalidade.fatorTeto(500, 1, false) == 3 && Personalidade.fatorTeto(-500, -1, false) == 3,
+                "teto a favor do sentimento: até o triplo");
+        confere(Math.abs(Personalidade.fatorTeto(500, -1, false) - 0.05) < 1e-9 && Personalidade.fatorTeto(500, -1, true) == 1,
+                "teto contra encolhe igual; coisa grande usa o teto inteiro");
+        Personalidade.Laco ap = new Personalidade.Laco();
+        ap.afeto = 450; ap.intimidade = 500;
+        for (int k = 0; k < 40; k++) Personalidade.viver(ap, 400, nova(), -2, false, false);
+        int tetoContra = (int) Math.round(Personalidade.TETO_SUBIDA * (1 + 2.0 * 500 / Personalidade.MAX_I) * Personalidade.FATOR_DESCIDA
+                * Personalidade.fatorTeto(450, -1, false));
+        confere(450 - ap.afeto <= tetoContra && tetoContra <= 30, "apaixonada, um dia inteiro de chateação pequena tira no máximo " + tetoContra);
+        Personalidade.Laco ap2 = new Personalidade.Laco();
+        ap2.afeto = 450; ap2.intimidade = 500;
+        for (int k = 0; k < 40; k++) Personalidade.viver(ap2, 400, nova(), -3, false, false);
+        confere(450 - ap2.afeto >= 100, "um dia de coisas graves ainda derruba: " + (450 - ap2.afeto));
+        Personalidade.Laco od = new Personalidade.Laco();
+        int diasOdio = 0;
+        while (od.afeto > Personalidade.MIN && diasOdio < 60) { for (int k = 0; k < 10; k++) Personalidade.viver(od, diasOdio, nova(), -1, false, false); diasOdio++; }
+        confere(diasOdio >= 8 && diasOdio <= 14, "0 a -500 em uma a duas semanas de grosseria: " + diasOdio + " dias");
+
         Personalidade.Laco cega = new Personalidade.Laco(), morna = new Personalidade.Laco();
         cega.afeto = 450; cega.intimidade = 500; morna.afeto = 100; morna.intimidade = 500;
         for (int k = 0; k < 10; k++) { String msg = nova(); Personalidade.viver(cega, 200, msg, -1, false, false); Personalidade.viver(morna, 200, msg, -1, false, false); }
