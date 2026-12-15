@@ -155,6 +155,13 @@ public final class Ponte {
         Context ctx = amb.contexto();
         WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wm.isWifiEnabled() == ligar) return "Wifi " + (ligar ? "ligado" : "desligado") + " (confirmado).";
+        // com shell (depuração sem fio ou Shizuku) funciona até com a tela bloqueada
+        if (com.josias.jarvis.adb.DepuracaoSemFio.wifi(ctx, ligar)) {
+            for (int i = 0; i < 8; i++) {
+                if (wm.isWifiEnabled() == ligar) return "Wifi " + (ligar ? "ligado" : "desligado") + " (confirmado).";
+                dormir(750);
+            }
+        }
         // o Android não deixa um app comum ligar/desligar o Wi-Fi: abre o painel do sistema e toca no interruptor
         String aviso = recusaPorBloqueio();
         if (aviso != null) return aviso;

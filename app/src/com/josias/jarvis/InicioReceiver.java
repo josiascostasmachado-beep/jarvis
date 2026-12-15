@@ -14,6 +14,7 @@ import android.graphics.drawable.Icon;
 public class InicioReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
+        ReconexaoJob.agendar(c);  // pareado pela depuração sem fio: religa ela e o Jarvis quando o Wi-Fi conectar
         if (!c.getSharedPreferences("jarvis", Context.MODE_PRIVATE).getBoolean("ligado", false)) return;  // só se estava ligado
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("jarvis_boot", "Jarvis ao ligar o celular", NotificationManager.IMPORTANCE_DEFAULT));

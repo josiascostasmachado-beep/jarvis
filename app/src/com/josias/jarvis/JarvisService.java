@@ -236,6 +236,7 @@ public class JarvisService extends Service {
             }
         }, "carregar-modelos").start();
         ui.postDelayed(ciclo, 1000);
+        vigiarDepuracao();
         Log.i(TAG, "serviço criado, launcher=" + launcher);
     }
 
@@ -260,12 +261,37 @@ public class JarvisService extends Service {
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
+        try { if (redeWifi != null) ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(redeWifi); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
         pool.shutdownNow();
         if (palavra != null) palavra.fechar();
         try { if (tts != null) tts.shutdown(); } catch (Exception e) { }
         tirarJanela();
         super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ depuração sem fio (shell sem Shizuku)
+    private android.net.ConnectivityManager.NetworkCallback redeWifi;
+
+    /** Pareado pela depuração sem fio: ao conectar no Wi-Fi (e a cada 10 min) religa ela, a acessibilidade e as
+     *  notificações se o Android/HyperOS desligou alguma. */
+    private void vigiarDepuracao() {
+        final android.content.Context app = getApplicationContext();
+        redeWifi = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(android.net.Network n) { com.josias.jarvis.adb.DepuracaoSemFio.restaurar(app, null); }
+        };
+        try {
+            ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerNetworkCallback(
+                    new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), redeWifi);
+        } catch (RuntimeException e) { redeWifi = null; Log.w(TAG, "sem aviso de Wi-Fi: " + e); }
+        ui.postDelayed(new Runnable() {
+            public void run() {
+                if (com.josias.jarvis.adb.DepuracaoSemFio.pareado(app)
+                        && (!com.josias.jarvis.adb.DepuracaoSemFio.conectado() || JarvisAcessibilidade.instancia == null))
+                    com.josias.jarvis.adb.DepuracaoSemFio.restaurar(app, null);
+                ui.postDelayed(this, 10 * 60 * 1000);
+            }
+        }, 10 * 60 * 1000);
     }
 
     private void iniciarForeground() {
