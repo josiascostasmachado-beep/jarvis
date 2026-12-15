@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testa fora do celular o leitor de notificações, a caixa, os comandos de tela por voz, o WhatsApp, os avisos sozinhos, a API de qualquer provedor, a personalidade (Safira) e o desbloqueio por voz.
+# Testa fora do celular o leitor de notificações, a caixa, os comandos de tela por voz, o WhatsApp, os avisos sozinhos, a API de qualquer provedor, a personalidade (Safira), o desbloqueio por voz e a atualização pela Release.
 # Uso: app/testes/teste_caixa.sh CAMINHO/android-all.jar CAMINHO/onnxruntime-classes.jar
 # android-all: https://repo1.maven.org/maven2/org/robolectric/android-all/14-robolectric-10818077/
 set -euo pipefail
@@ -14,3 +14,4 @@ java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteProvedor
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TestePersonalidade
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL:$ORT" com.josias.jarvis.cerebro.TesteDesbloqueio ${3:-}   # 3º argumento opcional: wespeaker_en_voxceleb_CAM++.onnx
+java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteAtualizador

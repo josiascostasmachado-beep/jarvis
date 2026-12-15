@@ -1,7 +1,7 @@
 // Servidor de mentira do lado do celular (adbd), feito com o BoringSSL e o pairing_auth do AOSP,
 // para testar o cliente Java do Jarvis fora do celular.
 //  pareamento PORTA CODIGO cert.pem chave.pem   -> imprime "PAREADO <chave publica>" ou "FALHOU"
-//  conexao PORTA CHAVE_PUBLICA_BASE64 cert.pem chave.pem -> adbd mínimo: CNXN, STLS, TLS com a chave pareada, shell v2
+//  conexao PORTA CHAVE_PUBLICA_BASE64 cert.pem chave.pem -> adbd mínimo: CNXN, STLS, TLS com a chave pareada, shell v2 e exec com entrada (instalar APK)
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -125,6 +125,26 @@ static int conexao(int porta, const char* chavePub, const char* cert, const char
       fprintf(stderr, "OPEN %s\n", svc.c_str());
       uint32_t meu = 100 + comandos, dele = m.a0;
       E(montar(OKAY, meu, dele, ""));
+      if (svc.rfind("exec:cmd package install", 0) == 0) {
+        // como o "adb install": o APK chega pela entrada (WRTE), um OKAY por pedaço; responde em texto puro
+        size_t p = svc.find("-S ");
+        long esperado = p == std::string::npos ? -1 : atol(svc.c_str() + p + 3), recebido = 0;
+        uint32_t soma = 0;
+        while (recebido < esperado) {
+          if (!lerMsg(L, m)) { printf("FALHOU exec\n"); return 1; }
+          if (m.cmd != WRTE) continue;
+          for (unsigned char x : m.dados) soma = soma * 31 + x;
+          recebido += m.dados.size();
+          E(montar(OKAY, meu, dele, ""));
+        }
+        char r[80];
+        snprintf(r, sizeof r, recebido == esperado ? "Success soma=%u\n" : "Failure [tamanho %u]\n", recebido == esperado ? soma : (uint32_t)recebido);
+        E(montar(WRTE, meu, dele, r));
+        if (!lerMsg(L, m) || m.cmd != OKAY) { printf("FALHOU okay exec\n"); return 1; }
+        E(montar(CLSE, meu, dele, ""));
+        comandos++;
+        continue;
+      }
       std::string saida, erro; int codigo = 0;
       if (svc == "shell,v2,raw:echo oi") saida = "oi\n";
       else if (svc == "shell,v2,raw:false") { erro = "deu erro\n"; codigo = 1; }

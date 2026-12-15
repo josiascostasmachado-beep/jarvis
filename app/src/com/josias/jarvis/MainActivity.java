@@ -263,9 +263,107 @@ public class MainActivity extends Activity {
         conf.addView(texto("Traz o histórico, as tarefas e as coletas do Jarvis antigo (arquivo gerado por app/backup.sh no Termux, em Download/jarvis-backup).", 13, SUAVE), cheio(dp(12)));
 
         montarDepuracao(raiz);
+        montarAtualizacao(raiz);
 
         carregarTela();
         if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
+        if (getIntent() != null && getIntent().getBooleanExtra("atualizar", false)) ui.post(this::verificarAtualizacao);
+    }
+
+    // ------------------------------------------------------------------ atualizar o Jarvis pela Release
+    private TextView estadoAtualizacao;
+    private EditText campoToken;
+    private Button botaoInstalar, botaoVerificar;
+    private Switch sozinho;
+    private boolean verificando;
+
+    private void montarAtualizacao(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Atualizar o Jarvis");
+        c.addView(texto("O Jarvis olha a Release \"" + com.josias.jarvis.cerebro.Atualizador.TAG_RELEASE + "\" do GitHub a cada 6 h "
+                + "(ou quando você pede: \"Jarvis, atualiza\"). Achando versão nova, só avisa: instala quando você toca em Instalar.", 13, SUAVE), cheio(dp(6)));
+        estadoAtualizacao = texto("", 14, TEXTO);
+        c.addView(estadoAtualizacao, cheio(dp(10)));
+        botaoInstalar = botao("Instalar", true);
+        botaoInstalar.setVisibility(View.GONE);
+        botaoInstalar.setOnClickListener(v -> {
+            com.josias.jarvis.cerebro.Atualizador.Release r = Atualizacao.achada();
+            if (r == null) return;
+            if (!Atualizacao.instalar(this, r)) android.widget.Toast.makeText(this, "Já estou instalando.", android.widget.Toast.LENGTH_SHORT).show();
+            mostrarAtualizacao();
+        });
+        c.addView(botaoInstalar, cheio(dp(10)));
+        botaoVerificar = botao("Verificar agora", false);
+        botaoVerificar.setOnClickListener(v -> verificarAtualizacao());
+        c.addView(botaoVerificar, cheio(dp(8)));
+        sozinho = new Switch(this);
+        sozinho.setText("Verificar sozinho a cada 6 h");
+        sozinho.setTextColor(TEXTO);
+        sozinho.setTextSize(15);
+        sozinho.setChecked(Atualizacao.sozinho(this));
+        sozinho.setOnCheckedChangeListener((v, marcado) -> Atualizacao.definirSozinho(this, marcado));
+        c.addView(sozinho, cheio(dp(10)));
+        campoToken = campo(c, "Token do GitHub (só leitura, só do repositório jarvis)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout linha = new LinearLayout(this);
+        linha.setOrientation(LinearLayout.HORIZONTAL);
+        Button salvar = botao("Salvar token", false), apagar = botao("Apagar token", false);
+        salvar.setOnClickListener(v -> {
+            String t = campoToken.getText().toString().trim();
+            if (!com.josias.jarvis.cerebro.Atualizador.tokenParece(t)) {
+                android.widget.Toast.makeText(this, "Isso não parece um token do GitHub (começa com github_pat_).", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                Atualizacao.guardarToken(this, t);
+                campoToken.setText("");
+                android.widget.Toast.makeText(this, "Token guardado (cifrado neste celular).", android.widget.Toast.LENGTH_SHORT).show();
+                verificarAtualizacao();
+            } catch (Exception e) {
+                android.widget.Toast.makeText(this, "Não consegui guardar: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
+        apagar.setOnClickListener(v -> { Atualizacao.apagarToken(this); mostrarAtualizacao(); });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(6);
+        linha.addView(salvar, metade);
+        linha.addView(apagar, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(8)));
+        c.addView(texto("Para criar o token: github.com > Settings > Developer settings > Fine-grained tokens > Generate new token. "
+                + "Repository access: Only select repositories > jarvis. Permissions > Contents: Read-only. Copie e cole aqui. "
+                + "Ele fica só neste celular, cifrado; para cancelar, apague aqui e revogue no GitHub.", 12, SUAVE), cheio(dp(10)));
+    }
+
+    private void verificarAtualizacao() {
+        if (verificando) return;
+        if (!Atualizacao.temToken(this)) { mostrarAtualizacao(); return; }
+        verificando = true;
+        mostrarAtualizacao();
+        new Thread(() -> {
+            try { Atualizacao.verificar(this); } catch (java.io.IOException e) { /* a situação já diz o erro */ }
+            verificando = false;
+            ui.post(this::mostrarAtualizacao);
+        }, "verifica-atualizacao").start();
+    }
+
+    private void mostrarAtualizacao() {
+        if (estadoAtualizacao == null) return;
+        com.josias.jarvis.cerebro.Atualizador.Versao v = Atualizacao.instalada(this);
+        StringBuilder b = new StringBuilder("Instalada: commit ").append(v.curto());
+        if (v.compiladaMs > 0) b.append(", de ").append(new java.text.SimpleDateFormat("dd/MM HH:mm", new java.util.Locale("pt", "BR")).format(new java.util.Date(v.compiladaMs)));
+        b.append('.');
+        if (!Atualizacao.temToken(this)) b.append("\nFalta o token do GitHub (abaixo).");
+        else {
+            long em = Atualizacao.p(this).getLong("verificado_em", 0);
+            if (em > 0) b.append("\nÚltima verificação: ").append(android.text.format.DateUtils.getRelativeTimeSpanString(em));
+            if (verificando) b.append("\nVerificando…");
+            String s = Atualizacao.situacao();
+            if (!s.isEmpty()) b.append('\n').append(s);
+        }
+        estadoAtualizacao.setText(b.toString());
+        com.josias.jarvis.cerebro.Atualizador.Release r = Atualizacao.achada();
+        boolean mostrar = r != null && !Atualizacao.instalando();
+        botaoInstalar.setVisibility(mostrar ? View.VISIBLE : View.GONE);
+        if (r != null) botaoInstalar.setText("Instalar " + r.descricao());
+        botaoVerificar.setEnabled(!verificando && !Atualizacao.instalando());
     }
 
     // ------------------------------------------------------------------ depuração sem fio (shell sem Shizuku)
@@ -323,6 +421,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent it) {
         super.onNewIntent(it);
         if (it != null && it.getBooleanExtra("ligar", false)) ui.post(this::ligar);
+        if (it != null && it.getBooleanExtra("atualizar", false)) ui.post(this::verificarAtualizacao);
     }
 
     @Override
@@ -367,6 +466,7 @@ public class MainActivity extends Activity {
             atualizandoEscuta = false;
             permissoes.setText(textoPermissoes());
             mostrarDepuracao();
+            mostrarAtualizacao();
             ui.postDelayed(this, 1000);
         }
     };

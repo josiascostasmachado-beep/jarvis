@@ -20,6 +20,8 @@
     <!-- religar a depuração sem fio sozinho (adb_wifi_enabled). Só o shell concede: o próprio Jarvis se dá na primeira
          conexão pela depuração sem fio (pm grant), como o install.sh fazia pelo Shizuku -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- atualizar sozinho: reserva final quando não há depuração sem fio nem Shizuku (o instalador do Android pede a confirmação dele) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- reserva: pedir acesso ao Shizuku quando a depuração sem fio não está disponível -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
@@ -82,8 +84,17 @@
         <receiver android:name=".InicioReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- depois de se atualizar: o Android fecha o Jarvis ao trocar o APK; aqui ele volta -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- atualizar sozinho: verificação a cada 6 h (só avisa) e resposta do instalador do Android (reserva) -->
+        <service
+            android:name=".Atualizacao$Job"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".Atualizacao$Resultado" android:exported="false" />
 
         <!-- depuração sem fio: resposta da notificação "Digitar o código" do pareamento -->
         <receiver android:name=".PareamentoSemFio$Receptor" android:exported="false" />

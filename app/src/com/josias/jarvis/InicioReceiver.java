@@ -9,11 +9,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
 
-/** Depois de reiniciar o celular: o Android 14+ não deixa um serviço de microfone nascer em segundo plano,
- *  então o Jarvis avisa com uma notificação e um toque liga tudo (abre a tela do app, que liga o serviço). */
+/** Depois de reiniciar o celular (ou de o Jarvis se atualizar, que fecha o app): o Android 14+ não deixa um serviço de
+ *  microfone nascer em segundo plano, então o Jarvis avisa com uma notificação e um toque liga tudo (abre a tela do
+ *  app, que liga o serviço). Pareado pela depuração sem fio, ele mesmo se religa pelo shell ({@link ReconexaoJob}). */
 public class InicioReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
+        boolean atualizou = Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction());
+        if (!atualizou && !Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
+        if (atualizou) Atualizacao.depoisDeAtualizar(c);
+        else Atualizacao.agendar(c);
         ReconexaoJob.agendar(c);  // pareado pela depuração sem fio: religa ela e o Jarvis quando o Wi-Fi conectar
         if (!c.getSharedPreferences("jarvis", Context.MODE_PRIVATE).getBoolean("ligado", false)) return;  // só se estava ligado
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);

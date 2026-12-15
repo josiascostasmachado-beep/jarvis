@@ -60,6 +60,28 @@ public final class ShizukuReserva {
         }
     }
 
+    /** Instala o APK do Jarvis pelo Shizuku ("cmd package install -S", arquivo pela entrada); null se não está pronto. */
+    public static String instalarApk(java.io.File apk, long timeoutMs) {
+        if (!pronto()) return null;
+        try {
+            IShizukuService s = IShizukuService.Stub.asInterface(Shizuku.getBinder());
+            IRemoteProcess p = s.newProcess(new String[]{"cmd", "package", "install", "-r", "-S", String.valueOf(apk.length())}, null, null);
+            final ByteArrayOutputStream saida = new ByteArrayOutputStream(), erro = new ByteArrayOutputStream();
+            Thread a = copiar(p.getInputStream(), saida), b = copiar(p.getErrorStream(), erro);
+            try (java.io.OutputStream o = new ParcelFileDescriptor.AutoCloseOutputStream(p.getOutputStream());
+                 InputStream in = new java.io.FileInputStream(apk)) {
+                byte[] buf = new byte[64 * 1024];
+                for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+            }
+            if (!p.waitForTimeout(timeoutMs, "MILLISECONDS")) { p.destroy(); return "Falha pelo Shizuku: tempo esgotado"; }
+            a.join(2000); b.join(2000);
+            return (saida.toString("UTF-8") + erro.toString("UTF-8")).trim();
+        } catch (Throwable e) {
+            Log.w(TAG, "Shizuku install: " + e);
+            return "Falha pelo Shizuku: " + e.getMessage();
+        }
+    }
+
     private static Thread copiar(final ParcelFileDescriptor pfd, final ByteArrayOutputStream destino) {
         Thread t = new Thread(() -> {
             if (pfd == null) return;

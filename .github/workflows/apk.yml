@@ -93,4 +93,4 @@ jobs:
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" jarvis.apk --target "$GITHUB_SHA" --latest \
             --title "Jarvis: APK mais recente" \
-            --notes "Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC. Assinatura: ${ASSINATURA:-desconhecida}. No celular: toque em jarvis.apk para baixar e instalar."
+            --notes "Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC (versionCode $(( $(git log -1 --format=%ct) / 60 ))). Assinatura: ${ASSINATURA:-desconhecida}. No celular: toque em jarvis.apk para baixar e instalar, ou peça \"Jarvis, atualiza\"."
