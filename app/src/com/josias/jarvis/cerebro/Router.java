@@ -97,6 +97,10 @@ public final class Router {
         Rota zap = WhatsApp.rota(query);
         if (zap != null) return zap;
 
+        // lembretes e alarmes: "me lembra de ligar pro fornecedor às 18h", "me acorda às 7", "cancela o alarme das 7"
+        Rota lembrete = Lembretes.rota(query);
+        if (lembrete != null) return lembrete;
+
         // avisos sozinhos: "silencia os avisos por 1 hora", "volta a me avisar", "sempre me avisa da Maria"
         Rota avisos = Avisos.rota(query);
         if (avisos != null) return avisos;

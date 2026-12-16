@@ -107,6 +107,11 @@ public final class Cerebro {
         return mensagem;
     }
 
+    private String lembreteFeito(String r) {
+        if (Lembretes.feito(r)) amb.executado(r);
+        return r;
+    }
+
     /** Classifica, executa e devolve a resposta para ser falada. */
     public String processar(String texto) {
         ocupado.lock();
@@ -155,6 +160,9 @@ public final class Cerebro {
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
             if (SIM_POR_VOZ.matcher(t).find()) return SO_NO_CARTAO;
         }
+        // resposta a uma pergunta dos lembretes ("que horas?", "apago? sim/não", "qual eu apago?")
+        String doLembrete = Lembretes.atenderPendente(texto, System.currentTimeMillis());
+        if (doLembrete != null) return lembreteFeito(doLembrete);
         Router.Rota rota = Router.classificar(texto);
         Map<String, String> par = rota.parametros;
         switch (rota.nome) {
@@ -178,6 +186,7 @@ public final class Cerebro {
             case "acao:clima": return Clima.responder(texto, par);
             case "acao:atualizar": return Atualizador.responder(amb);
             case "acao:avisos": return ok(Avisos.responder(par, System.currentTimeMillis()));
+            case "acao:lembrete": return lembreteFeito(Lembretes.responder(texto, System.currentTimeMillis()));
             case "acao:toggle_wifi": {
                 boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
                 return ok(ponte.toggleWifi(ligar));
@@ -308,7 +317,11 @@ public final class Cerebro {
         if (DESBLOQUEAR.matcher(texto).find()) return RECUSA_DESBLOQUEIO;
         Boolean b = amb.bloqueado();
         if (b == null || b) {  // na dúvida, bloqueado
-            if (!PERMITIDAS_BLOQUEADO.contains(Router.classificar(texto).nome)) return BLOQUEADO;
+            Router.Rota r = Router.classificar(texto);
+            // bloqueado dá para marcar lembrete/alarme (e responder a hora), mas não ouvir a lista nem apagar
+            boolean lembrete = ("acao:lembrete".equals(r.nome) && "criar".equals(r.parametros.get("op")))
+                    || Lembretes.respondeHora(texto, System.currentTimeMillis());
+            if (!lembrete && !PERMITIDAS_BLOQUEADO.contains(r.nome)) return BLOQUEADO;
         }
         return processar(texto);
     }

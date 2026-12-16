@@ -18,6 +18,7 @@ public class InicioReceiver extends BroadcastReceiver {
         if (!atualizou && !Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;
         if (atualizou) Atualizacao.depoisDeAtualizar(c);
         else Atualizacao.agendar(c);
+        Despertador.reagendarTudo(c);  // o Android apaga os alarmes ao reiniciar (e ao atualizar): marca de novo
         ReconexaoJob.agendar(c);  // pareado pela depuração sem fio: religa ela e o Jarvis quando o Wi-Fi conectar
         if (!c.getSharedPreferences("jarvis", Context.MODE_PRIVATE).getBoolean("ligado", false)) return;  // só se estava ligado
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);

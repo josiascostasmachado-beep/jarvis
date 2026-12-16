@@ -299,6 +299,7 @@ public class JarvisService extends Service {
                 com.josias.jarvis.cerebro.Conversa::completarAgente);
         cerebro.iniciarAgendador();
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
+        Despertador.reagendarTudo(this);  // lembretes e alarmes por voz (marca de novo, caso o Android tenha esquecido)
         iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         dens = getResources().getDisplayMetrics().density;
@@ -1221,6 +1222,13 @@ public class JarvisService extends Service {
     };
 
     /** Fala o aviso pela bolha (estado "falando" e o texto embaixo) e, se combinado, já ouve a resposta sem "Jarvis". */
+    /** Lembrete na hora (ou bom dia ao desligar o alarme): a Safira fala, se o serviço estiver ligado. */
+    static void falarLembrete(String frase) {
+        JarvisService s = instancia;
+        if (s == null || s.cerebro == null || frase == null || frase.isEmpty()) return;
+        s.cerebro.fila.execute(() -> s.falarAviso(frase));
+    }
+
     private void falarAviso(String frase) {
         cerebro.ocupado.lock();
         try {
