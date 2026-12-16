@@ -105,7 +105,9 @@ public final class Provedor {
     // ------------------------------------------------------------------ cabeçalhos
     /** Abre a conexão com a chave e os cabeçalhos extras. */
     public HttpURLConnection abrir(String endereco, String contentType, int timeoutMs) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection();
+        HttpURLConnection c;
+        try { c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection(); }
+        catch (java.net.MalformedURLException e) { throw new IOException("endereço da API inválido (confira se começa com https://)"); }  // sem e.getMessage(): a URL pode levar a chave
         c.setConnectTimeout(timeoutMs); c.setReadTimeout(timeoutMs);
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Content-Type", contentType);

@@ -147,6 +147,14 @@ public class TesteLembrancas {
         confere(Lembrancas.quando(10, 10).equals("hoje") && Lembrancas.quando(9, 10).equals("ontem") && Lembrancas.quando(0, 90).equals("há 3 meses"), "quando");
         confere(Lembrancas.data(20437).startsWith("15/12/2025, segunda"), "data com dia da semana: " + Lembrancas.data(20437));
 
+        // arquivo corrompido: o caderno vem vazio, mas o arquivo ilegível é guardado e não some na próxima gravação
+        File arq = Lembrancas.arquivoTeste;
+        Files.write(arq.toPath(), new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20});
+        confere(Lembrancas.todas().isEmpty(), "arquivo corrompido: caderno vazio, sem travar");
+        confere(new File(arq.getPath() + ".ilegivel").exists(), "arquivo corrompido fica guardado (.ilegivel)");
+        confere(Lembrancas.aprender("eu adoro pizza de calabresa", "", false, hoje + 3) == 1, "depois do corrompido, volta a guardar");
+        confere(new File(arq.getPath() + ".ilegivel").exists(), "o ilegível continua lá depois de gravar");
+
         System.out.println(falhas == 0 ? "TesteLembrancas: tudo certo" : "TesteLembrancas: " + falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
     }

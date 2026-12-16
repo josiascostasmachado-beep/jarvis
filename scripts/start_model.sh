@@ -4,6 +4,7 @@
 # Uso: start_model.sh 1_5b|0_5b|stop|stop_all
 MODELS_DIR="$HOME/jarvis/models"
 LOGS_DIR="$HOME/jarvis/logs"
+mkdir -p "$LOGS_DIR"   # clone novo ainda não tem a pasta e o redirecionamento do log falhava
 TROCAVEIS='^llama-server .*qwen2\.5-1\.5b-instruct'
 
 case "$1" in
