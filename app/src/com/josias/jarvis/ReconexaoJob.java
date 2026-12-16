@@ -34,7 +34,7 @@ public class ReconexaoJob extends JobService {
             if (ligado && JarvisService.instancia == null && DepuracaoSemFio.temShell(app)) {
                 boolean ok = DepuracaoSemFio.iniciarServico(app);
                 Log.i("JarvisAdb", "serviço do Jarvis pelo shell depois de reiniciar: " + ok);
-                if (ok) ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(2);  // o "toque para ligar" do InicioReceiver
+                if (ok) ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(InicioReceiver.NOTIF_LIGAR);  // o "toque para ligar" do InicioReceiver
             }
             jobFinished(p, false);
         });
