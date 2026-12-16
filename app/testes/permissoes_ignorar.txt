@@ -1,0 +1,4 @@
+# Chamadas que pedem uma permissão de propósito ausente no manifesto (a checagem testes/checar_permissoes.py não acusa).
+# Só anote aqui se o código já trata a falta da permissão (try/catch) e o app não fecha sem ela.
+# Formato: Classe.metodo PERMISSAO  # motivo
+#   ex.: WifiManager.getConfiguredNetworks android.permission.ACCESS_FINE_LOCATION  # só lê se tiver, num try/catch
