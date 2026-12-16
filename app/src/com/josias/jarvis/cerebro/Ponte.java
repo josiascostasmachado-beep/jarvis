@@ -74,10 +74,17 @@ public final class Ponte {
 
     // ------------------------------------------------------------------ apps
     /** Pacote do app pelo nome: o mapa fixo primeiro, depois o nome que aparece no lançador. */
+    /** Nomes do app de configurações do sistema (o mesmo pacote no Xiaomi/HyperOS). */
+    static final java.util.Set<String> CONFIGURACOES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "configuracao", "configuracoes", "config", "ajuste", "ajustes", "definicoes", "settings", "configuracoes do celular", "configuracoes do sistema"));
+
     String resolverPacote(String nome) {
         String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
         String p = MAPA_APPS.get(chave);
         if (p != null) return p;
+        String norm = Texto.normalizar(chave).replaceAll("^(?:o|a|os|as) ", "");
+        if ((p = MAPA_APPS.get(norm)) != null) return p;
+        if (CONFIGURACOES.contains(norm)) return "com.android.settings";
         try {
             PackageManager pm = amb.contexto().getPackageManager();
             Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -417,7 +424,9 @@ public final class Ponte {
     /** Pagar, comprar, apagar e afins: só com o toque em "Confirmar", nunca pelo código de voz. */
     static final java.util.regex.Pattern SO_TOQUE = java.util.regex.Pattern.compile(
             "\\b(?:pagar|pague|pagamento|pix|transferir|transferencia|comprar|compre|finalizar compra|"
-            + "fechar pedido|assinar|apagar|excluir|deletar|delete|remover|limpar tudo|ligar para|chamar|sair da conta|desinstalar)\\b");
+            + "fechar pedido|assinar|apagar|excluir|deletar|delete|remover|limpar tudo|ligar para|chamar|sair da conta|desinstalar|"
+            + "lixeira|esvaziar|descartar|limpar dados|limpar armazenamento|limpar conversa|limpar historico|chamada de voz|chamada de video|videochamada|"
+            + "pay|buy|remove|uninstall|erase|trash|discard)\\b");
 
     static boolean sensivel(String rotulo) {
         String n = Texto.normalizar(rotulo);

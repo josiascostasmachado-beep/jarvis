@@ -172,6 +172,13 @@ public class JarvisAcessibilidade extends AccessibilityService {
         return gesto(p, 60);
     }
 
+    /** Toque longo: o dedo parado no ponto por 700 ms. */
+    boolean segurar(int x, int y) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        return gesto(p, 700);
+    }
+
     boolean deslizar(int x1, int y1, int x2, int y2, int ms) {
         Path p = new Path();
         p.moveTo(x1, y1);
@@ -180,14 +187,17 @@ public class JarvisAcessibilidade extends AccessibilityService {
     }
 
     // ------------------------------------------------------------------ texto, interruptores
-    boolean digitar(String texto) {
+    boolean digitar(String texto) { return escreverCampo(texto, false); }
+
+    /** Escreve no campo em foco (ou no primeiro editável): acrescenta, ou troca tudo com {@code substituir}. Campo de senha: recusa. */
+    boolean escreverCampo(String texto, boolean substituir) {
         AccessibilityNodeInfo r = raiz();
         if (r == null) return false;
         AccessibilityNodeInfo campo = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (campo == null || !campo.isEditable()) campo = primeiroEditavel(r, 0);
-        if (campo == null) return false;
+        if (campo == null || campo.isPassword()) return false;  // o Jarvis nunca escreve em campo de senha
         CharSequence atual = campo.getText();
-        String novo = (atual != null && !campo.isShowingHintText() ? atual.toString() : "") + texto;
+        String novo = (!substituir && atual != null && !campo.isShowingHintText() ? atual.toString() : "") + texto;
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, novo);
         return campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);

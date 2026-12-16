@@ -46,6 +46,10 @@ public final class ControleAcessibilidade implements Controle {
 
     @Override public boolean home() { JarvisAcessibilidade a = s(); return a != null && a.global(AccessibilityService.GLOBAL_ACTION_HOME); }
 
+    @Override public boolean segurar(int x, int y) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.segurar(x, y); }
+
+    @Override public boolean substituirTexto(String texto) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.escreverCampo(texto, true); }
+
     @Override public boolean digitar(String texto) { JarvisAcessibilidade a = s(); return a != null && !Confirmacao.bloqueiaTela() && a.digitar(texto); }
 
     @Override public boolean abrir(String pacote) {

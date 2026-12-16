@@ -9,13 +9,15 @@ import org.json.JSONObject;
  */
 public final class Acao {
     public static final String ABRIR_APP = "abrir_app", TOCAR = "tocar", TOCAR_XY = "tocar_xy", DIGITAR = "digitar", ROLAR = "rolar",
-            VOLTAR = "voltar", INICIO = "inicio", ESPERAR = "esperar", ENTER = "enter", CONCLUIR = "concluir";
+            VOLTAR = "voltar", INICIO = "inicio", ESPERAR = "esperar", ENTER = "enter", CONCLUIR = "concluir",
+            LER = "ler", SEGURAR = "segurar";
 
     public String tipo = "";
-    public int indice = -1;              // tocar, digitar (campo opcional)
+    public int indice = -1;              // tocar, segurar, ler, digitar (campo opcional)
     public String texto = "";            // digitar
+    public boolean substituir = false;   // digitar: apaga o que está no campo antes (editar em vez de acrescentar)
     public String app = "";              // abrir_app
-    public String direcao = "";          // rolar: "baixo" ou "cima"
+    public String direcao = "";          // rolar: "baixo", "cima", "esquerda" ou "direita"
     public int segundos = 2;             // esperar (1 a 10)
     public String resposta = "";         // concluir
     public boolean sucesso = true;       // concluir
@@ -62,6 +64,8 @@ public final class Acao {
             case "esperar": case "aguardar": case "wait": case "espere": return ESPERAR;
             case "enter": case "buscar": case "pesquisar": case "submit": return ENTER;
             case "concluir": case "fim": case "done": case "finish": case "finalizar": case "terminar": return CONCLUIR;
+            case "ler": case "ler_texto": case "leia": case "read": return LER;
+            case "segurar": case "toque_longo": case "tocar_e_segurar": case "pressionar": case "long_press": case "long_click": return SEGURAR;
             default: return "";
         }
     }
@@ -82,16 +86,16 @@ public final class Acao {
         try { o = new JSONObject(json); } catch (org.json.JSONException e) { return invalida("JSON inválido: " + e.getMessage()); }
         Acao a = new Acao();
         a.tipo = nome(o.optString("acao", o.optString("action", o.optString("tipo", ""))));
-        if (a.tipo.isEmpty()) return invalida("campo \"acao\" ausente ou desconhecido (use abrir_app, tocar, digitar, rolar, voltar, inicio, esperar, enter ou concluir)");
+        if (a.tipo.isEmpty()) return invalida("campo \"acao\" ausente ou desconhecido (use abrir_app, tocar, segurar, ler, digitar, rolar, voltar, inicio, esperar, enter ou concluir)");
         a.sensivel = o.optBoolean("sensivel", false);
         switch (a.tipo) {
             case ABRIR_APP:
                 a.app = o.optString("app", o.optString("nome", "")).trim();
                 if (a.app.isEmpty()) return invalida("abrir_app precisa do campo \"app\"");
                 break;
-            case TOCAR:
+            case TOCAR: case SEGURAR: case LER:
                 a.indice = inteiro(o.opt("indice"), inteiro(o.opt("index"), -1));
-                if (a.indice < 1) return invalida("tocar precisa do campo \"indice\" (o número entre colchetes)");
+                if (a.indice < 1) return invalida(a.tipo + " precisa do campo \"indice\" (o número entre colchetes)");
                 break;
             case TOCAR_XY:
                 a.x = inteiro(o.opt("x"), -1); a.y = inteiro(o.opt("y"), -1);
@@ -103,12 +107,15 @@ public final class Acao {
                 if (!o.has("texto") || JSONObject.NULL.equals(o.opt("texto"))) return invalida("digitar precisa do campo \"texto\"");
                 a.texto = o.optString("texto");
                 a.indice = inteiro(o.opt("indice"), -1);
+                a.substituir = o.optBoolean("substituir", o.optBoolean("apagar_antes", false));
                 break;
             case ROLAR: {
                 String d = Texto.normalizar(o.optString("direcao", o.optString("direction", "baixo")));
                 if (d.equals("baixo") || d.equals("down") || d.equals("descer") || d.equals("desce")) a.direcao = "baixo";
                 else if (d.equals("cima") || d.equals("up") || d.equals("subir") || d.equals("sobe")) a.direcao = "cima";
-                else return invalida("rolar precisa de \"direcao\": baixo ou cima");
+                else if (d.equals("esquerda") || d.equals("left")) a.direcao = "esquerda";
+                else if (d.equals("direita") || d.equals("right")) a.direcao = "direita";
+                else return invalida("rolar precisa de \"direcao\": baixo, cima, esquerda ou direita");
                 break;
             }
             case ESPERAR:
@@ -129,8 +136,10 @@ public final class Acao {
         switch (tipo) {
             case ABRIR_APP: return "abrir_app " + app;
             case TOCAR: return "tocar [" + indice + "]";
+            case SEGURAR: return "segurar [" + indice + "]";
+            case LER: return "ler [" + indice + "]";
             case TOCAR_XY: return "tocar_xy (" + x + "," + y + ") " + alvo;
-            case DIGITAR: return "digitar \"" + texto + "\"" + (indice > 0 ? " no campo [" + indice + "]" : "");
+            case DIGITAR: return (substituir ? "reescrever \"" : "digitar \"") + texto + "\"" + (indice > 0 ? " no campo [" + indice + "]" : "");
             case ROLAR: return "rolar " + direcao;
             case ESPERAR: return "esperar " + segundos + "s";
             default: return tipo;

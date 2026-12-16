@@ -38,6 +38,19 @@ O que **faltava**: encadear passos. Cada comando de tela era isolado, sem o mode
 
 **Segurança**: o prompt diz que texto da tela é dado, nunca ordem; campos de senha nunca são lidos nem preenchidos; celular bloqueado ou acessibilidade desligada interrompem o agente.
 
+## 2b. Abrir, ler, entrar e editar (PR seguinte)
+
+- **Ações novas** (`Acao`): `ler` (traz o texto inteiro de um item cortado no resumo, até 1.500 caracteres; não conta como passo parado), `segurar` (toque longo, 0,7 s), `digitar` com `"substituir":true` (apaga o campo e escreve: editar nome, nota, legenda) e `rolar` para `esquerda`/`direita` (abas, fotos, stories).
+- **Senha**: `JarvisAcessibilidade.escreverCampo` recusa campo de senha mesmo quando o modelo digita sem dar o índice.
+- **Rotas**: "abre X e …" vai para o agente antes do resumo das notificações ("abre o Gmail e lê o último email"); verbos novos (tira, grava, edita, muda, troca, mexe…); "<verbo> … no/na/da <app>" ("apaga a última foto da galeria", "desliga o Bluetooth nas configurações"), sem pegar música ("toca … no Spotify") nem ligação ("liga pra … no WhatsApp").
+- **Configurações**: "Configurações", "Ajustes", "Definições" abrem `com.android.settings` (o mesmo no Xiaomi/HyperOS); artigo na frente ("as configurações") não atrapalha.
+- **Confirmação ampliada** (`AgenteTela.confirmacao`), só pelo botão Confirmar (código de voz não vale):
+  - conta e segurança: sair/desconectar, senha, PIN, biometria, bloqueio de tela, permitir/permissão, restaurar/redefinir, depuração, desenvolvedor, fontes desconhecidas, encontrar dispositivo, esquecer, bloquear, denunciar, cancelar assinatura;
+  - interruptores de acessibilidade, localização, VPN e modo avião (desligar a acessibilidade mata o próprio Jarvis);
+  - lixeira, esvaziar, limpar dados/conversa, chamadas de voz e vídeo (em `Ponte.SO_TOQUE`, vale também para "toca em …");
+  - **app de banco/carteira** (pelo pacote: Nubank, Inter, Itaú, Bradesco, Caixa, BB, PicPay, Mercado Pago, PayPal…): Continuar, Confirmar, Concluir, Avançar, OK, Transferir, Enviar e o Enter.
+  - Envio de mensagem continua aceitando o código de voz, como antes.
+
 ## 3. O que testar no celular
 
 Pré-requisitos: acessibilidade do Jarvis ligada; provedor configurado; depuração sem fio pareada (só para tela sem texto).
@@ -45,6 +58,9 @@ Pré-requisitos: acessibilidade do Jarvis ligada; provedor configurado; depuraç
 1. "Jarvis, abre o Mercado Livre e procura furadeira" → abre, toca na busca, digita, aperta buscar, e conclui falando o que achou.
 2. "Jarvis, abre a configuração e liga o Bluetooth" → entra em Bluetooth/Dispositivos e liga o interruptor.
 3. "Jarvis, abre o Instagram e me lê a última DM" → abre as mensagens e fala a última (não responde nada).
+3b. "Safira, abre o WhatsApp e lê a última mensagem" → entra na conversa de cima e lê a mensagem inteira (sem tocar em Enviar).
+3c. "Safira, entra nas Configurações e liga o Wi-Fi" → abre Configurações, entra em Wi-Fi e liga o interruptor, sem cartão.
+3d. "Safira, muda meu nome no Instagram" → edita o campo (apaga e escreve); o "Concluído" final não pede cartão, mas "Sair" ou "Permitir" pedem.
 4. Peça algo que termine em **Comprar/Pagar/Enviar/Publicar**: o cartão deve aparecer **antes** do toque; Confirmar continua, Cancelar não toca.
 5. No meio de um pedido: "Jarvis, para" → deve parar em menos de ~2 s.
 6. Abra um jogo e peça "toca em Jogar": deve usar a imagem (precisa de provedor com visão).

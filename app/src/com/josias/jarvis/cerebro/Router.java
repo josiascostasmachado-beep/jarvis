@@ -101,6 +101,9 @@ public final class Router {
         Rota avisos = Avisos.rota(query);
         if (avisos != null) return avisos;
 
+        // "abre o Gmail e lê o último email": pediu para abrir o app, então é o agente de tela, não o resumo das notificações
+        if (ABRE_E_FAZ.matcher(semCortesia(q)).find()) return comandoDeAgente(query);
+
         // lista de tarefas antes do resto: "cria uma tarefa de abrir o Spotify" não é "abrir_app"
         if (Tarefas.ehComando(query)) return new Rota("acao:tarefa");
 
@@ -156,7 +159,14 @@ public final class Router {
             + "le|leia|ler|mostra|mostre|manda|mande|envia|envie|toca|toque|clica|clique|aperta|aperte|abre|abra|entra|entre|coloca|ponha|muda|mude|"
             + "configura|configure|compra|compre|adiciona|adicione|segue|curte|responde|responda|escreve|escreva|digita|digite|fecha|feche|ve|veja|"
             + "confere|confira|checa|verifica|verifique|acha|ache|encontra|encontre|salva|baixa|instala|cria|crie|apaga|exclui|posta|publica|compartilha|"
-            + "diz|fala|conta|resume|aumenta|diminui|sobe|desce|escolhe|escolha|seleciona|selecione|faz|faca|loga|logue|paga|pague|transfere|transfira|cadastra|cadastre|marca|desmarca|copia|cola";
+            + "diz|fala|conta|resume|aumenta|diminui|sobe|desce|escolhe|escolha|seleciona|selecione|faz|faca|loga|logue|paga|pague|transfere|transfira|cadastra|cadastre|marca|desmarca|copia|cola|"
+            + "mexe|mexa|tira|tire|grava|grave|edita|edite|altera|altere|troca|troque|renomeia|renomeie|anota|anote|pausa|pula|olha|olhe|pega|limpa|limpe|arquiva|deleta|exclua|ativa|desliga";
+    /** "apaga a última foto da galeria", "desliga o Bluetooth nas configurações": verbo no começo e o app no fim. Sem "toca" (música)
+     *  nem "liga pra" (ligação), que têm rotas próprias. O app precisa ser conhecido ({@link #ehApp}). */
+    private static final Pattern VERBO_NO_APP = Pattern.compile(
+            "^(?:le|leia|ler|ve|veja|mostra|mostre|confere|confira|checa|verifica|verifique|apaga|apague|exclui|exclua|deleta|edita|edite|muda|mude|altera|altere|"
+            + "troca|troque|ativa|ative|desativa|desative|liga(?!\\s+(?:pra|para|pro)\\b)|ligue(?!\\s+(?:pra|para|pro)\\b)|desliga|desligue|marca|desmarca|responde|responda|"
+            + "escreve|escreva|anota|anote|renomeia|renomeie|adiciona|adicione|salva|salve|arquiva|curte|tira|tire)\\b.*\\s(?:no|na|nos|nas|do|da|dos|das|em|pelo|pela)\\s+(?:app\\s+(?:do|da)\\s+)?(.+)$");
     /** "abre X e <verbo> ...": abrir o app e fazer algo nele. */
     private static final Pattern ABRE_E_FAZ = Pattern.compile(
             "^(?:abre|abra|abri|abrir|entra|entre|vai|va|acessa|acesse)\\s+(?:no |na |em |para o |para a |pro |pra |o |a )?(.+?)\\s+e\\s+(?:depois\\s+|entao\\s+|la\\s+)?(?:me\\s+|ai\\s+|la\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");
@@ -165,10 +175,11 @@ public final class Router {
     /** "no instagram me lê a última DM". */
     private static final Pattern NO_APP_FAZ = Pattern.compile("^(?:no|na|do|da)\\s+(.+?)[ ,]+(?:me\\s+|ai\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");
     private static final Pattern PREFIXO_AGENTE = Pattern.compile("^(?:agente(?: de tela)?|controla o celular|usa o celular|mexe no celular)\\s*[:,]?\\s+(.+)$");
-    private static final String[] APPS_EXTRAS = {"configuracao", "configuracoes", "ajustes", "google", "olx", "ifood", "uber", "99", "amazon", "bluetooth", "camera", "galeria", "play store"};
+    private static final String[] APPS_EXTRAS = {"configuracao", "configuracoes", "ajustes", "google", "olx", "ifood", "uber", "99", "amazon", "bluetooth", "camera", "galeria", "play store",
+            "notas", "calendario", "agenda", "relogio", "contatos", "fotos", "arquivos", "mensagens", "nubank", "zap", "whats", "linkedin", "pinterest", "waze", "x", "twitter", "kwai", "discord"};
 
     private static boolean ehApp(String nome) {
-        nome = nome.replaceAll("^(?:o |a )", "").trim();
+        nome = nome.replaceAll("^(?:o |a |os |as )", "").replaceAll("\\s+(?:ai|agora|pra mim|para mim)$", "").trim();
         if (Ponte.MAPA_APPS.containsKey(nome)) return true;
         for (String e : APPS_EXTRAS) if (nome.equals(e)) return true;
         return false;
@@ -183,6 +194,7 @@ public final class Router {
             Matcher m = PROCURA_NO_APP.matcher(q);
             if (m.find() && ehApp(m.group(2).trim())) agente = true;
             else if ((m = NO_APP_FAZ.matcher(q)).find() && ehApp(m.group(1).trim())) agente = true;
+            else if ((m = VERBO_NO_APP.matcher(q)).find() && ehApp(m.group(1).trim())) agente = true;
         }
         if (!agente) return null;
         Rota r = new Rota("acao:agente");
