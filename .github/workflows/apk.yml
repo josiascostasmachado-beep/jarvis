@@ -98,8 +98,25 @@ jobs:
         run: |
           set -euo pipefail
           TAG=apk-mais-recente
+          TMP="apk-novo-${GITHUB_SHA::7}"
+          REPO_API="repos/$GITHUB_REPOSITORY"
           cp app/build/jarvis.apk jarvis.apk
+          NOTAS="Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC (versionCode $(( $(git log -1 --format=%ct) / 60 ))). Assinatura: ${ASSINATURA:-desconhecida}. No celular: toque em jarvis.apk para baixar e instalar, ou peça \"Jarvis, atualiza\"."
+          # 1) publica a versão nova numa Release provisória (a antiga continua no ar, sem 404). Sobras de execuções que falharam saem antes.
+          for velha in $(gh api "$REPO_API/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("apk-novo-")) | .tag_name'); do
+            gh release delete "$velha" --yes --cleanup-tag || true
+          done
+          gh release create "$TMP" jarvis.apk --target "$GITHUB_SHA" --latest=false \
+            --title "Jarvis: APK mais recente" --notes "$NOTAS"
+          # a nova só vale se o APK publicado é o mesmo que foi compilado
+          gh release download "$TMP" -p jarvis.apk -D /tmp/conferir --clobber
+          cmp /tmp/conferir/jarvis.apk jarvis.apk
+          ID=$(gh api "$REPO_API/releases/tags/$TMP" --jq .id)
+          # 2) só agora apaga a antiga e 3) dá à nova o nome fixo (a janela sem Release cai de ~1 min para ~1 s)
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" jarvis.apk --target "$GITHUB_SHA" --latest \
-            --title "Jarvis: APK mais recente" \
-            --notes "Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC (versionCode $(( $(git log -1 --format=%ct) / 60 ))). Assinatura: ${ASSINATURA:-desconhecida}. No celular: toque em jarvis.apk para baixar e instalar, ou peça \"Jarvis, atualiza\"."
+          for tentativa in 1 2 3 4 5; do
+            if gh api -X PATCH "$REPO_API/releases/$ID" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f make_latest=true >/dev/null; then OK=1; break; fi
+            sleep 3
+          done
+          [ "${OK:-0}" = 1 ] || { echo "::error::não consegui renomear a Release $TMP para $TAG (o APK novo está nela)"; exit 1; }
+          gh api "$REPO_API/git/ref/tags/$TMP" >/dev/null 2>&1 && gh api -X DELETE "$REPO_API/git/refs/tags/$TMP" || true
