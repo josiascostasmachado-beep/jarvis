@@ -69,6 +69,9 @@ public class MainActivity extends Activity {
     private LinearLayout linhaPresets;
     private long pedidoLigarEm = 0, pedidoDesligarEm = 0;
     private boolean atualizandoEscuta = false;
+    private ScrollView rolagem;
+    /** Cartões pelo título: o guia rola a tela até o cartão de cada item. */
+    private final java.util.Map<String, LinearLayout> cartoes = new java.util.HashMap<>();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -80,7 +83,7 @@ public class MainActivity extends Activity {
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
         raiz.setPadding(dp(18), dp(22), dp(18), dp(28));
-        ScrollView rolagem = new ScrollView(this);
+        rolagem = new ScrollView(this);
         rolagem.setBackgroundColor(FUNDO);
         rolagem.addView(raiz);
         setContentView(rolagem);
@@ -88,6 +91,9 @@ public class MainActivity extends Activity {
         TextView titulo = texto("Jarvis", 30, TEXTO);
         titulo.setTypeface(Typeface.DEFAULT_BOLD);
         raiz.addView(titulo);
+
+        // ---- guia: o que falta configurar, item por item, com atalho para cada um
+        montarGuia(raiz);
 
         // ---- ativação
         LinearLayout ativ = cartao(raiz, "Ativação");
@@ -272,6 +278,213 @@ public class MainActivity extends Activity {
         if (getIntent() != null && getIntent().getBooleanExtra("atualizar", false)) ui.post(this::verificarAtualizacao);
     }
 
+    // ------------------------------------------------------------------ guia de configuração (o que falta, num lugar só)
+    private static final String GUIA_TITULO = "Guia de configuração";
+    private TextView guiaResumo;
+    private LinearLayout guiaLista;
+    private Button guiaMostrarProntos;
+    private boolean guiaVerProntos = false;
+    private String guiaAssinatura = "";
+    /** Início automático do HyperOS: null = não dá para conferir (lido no onResume, não a cada segundo). */
+    private Boolean inicioAutomatico;
+
+    private void montarGuia(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, GUIA_TITULO);
+        guiaResumo = texto("", 17, TEXTO);
+        guiaResumo.setTypeface(Typeface.DEFAULT_BOLD);
+        c.addView(guiaResumo, cheio(dp(6)));
+        c.addView(texto("Toque num item para ir direto até onde ele se resolve. Nada secreto aparece aqui: "
+                + "só se a chave, o token e o PIN estão guardados ou não.", 12, SUAVE), cheio(dp(4)));
+        guiaLista = new LinearLayout(this);
+        guiaLista.setOrientation(LinearLayout.VERTICAL);
+        c.addView(guiaLista, cheio(dp(6)));
+        guiaMostrarProntos = botao("", false);
+        guiaMostrarProntos.setOnClickListener(v -> { guiaVerProntos = !guiaVerProntos; guiaAssinatura = ""; mostrarGuia(JarvisService.instancia); });
+        c.addView(guiaMostrarProntos, cheio(dp(12)));
+    }
+
+    /** Lê o estado do celular (só sim/não; nunca a chave, o token ou o PIN). */
+    private com.josias.jarvis.cerebro.Guia.Estado estadoGuia(JarvisService s) {
+        com.josias.jarvis.cerebro.Guia.Estado e = new com.josias.jarvis.cerebro.Guia.Estado();
+        e.ligado = s != null;
+        e.microfone = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        e.sobrepor = Settings.canDrawOverlays(this);
+        e.acessibilidade = JarvisAcessibilidade.instancia != null;
+        e.bateria = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
+        e.notificacoes = ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).areNotificationsEnabled();
+        String ouvinte = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        e.leitor = ouvinte != null && ouvinte.contains(getPackageName());
+        e.uso = temAcessoAoUso();
+        e.arquivos = android.os.Environment.isExternalStorageManager();
+        e.xiaomi = ehXiaomi();
+        e.inicioAutomatico = inicioAutomatico;
+        e.usoApi = api.getString("uso", "local");
+        e.provedor = api.getString("nome", "");
+        e.temUrl = !api.getString("url", "").trim().isEmpty();
+        e.temChave = !api.getString("chave", "").trim().isEmpty();
+        String como = api.getString("como_chave", "").trim().toLowerCase(java.util.Locale.ROOT);
+        e.semChavePorEscolha = como.equals("nenhum") || como.equals("nenhuma") || como.equals("none") || como.equals("-");
+        e.gravouSafira = s != null ? s.temGravacaoChamada() : new java.io.File(getFilesDir(), "jarvis_modelos.bin").length() > 0;
+        e.pareado = com.josias.jarvis.adb.DepuracaoSemFio.pareado(this);
+        e.conectadoAdb = com.josias.jarvis.adb.DepuracaoSemFio.conectado();
+        e.shizuku = com.josias.jarvis.adb.ShizukuReserva.pronto();
+        e.temToken = Atualizacao.temToken(this);
+        e.temPin = com.josias.jarvis.cerebro.Desbloqueio.temPin();
+        e.temVozDono = com.josias.jarvis.cerebro.Desbloqueio.temVoz();
+        e.pinFalhou = com.josias.jarvis.cerebro.Desbloqueio.pinFalhou();
+        e.codigoVoz = com.josias.jarvis.cerebro.CodigoVoz.ativo();
+        return e;
+    }
+
+    private void mostrarGuia(JarvisService s) {
+        if (guiaResumo == null) return;
+        java.util.List<com.josias.jarvis.cerebro.Guia.Item> itens;
+        try {
+            itens = com.josias.jarvis.cerebro.Guia.itens(estadoGuia(s));
+        } catch (RuntimeException ex) {   // o guia nunca derruba a tela
+            guiaResumo.setText("Não consegui ler o estado agora.");
+            guiaResumo.setTextColor(AMBAR);
+            return;
+        }
+        String ass = com.josias.jarvis.cerebro.Guia.assinatura(itens) + guiaVerProntos;
+        if (ass.equals(guiaAssinatura)) return;   // nada mudou: não refaz a lista (evita piscar)
+        guiaAssinatura = ass;
+
+        int fe = com.josias.jarvis.cerebro.Guia.faltando(itens, com.josias.jarvis.cerebro.Guia.Nivel.ESSENCIAL);
+        int fr = com.josias.jarvis.cerebro.Guia.faltando(itens, com.josias.jarvis.cerebro.Guia.Nivel.RECOMENDADO);
+        guiaResumo.setText(com.josias.jarvis.cerebro.Guia.resumo(itens));
+        guiaResumo.setTextColor(fe > 0 ? AMBAR : fr > 0 ? CIAN : VERDE);
+
+        guiaLista.removeAllViews();
+        int prontos = 0;
+        com.josias.jarvis.cerebro.Guia.Nivel grupo = null;
+        for (com.josias.jarvis.cerebro.Guia.Item i : itens) {
+            boolean pronto = Boolean.TRUE.equals(i.ok);
+            if (pronto) prontos++;
+            if (pronto && !guiaVerProntos) continue;
+            if (i.nivel != grupo) {
+                grupo = i.nivel;
+                String nome = grupo == com.josias.jarvis.cerebro.Guia.Nivel.ESSENCIAL ? "Essencial"
+                        : grupo == com.josias.jarvis.cerebro.Guia.Nivel.RECOMENDADO ? "Recomendado" : "Opcional";
+                TextView g = texto(nome, 12, SUAVE);
+                g.setTypeface(Typeface.DEFAULT_BOLD);
+                g.setAllCaps(true);
+                guiaLista.addView(g, cheio(dp(12)));
+            }
+            guiaLista.addView(linhaGuia(i), cheio(dp(8)));
+        }
+        if (guiaLista.getChildCount() == 0) guiaLista.addView(texto("Nada faltando.", 14, VERDE), cheio(dp(8)));
+        guiaMostrarProntos.setText(guiaVerProntos ? "Esconder o que já está pronto" : "Mostrar o que já está pronto (" + prontos + ")");
+        guiaMostrarProntos.setVisibility(prontos > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private View linhaGuia(com.josias.jarvis.cerebro.Guia.Item i) {
+        LinearLayout linha = new LinearLayout(this);
+        linha.setOrientation(LinearLayout.HORIZONTAL);
+        linha.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout textos = new LinearLayout(this);
+        textos.setOrientation(LinearLayout.VERTICAL);
+        int cor = i.ok == null ? AMBAR : i.ok ? VERDE : i.nivel == com.josias.jarvis.cerebro.Guia.Nivel.ESSENCIAL ? VERMELHO : AMBAR;
+        TextView t = texto(i.marca() + "  " + i.titulo, 15, cor);
+        textos.addView(t);
+        textos.addView(texto(i.detalhe, 12, SUAVE));
+        linha.addView(textos, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!Boolean.TRUE.equals(i.ok)) {
+            Button b = botao(i.botao, false);
+            b.setTextSize(13);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setPadding(dp(14), dp(4), dp(14), dp(4));
+            b.setOnClickListener(v -> executarGuia(i.id));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(8);
+            linha.addView(b, lp);
+        }
+        linha.setOnClickListener(v -> executarGuia(i.id));
+        return linha;
+    }
+
+    /** Leva até o lugar certo de cada item: a tela do sistema ou o cartão desta tela. */
+    private void executarGuia(String id) {
+        switch (id) {
+            case com.josias.jarvis.cerebro.Guia.MICROFONE: pedirPermissaoGuia(Manifest.permission.RECORD_AUDIO); break;
+            case com.josias.jarvis.cerebro.Guia.SOBREPOR:
+                abrirTela(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); break;
+            case com.josias.jarvis.cerebro.Guia.ACESSIBILIDADE: abrirTela(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); break;
+            case com.josias.jarvis.cerebro.Guia.BATERIA: pedirSemRestricaoDeBateria(); break;
+            case com.josias.jarvis.cerebro.Guia.INICIO_AUTOMATICO: abrirInicioAutomatico(); break;
+            case com.josias.jarvis.cerebro.Guia.LIGADO: irPara("Ativação"); break;
+            case com.josias.jarvis.cerebro.Guia.SAFIRA: irPara(JarvisService.instancia == null ? "Ativação" : "Chamar a Safira"); break;
+            case com.josias.jarvis.cerebro.Guia.CEREBRO: irPara("Cérebro da conversa"); break;
+            case com.josias.jarvis.cerebro.Guia.NOTIFICACOES:
+                if (android.os.Build.VERSION.SDK_INT >= 33 && !jaPediu(Manifest.permission.POST_NOTIFICATIONS)) pedirPermissaoGuia(Manifest.permission.POST_NOTIFICATIONS);
+                else abrirTela(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                break;
+            case com.josias.jarvis.cerebro.Guia.LEITOR: abrirTela(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
+            case com.josias.jarvis.cerebro.Guia.USO: abrirTela(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); break;
+            case com.josias.jarvis.cerebro.Guia.DEPURACAO: irPara("Depuração sem fio"); break;
+            case com.josias.jarvis.cerebro.Guia.TOKEN: irPara("Atualizar o Jarvis"); break;
+            case com.josias.jarvis.cerebro.Guia.ARQUIVOS: pedirAcessoAosArquivos(); break;
+            case com.josias.jarvis.cerebro.Guia.DESBLOQUEIO: irPara("Desbloqueio por voz"); break;
+            case com.josias.jarvis.cerebro.Guia.CODIGO: irPara("Código de voz"); break;
+            default: break;
+        }
+    }
+
+    /** Rola até o cartão e pisca a borda dele por um instante. */
+    private void irPara(String titulo) {
+        LinearLayout c = cartoes.get(titulo);
+        if (c == null || rolagem == null) return;
+        rolagem.smoothScrollTo(0, Math.max(0, c.getTop() - dp(8)));
+        android.graphics.drawable.Drawable fundo = c.getBackground();
+        if (fundo instanceof GradientDrawable) {
+            GradientDrawable g = (GradientDrawable) fundo;
+            g.setStroke(dp(2), CIAN);
+            ui.postDelayed(() -> g.setStroke(0, Color.TRANSPARENT), 1600);
+        }
+    }
+
+    private void abrirTela(Intent it) {
+        try {
+            startActivity(it);
+        } catch (RuntimeException e) {   // tela que este Android não tem: cai nos ajustes do app
+            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+            catch (RuntimeException e2) { android.widget.Toast.makeText(this, "Não consegui abrir essa tela.", android.widget.Toast.LENGTH_SHORT).show(); }
+        }
+    }
+
+    private boolean jaPediu(String permissao) { return getSharedPreferences("guia", MODE_PRIVATE).getBoolean("pediu_" + permissao, false); }
+
+    /** Pede a permissão; se o Android já não mostra mais o pedido (recusada de vez), abre os ajustes do app. */
+    private void pedirPermissaoGuia(String permissao) {
+        if (jaPediu(permissao) && !shouldShowRequestPermissionRationale(permissao)) {
+            android.widget.Toast.makeText(this, "Libere em Permissões, nos ajustes do app.", android.widget.Toast.LENGTH_LONG).show();
+            abrirTela(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        getSharedPreferences("guia", MODE_PRIVATE).edit().putBoolean("pediu_" + permissao, true).apply();
+        requestPermissions(new String[]{permissao}, 11);
+    }
+
+    private static boolean ehXiaomi() {
+        String m = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+        return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco");
+    }
+
+    /** HyperOS/MIUI guarda o "início automático" na operação 10008 do AppOps. É escondida: se o sistema não deixar ler,
+     *  devolve null e o guia diz que não dá para conferir (nunca chuta). */
+    private Boolean lerInicioAutomatico() {
+        if (!ehXiaomi()) return null;
+        try {
+            android.app.AppOpsManager ops = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            java.lang.reflect.Method m = android.app.AppOpsManager.class.getMethod("checkOpNoThrow", int.class, int.class, String.class);
+            Object r = m.invoke(ops, 10008, android.os.Process.myUid(), getPackageName());
+            return r instanceof Integer ? (Integer) r == android.app.AppOpsManager.MODE_ALLOWED : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ atualizar o Jarvis pela Release
     private TextView estadoAtualizacao;
     private EditText campoToken;
@@ -429,6 +642,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        inicioAutomatico = lerInicioAutomatico();   // volta da tela do HyperOS: confere de novo
+        guiaAssinatura = "";
         mostrarDesbloqueio();
         ui.post(atualizar);
     }
@@ -468,6 +683,7 @@ public class MainActivity extends Activity {
             escuta.setChecked(s != null && !s.escutaEstaPausada());
             atualizandoEscuta = false;
             permissoes.setText(textoPermissoes());
+            mostrarGuia(s);
             mostrarDepuracao();
             mostrarAtualizacao();
             mostrarChamada(s);
@@ -1152,6 +1368,7 @@ public class MainActivity extends Activity {
         t.setLetterSpacing(0.08f);
         c.addView(t, cheio(0));
         raiz.addView(c, cheio(dp(16)));
+        cartoes.put(titulo, c);
         return c;
     }
 
