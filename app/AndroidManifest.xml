@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- lembretes e alarmes por voz na hora certa (Despertador): USE_EXACT_ALARM vale do Android 13 em diante (app de
+         alarme, liberada ao instalar); no 12 é a SCHEDULE_EXACT_ALARM. Tela cheia do alarme por cima do bloqueio. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- ler os áudios e fotos que o WhatsApp baixou (Android/media/com.whatsapp); o Jorge libera em "Acesso a todos os arquivos" -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- religar a depuração sem fio sozinho (adb_wifi_enabled). Só o shell concede: o próprio Jarvis se dá na primeira
@@ -90,6 +95,20 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- lembretes e alarmes: hora do AlarmManager e botões da notificação (Desligar, Soneca); só o próprio app chama -->
+        <receiver android:name=".LembreteReceiver" android:exported="false" />
+
+        <!-- tela do alarme tocando, por cima do bloqueio (não desbloqueia) -->
+        <activity
+            android:name=".AlarmeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- atualizar sozinho: verificação a cada 6 h (só avisa) e resposta do instalador do Android (reserva) -->
         <service
