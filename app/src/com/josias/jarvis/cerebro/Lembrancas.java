@@ -176,6 +176,12 @@ public final class Lembrancas {
             return Caderno.de(new String(cofre.abrir(Armazem.lerTudo(in)), StandardCharsets.UTF_8));
         } catch (Exception e) {
             aviso("não consegui abrir as lembranças: " + e);
+            // guarda o arquivo ilegível: a próxima gravação sobrescreveria o caderno cifrado sem volta
+            try {
+                File ruim = new File(f.getPath() + ".ilegivel");
+                if (ruim.exists()) ruim.delete();
+                f.renameTo(ruim);
+            } catch (Exception ignorada) { }
             return new Caderno();
         }
     }

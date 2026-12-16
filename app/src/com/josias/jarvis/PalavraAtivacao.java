@@ -19,13 +19,20 @@ import java.util.ArrayList;
 import java.util.Collections;
 
 /**
- * Palavra de ativação offline ("hey Jarvis") com o pipeline do openWakeWord, sem transcrição:
- * melspectrograma -> embedding (96) -> classificador. Quadros de 80 ms (1280 amostras a 16 kHz).
+ * Palavra de ativação offline ("Safira") com o pipeline do openWakeWord, sem transcrição:
+ * melspectrograma -> embedding (96) -> comparação (DTW) com as gravações do próprio Jorge dizendo a palavra.
+ * Sem gravações não há com o que comparar e nada dispara: a tela do app grava (JarvisService.gravarChamada). Quadros de 80 ms (1280 amostras a 16 kHz).
  * Um VAD de energia barra o pipeline em silêncio. Nada de áudio vai a disco ou à rede; os últimos 2 s
  * de cada ativação ficam num buffer circular em memória (para a futura verificação de voz).
  */
 public class PalavraAtivacao {
     public interface Ouvinte { void aoDetectar(float pontuacao); }
+    /** Linhas curtas para o diagnóstico na tela do app (o que ouviu e por que disparou ou não). */
+    public interface Diag { void anotar(String linha); }
+    public volatile Diag diag;
+    private void anotar(String s) { Diag d = diag; if (d != null) d.anotar(s); else Log.i(JarvisService.TAG, "diag: " + s); }
+    public volatile float ultimaDistancia = Float.NaN;
+    public volatile long ultimaDeteccaoEm = 0;  // System.currentTimeMillis()
 
     static final int TAXA = 16000, QUADRO = 1280, CONTEXTO = 480;
     static final int HANGOVER = 20;  // quadros (1,6 s) mantidos ligados depois da última energia
@@ -209,6 +216,8 @@ public class PalavraAtivacao {
                     float dur = lastV * 0.02f, z = zn > 0 ? (float) (zsum / zn) : 0f;
                     ultDur = dur; ultZcr = z;
                     boolean okDur = dur >= durMin && dur <= durMax, okEsp = z >= zcrMin && z <= zcrMax;
+                    if (!okDur || !okEsp) anotar(String.format(java.util.Locale.ROOT, "som de %.1f s (timbre %.2f): ignorado, %s", dur, z,
+                            !okDur ? (dur < durMin ? "curto demais" : "longo demais (diga só o nome e espere vibrar)") : "timbre fora da faixa"));
                     if (okDur && okEsp) {
                         passouGate++;
                         long t0 = System.nanoTime();
@@ -249,6 +258,10 @@ public class PalavraAtivacao {
             quadrosAtivos++;
             ativoChunks++;
             silencio = forte ? 0 : silencio + 1;
+            if (cadastrando && forte) {
+                int cz = 0; for (int i = 1; i < CHUNK; i++) if ((c[i] >= 0) != (c[i - 1] >= 0)) cz++;
+                cadZsum += cz / (double) (CHUNK - 1); cadZn++;
+            }
             System.arraycopy(c, 0, pend, npend, CHUNK); npend += CHUNK;
             if (npend >= QUADRO) {
                 long t0 = System.nanoTime();
@@ -284,6 +297,9 @@ public class PalavraAtivacao {
     public volatile boolean cadastrando = false, negativo = false;
     public volatile int rejeitadas = 0;
     public final ArrayList<Float> negMins = new ArrayList<>();
+    // duração e timbre (ZCR) de cada gravação: ajustam o filtro de antes do pipeline à voz dele dizendo a palavra
+    private final ArrayList<Float> cadDur = new ArrayList<>(), cadZcr = new ArrayList<>();
+    private double cadZsum = 0; private int cadZn = 0;
     private java.io.File arqModelos() { return new java.io.File(ctx.getFilesDir(), "jarvis_modelos.bin"); }
 
     private final float[] mu = new float[96], sg = new float[96];
@@ -342,7 +358,7 @@ public class PalavraAtivacao {
         } catch (Exception e) { Log.w(JarvisService.TAG, "salvar: " + e); }
     }
 
-    public synchronized void limparModelos() { modelos.clear(); negMins.clear(); negSeqs.clear(); temStats = false; modelosT = new ArrayList<>(); rejeitadas = 0; arqModelos().delete(); }
+    public synchronized void limparModelos() { cadDur.clear(); cadZcr.clear(); modelos.clear(); negMins.clear(); negSeqs.clear(); temStats = false; modelosT = new ArrayList<>(); rejeitadas = 0; arqModelos().delete(); }
 
     private float[] embedding(short[] q) throws Exception {
         float[] e = processarQuadro(q);
@@ -399,6 +415,8 @@ public class PalavraAtivacao {
                 }
                 if (len < 4) rejCurto++;
                 if (len >= 4 && len <= 24) {
+                    cadDur.add((b - a + 1) * 0.08f);
+                    if (cadZn > 0) cadZcr.add((float) (cadZsum / cadZn));
                     float[][] m = new float[len][];
                     for (int i = 0; i < len; i++) m[i] = seq.get(a + i);
                     synchronized (this) { modelos.add(m); }
@@ -407,12 +425,40 @@ public class PalavraAtivacao {
             }
         } else if (negativo && seq.size() >= 4) {
             negSeqs.add(seq.toArray(new float[0][]));
+        } else if (!negativo && !calibracao && !ignorar) {
+            if (modelosT.isEmpty()) anotar("ouvi um som, mas a palavra não foi gravada: toque em Gravar \"Safira\" no app");
+            else if (minTrecho >= 9f) anotar("som curto demais para conferir");
+            else if (minTrecho > limiar) anotar(String.format(java.util.Locale.ROOT, "não era a palavra: distância %.2f (precisa até %.2f)", minTrecho, limiar));
         }
+        cadZsum = 0; cadZn = 0;
         seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
         resetarPipeline();
     }
 
-    public void iniciarCadastro() { rejeitadas = 0; rejCurto = 0; rejLongo = 0; cortadas = 0; cadastrando = true; }
+    public void iniciarCadastro() { rejeitadas = 0; rejCurto = 0; rejLongo = 0; cortadas = 0; cadDur.clear(); cadZcr.clear(); cadZsum = 0; cadZn = 0; cadastrando = true; }
+
+    /** Abre o filtro de duração/timbre para caber as gravações dele (com folga); nunca fecha além do padrão.
+     *  Devolve {durMin, durMax, zcrMin, zcrMax}. */
+    public synchronized float[] ajustarGate() {
+        float[] g = gateDasAmostras(cadDur, cadZcr, new float[]{durMin, durMax, zcrMin, zcrMax});
+        durMin = g[0]; durMax = g[1]; zcrMin = g[2]; zcrMax = g[3];
+        return g;
+    }
+
+    public static float[] gateDasAmostras(java.util.List<Float> durs, java.util.List<Float> zcrs, float[] atual) {
+        float[] g = atual.clone();
+        if (!durs.isEmpty()) {
+            float mn = Collections.min(durs), mx = Collections.max(durs);
+            g[0] = Math.max(0.15f, Math.min(g[0], mn * 0.7f));
+            g[1] = Math.min(2.5f, Math.max(g[1], mx * 1.3f + 0.1f));
+        }
+        if (!zcrs.isEmpty()) {
+            float mn = Collections.min(zcrs), mx = Collections.max(zcrs);
+            g[2] = Math.max(0.01f, Math.min(g[2], mn * 0.75f));
+            g[3] = Math.min(0.6f, Math.max(g[3], mx * 1.25f));
+        }
+        return g;
+    }
     public void fimCadastro() { cadastrando = false; salvarModelos(); }
 
     /** Padroniza com a fala vista (positivos + negativos), faz leave-one-out e mede o negativo offline. */
@@ -473,7 +519,9 @@ public class PalavraAtivacao {
             short[] c = new short[anel.length];  // últimos 2 s só em memória (futura verificação de voz)
             for (int i = 0; i < c.length; i++) c[i] = anel[(anelPos + i) % anel.length];
             ultimoTrecho = c;
+            ultimaDistancia = d; ultimaDeteccaoEm = System.currentTimeMillis();
             Log.i(JarvisService.TAG, "palavra: distância " + d + (calibracao ? " (calibração)" : ""));
+            anotar(String.format(java.util.Locale.ROOT, "ouvi a palavra (distância %.2f, até %.2f)", d, limiar) + (calibracao ? " [calibração]" : ""));
             if (!calibracao) ouvinte.aoDetectar(1f - d);
         }
     }

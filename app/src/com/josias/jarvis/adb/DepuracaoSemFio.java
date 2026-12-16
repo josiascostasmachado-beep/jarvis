@@ -202,10 +202,14 @@ public final class DepuracaoSemFio {
     public static boolean ligada(Context ctx) { return Settings.Global.getInt(ctx.getContentResolver(), ADB_WIFI, 0) == 1; }
 
     static boolean noWifi(Context ctx) {
-        ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-        for (Network n : cm.getAllNetworks()) {
-            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-            if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return true;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return true;
+            }
+        } catch (RuntimeException e) {  // sem ACCESS_NETWORK_STATE o Android lança SecurityException: nunca derrubar a tela por isso
+            android.util.Log.w("JarvisAdb", "noWifi: " + e);
         }
         return false;
     }
@@ -313,9 +317,11 @@ public final class DepuracaoSemFio {
         if (conectar(ctx, 4000)) {
             ConexaoAdb c;
             synchronized (TRAVA) { c = conexao; }
-            try { c.shell("svc wifi disable", 4000); } catch (Exception e) { }
+            if (c != null) {  // outra thread pode ter chamado fechar() entre conectar() e aqui
+                try { c.shell("svc wifi disable", 4000); fechar(); return true; }
+                catch (Exception e) { android.util.Log.w("DepuracaoSemFio", "svc wifi disable: " + e); }
+            }
             fechar();
-            return true;
         }
         ConexaoAdb.Resultado r = ShizukuReserva.shell("svc wifi disable", 10000);
         return r != null && r.ok();
