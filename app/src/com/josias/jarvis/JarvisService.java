@@ -688,20 +688,20 @@ public class JarvisService extends Service {
                 public void onEndOfSpeech() { srFimFalaMs = System.currentTimeMillis(); Log.i(TAG, "rec fim da fala"); }
                 public void onPartialResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) { parcial = r.get(0); Log.i(TAG, "rec parcial: " + parcial); }
+                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) { parcial = r.get(0); Log.i(TAG, "rec parcial: " + com.josias.jarvis.cerebro.Texto.paraLog(parcial, true)); }
                 }
                 public void onResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String t = (r != null && !r.isEmpty()) ? r.get(0) : parcial;
-                    Log.i(TAG, "rec resultado (" + (SystemClock.elapsedRealtime() - t0) + " ms): " + t);
+                    Log.i(TAG, "rec resultado (" + (SystemClock.elapsedRealtime() - t0) + " ms): " + com.josias.jarvis.cerebro.Texto.paraLog(t, true));
                     anotarDiag(t == null || t.trim().isEmpty() ? "pedido: não entendi nada"
-                            : com.josias.jarvis.cerebro.Texto.normalizar(t).contains("codigo") ? "pedido entendido (tem código: escondido aqui)"
+                            : com.josias.jarvis.cerebro.Texto.sensivel(t) ? "pedido entendido (tem código ou senha: escondido aqui)"
                             : "pedido entendido: \"" + t + "\"");
                     terminarRec(minha, t, 0);
                 }
                 public void onError(int e) {
-                    Log.i(TAG, "rec erro " + e + " (" + (SystemClock.elapsedRealtime() - t0) + " ms), parcial=" + parcial);
-                    anotarDiag("pedido: erro " + e + " do reconhecedor (" + erroRec(e) + ")" + (parcial.isEmpty() || com.josias.jarvis.cerebro.Texto.normalizar(parcial).contains("codigo") ? "" : ", parcial \"" + parcial + "\""));
+                    Log.i(TAG, "rec erro " + e + " (" + (SystemClock.elapsedRealtime() - t0) + " ms), parcial=" + com.josias.jarvis.cerebro.Texto.paraLog(parcial, true));
+                    anotarDiag("pedido: erro " + e + " do reconhecedor (" + erroRec(e) + ")" + (parcial.isEmpty() || com.josias.jarvis.cerebro.Texto.sensivel(parcial) ? "" : ", parcial \"" + parcial + "\""));
                     terminarRec(minha, parcial, e);
                 }
                 public void onEvent(int t, Bundle b) { }
@@ -1042,7 +1042,7 @@ public class JarvisService extends Service {
         String t = texto == null ? "" : texto.trim();
         java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(t);
         String semChamada = m.find() ? t.substring(m.end()).trim() : t;
-        Log.i(TAG, "durante o agente ouviu: " + t);
+        Log.i(TAG, "durante o agente ouviu: " + com.josias.jarvis.cerebro.Texto.paraLog(t, true));
         escutaDeParada = false;
         if (com.josias.jarvis.cerebro.Cerebro.ehParar(semChamada.isEmpty() ? t : semChamada)) {
             cerebro.pararAgente();
@@ -1232,7 +1232,7 @@ public class JarvisService extends Service {
     private void falarAviso(String frase) {
         cerebro.ocupado.lock();
         try {
-            Log.i(TAG, "aviso: " + frase);
+            Log.i(TAG, "aviso: " + com.josias.jarvis.cerebro.Texto.paraLog(frase, false));  // pode ser mensagem de outra pessoa
             ui.post(() -> { vibrar(60); toast(frase); });
             aplicarEstado("falando", "aviso");
             falarFila(frase);

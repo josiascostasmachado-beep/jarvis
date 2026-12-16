@@ -131,6 +131,12 @@ public class TesteDesbloqueio {
                 confere(VozDono.cosseno(e1, ref) > 0.9999f, "igual ao sherpa-onnx: " + VozDono.cosseno(e1, ref));
             }
         }
+        // a fala com código/senha não vai para o logcat
+        confere(!Texto.paraLog("Safira, código 472", true).contains("472"), "fala com código: o log não mostra os números");
+        confere(!Texto.paraLog("minha senha é banana", true).contains("banana"), "fala com senha: escondida no log");
+        confere(!Texto.paraLog("Maria: te amo, chego às 8", false).contains("Maria"), "mensagem de outra pessoa: só o tamanho no log");
+        confere(Texto.paraLog("abre o WhatsApp", true).contains("WhatsApp"), "pedido comum continua no log (diagnóstico)");
+        confere(!Texto.sensivel("toca Pink Floyd") && !Texto.sensivel("opinião dela"), "\"pin\" só como palavra inteira");
         System.out.println(falhas == 0 ? "TUDO OK" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
     }
