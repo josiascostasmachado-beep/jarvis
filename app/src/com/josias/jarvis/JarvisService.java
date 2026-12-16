@@ -344,6 +344,7 @@ public class JarvisService extends Service {
         }, "carregar-modelos").start();
         ui.postDelayed(ciclo, 1000);
         vigiarDepuracao();
+        VigiaJob.agendar(this);  // se o sistema matar o processo, o vigia religa (ou avisa)
         Log.i(TAG, "serviço criado, launcher=" + launcher);
     }
 
@@ -1821,7 +1822,8 @@ public class JarvisService extends Service {
                             .toString();
                 } catch (org.json.JSONException e) { return "{\"uso\":\"local\"}"; }
             }
-            case "/parar":
+            case "/parar":  // parar de propósito: o vigia não religa
+                prefs.edit().putBoolean("ligado", false).apply();
                 ui.post(this::stopSelf);
                 return "{\"ok\":true}";
             default:

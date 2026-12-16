@@ -801,6 +801,7 @@ public class MainActivity extends Activity {
     private void desligar() {
         getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("ligado", false).apply();  // desligado de propósito: não oferece ligar depois do reinício
         pedidoLigarEm = 0;
+        VigiaJob.cancelar(this);
         stopService(new Intent(this, JarvisService.class));
     }
 
