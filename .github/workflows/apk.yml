@@ -18,7 +18,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # publicar a Release com o APK
+      contents: read
+    outputs:
+      assinatura: ${{ steps.chave.outputs.assinatura }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +54,7 @@ jobs:
           echo "00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833  modelos/voz_dono.onnx" | sha256sum -c -
 
       - name: Chave de assinatura
+        id: chave
         working-directory: app
         env:
           KS_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
@@ -62,18 +65,36 @@ jobs:
             echo "$KS_B64" | base64 -d > jarvis-app.jks
             printf '%s' "$KS_SENHA" > .senha
             echo "assinando com a chave do Jarvis"
-            echo "ASSINATURA=chave do Jarvis (atualiza o app instalado sem desinstalar)" >> "$GITHUB_ENV"
+            echo "assinatura=chave do Jarvis (atualiza o app instalado sem desinstalar)" >> "$GITHUB_OUTPUT"
           else
             printf 'jarvis-ci-teste' > .senha
             keytool -genkeypair -keystore jarvis-app.jks -storepass jarvis-ci-teste -keypass jarvis-ci-teste \
               -alias jarvis -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Jarvis CI"
             echo "::warning::sem a chave do Jarvis nos segredos: APK de teste (desinstale o Jarvis antigo antes de instalar)"
-            echo "ASSINATURA=chave de teste (desinstale o Jarvis antigo antes de instalar)" >> "$GITHUB_ENV"
+            echo "assinatura=chave de teste (desinstale o Jarvis antigo antes de instalar)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compilar
         working-directory: app
         run: bash build.sh
+
+      # o código chama algum método do Android que pede uma permissão ausente no manifesto? (SecurityException ao
+      # abrir; foi o que derrubou o app no PR 31). Usa o @RequiresPermission do annotations.zip do SDK, como o Lint.
+      - name: Conferir permissões do manifesto
+        working-directory: app
+        run: |
+          set -euo pipefail
+          PL=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
+          ANN="$PL/data/annotations.zip"
+          [ -f "$ANN" ] || { echo "::error::não achei $ANN no SDK do runner"; exit 1; }
+          python3 testes/checar_permissoes.py AndroidManifest.xml build/classes sdk/android.jar "$ANN" --ignorar testes/permissoes_ignorar.txt
+          # prova de que a checagem pega o bug do PR 31: sem ACCESS_NETWORK_STATE ela tem de falhar
+          grep -v 'android.permission.ACCESS_NETWORK_STATE' AndroidManifest.xml > /tmp/sem_rede.xml
+          if python3 testes/checar_permissoes.py /tmp/sem_rede.xml build/classes sdk/android.jar "$ANN" --ignorar testes/permissoes_ignorar.txt > /tmp/prova.txt; then
+            cat /tmp/prova.txt; echo "::error::a checagem não percebeu a falta de ACCESS_NETWORK_STATE"; exit 1
+          fi
+          grep -q 'FALTA no AndroidManifest.xml: android.permission.ACCESS_NETWORK_STATE' /tmp/prova.txt
+          echo "prova ok: sem ACCESS_NETWORK_STATE a checagem fica vermelha"
 
       # testes que rodam fora do celular (resumo da tela, parser das ações, agente de tela, caixa, WhatsApp...):
       # compilam contra o android-all do Maven Central; o job falha se algum falhar
@@ -90,16 +111,73 @@ jobs:
           path: app/build/jarvis.apk
           if-no-files-found: error
 
-      # só na main: troca a Release "apk-mais-recente" pelo APK novo (link fixo .../releases/latest/download/jarvis.apk)
+  # instala o APK num emulador Android, abre a tela principal e falha se o app fechar sozinho nos primeiros segundos
+  abrir:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGEM: "system-images;android-34;google_apis;x86_64"   # x86_64 com tradução ARM (o APK só traz .so arm64)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jarvis-apk
+          path: apk
+
+      - name: Ligar o KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Baixar o emulador
+        run: |
+          set -euo pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install emulator platform-tools "$IMAGEM" > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n teste -k "$IMAGEM" -d pixel_6 --force
+
+      - name: Abrir o Jarvis no emulador
+        run: bash app/testes/abrir_no_emulador.sh apk/jarvis.apk
+
+      - name: Log do emulador
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulador-log
+          path: /tmp/emulador/
+          if-no-files-found: ignore
+
+  # só na main e só se o APK abriu: troca a Release "apk-mais-recente" pelo APK novo
+  # (link fixo .../releases/latest/download/jarvis.apk)
+  publicar:
+    needs: [apk, abrir]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # publicar a Release com o APK
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jarvis-apk
+          path: apk
+
       - name: Publicar o APK na Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          ASSINATURA: ${{ needs.apk.outputs.assinatura }}
         run: |
           set -euo pipefail
           TAG=apk-mais-recente
-          cp app/build/jarvis.apk jarvis.apk
+          cp apk/jarvis.apk jarvis.apk
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" jarvis.apk --target "$GITHUB_SHA" --latest \
             --title "Jarvis: APK mais recente" \
-            --notes "Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC (versionCode $(( $(git log -1 --format=%ct) / 60 ))). Assinatura: ${ASSINATURA:-desconhecida}. No celular: toque em jarvis.apk para baixar e instalar, ou peça \"Jarvis, atualiza\"."
+            --notes "Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC (versionCode $(( $(git log -1 --format=%ct) / 60 ))). Assinatura: ${ASSINATURA:-desconhecida}. Abriu no emulador sem fechar. No celular: toque em jarvis.apk para baixar e instalar, ou peça \"Jarvis, atualiza\"."
