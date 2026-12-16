@@ -160,7 +160,16 @@ public final class Provedor {
     }
 
     // ------------------------------------------------------------------ conversa
-    /** Conversa com o provedor, entregando o texto aos pedaços. Devolve null se deu certo, ou a mensagem de erro. */
+    /** Começo da mensagem de erro quando a API falhou DEPOIS de já ter entregado parte do texto. */
+    public static final String PARCIAL = "resposta incompleta";
+
+    static String parcial(String detalhe) { return PARCIAL + (detalhe == null || detalhe.isEmpty() ? "" : ": " + detalhe); }
+
+    /** A falha veio com o texto já entregue pela metade? */
+    public static boolean ehParcial(String falha) { return falha != null && falha.startsWith(PARCIAL); }
+
+    /** Conversa com o provedor, entregando o texto aos pedaços. Devolve null se deu certo, ou a mensagem de erro
+     *  (começando por {@link #PARCIAL} se parte do texto já tinha sido entregue). */
     public String conversar(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
         boolean[] entregou = {false};
         Conversa.Pedacos marca = p -> { entregou[0] = true; saida.pedaco(p); };
@@ -224,9 +233,9 @@ public final class Provedor {
             }
             return entregou[0] ? null : "a resposta veio sem texto" + (bruto.length() == 0 ? "" : ": " + Texto.cortar(bruto.toString().replaceAll("\\s+", " "), 200));
         } catch (ErroDoProvedor e) {
-            return entregou[0] ? null : e.getMessage();
+            return entregou[0] ? parcial(e.getMessage()) : e.getMessage();
         } catch (IOException | JSONException e) {
-            return entregou[0] ? null : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
+            return entregou[0] ? parcial(String.valueOf(e.getMessage() != null ? e.getMessage() : e)) : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
         } finally { if (c != null) c.disconnect(); }
     }
 

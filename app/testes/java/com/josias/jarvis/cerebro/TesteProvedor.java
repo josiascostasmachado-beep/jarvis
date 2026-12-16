@@ -117,6 +117,26 @@ public class TesteProvedor {
         confere(pergunta(new Provedor("", base + "/exigente", "m", "", "", "", "")).equals("sem extras"), "tenta de novo sem max_tokens");
         String r = pergunta(new Provedor("", base + "/erro", "m", "", "", "", ""));
         confere(r.startsWith("ERRO") && r.contains("modelo nao existe"), "erro do provedor vira mensagem: " + r);
+        // a conexão cai no meio do streaming: servidor cru que manda um pedaço (chunked) e fecha sem terminar
+        java.net.ServerSocket cru = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+        Thread queda = new Thread(() -> {
+            try (java.net.Socket k = cru.accept()) {
+                byte[] buf = new byte[8192]; k.getInputStream().read(buf);
+                String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Ola, tudo\"}}]}\n\n";
+                String resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                        + Integer.toHexString(sse.length()) + "\r\n" + sse + "\r\n";
+                k.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8)); k.getOutputStream().flush();
+                Thread.sleep(200);
+            } catch (Exception e) { /* o teste verifica o resultado */ }
+        });
+        queda.setDaemon(true); queda.start();
+        // erro depois de já ter entregue parte do texto: o texto fica e a falha vem marcada como parcial
+        List<JSONObject> mc = new ArrayList<>(); mc.add(new JSONObject().put("role", "user").put("content", "oi"));
+        StringBuilder parte = new StringBuilder();
+        String fp = new Provedor("", "http://127.0.0.1:" + cru.getLocalPort() + "/corta", "m", "k", "", "", "").conversar(mc, 50, 0.5, parte::append);
+        confere(parte.toString().equals("Ola, tudo"), "queda no meio: o texto que chegou é entregue (" + parte + ")");
+        confere(Provedor.ehParcial(fp), "queda no meio: a falha vem como parcial (" + fp + ")");
+        confere(!Provedor.ehParcial(new Provedor("", base + "/proibido", "m", "k", "", "", "").conversar(mc, 50, 0.5, x -> { })), "erro sem texto entregue não é parcial");
         r = pergunta(new Provedor("", base + "/proibido", "m", "k", "", "", ""));
         confere(r.startsWith("ERRO HTTP 401") && r.contains("chave ruim"), "HTTP 401 com o corpo: " + r);
         pergunta(new Provedor("", base + "/v1", "m", "k9", "?key", "", ""));

@@ -148,6 +148,12 @@ public final class Conversa {
         if (usaApi(complexa)) {
             String falha = api.conversar(mensagens, 1024, 0.7, saida);
             if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
+            if (Provedor.ehParcial(falha)) {  // o texto já saiu pela metade: não troca de modelo (repetiria) e avisa que está cortado
+                ultimo = "api:" + api.rotulo();
+                android.util.Log.w("Conversa", "API " + api.rotulo() + ": " + falha);
+                saida.pedaco(" (resposta incompleta)");
+                return;
+            }
             erroApi = "Erro da API " + api.rotulo() + ": " + falha;
         }
         if (LlmLocal.disponivel()) {
