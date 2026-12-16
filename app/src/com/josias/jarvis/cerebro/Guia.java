@@ -18,7 +18,7 @@ public final class Guia {
     /** Ids dos itens (a MainActivity escolhe a ação de cada um pelo id). */
     public static final String LIGADO = "ligado", MICROFONE = "microfone", SOBREPOR = "sobrepor", ACESSIBILIDADE = "acessibilidade",
             BATERIA = "bateria", INICIO_AUTOMATICO = "inicio_automatico", CEREBRO = "cerebro", SAFIRA = "safira",
-            NOTIFICACOES = "notificacoes", LEITOR = "leitor", USO = "uso", DEPURACAO = "depuracao", TOKEN = "token",
+            NOTIFICACOES = "notificacoes", ALARME_EXATO = "alarme_exato", TELA_CHEIA = "tela_cheia", LEITOR = "leitor", USO = "uso", DEPURACAO = "depuracao", TOKEN = "token",
             ARQUIVOS = "arquivos", DESBLOQUEIO = "desbloqueio", CODIGO = "codigo";
 
     /** O que a tela leu do celular. Só sim/não (e o nome do provedor, que não é segredo). */
@@ -37,6 +37,8 @@ public final class Guia {
         public boolean temToken;
         public boolean temPin, temVozDono, pinFalhou;
         public boolean codigoVoz;
+        /** Lembretes e alarmes: tocar na hora exata e abrir a tela do alarme por cima do bloqueio. */
+        public boolean alarmeExato = true, telaCheia = true;
     }
 
     public static final class Item {
@@ -86,6 +88,10 @@ public final class Guia {
 
         l.add(new Item(NOTIFICACOES, rec, "Notificações do Jarvis", e.notificacoes,
                 e.notificacoes ? "Liberadas." : "Precisa delas para os avisos e o código do desbloqueio por voz.", "Liberar"));
+        l.add(new Item(ALARME_EXATO, rec, "Alarmes na hora exata", e.alarmeExato,
+                e.alarmeExato ? "Lembretes e alarmes tocam na hora certa." : "Sem isso o Android pode atrasar os lembretes e alarmes alguns minutos.", "Abrir"));
+        l.add(new Item(TELA_CHEIA, rec, "Alarme em tela cheia", e.telaCheia,
+                e.telaCheia ? "O alarme aparece por cima da tela de bloqueio." : "Sem isso o alarme só aparece como notificação, sem abrir a tela.", "Abrir"));
         l.add(new Item(LEITOR, rec, "Acesso às notificações", e.leitor,
                 e.leitor ? "Ela lê WhatsApp, e-mail e mídia." : "Para ela ler e avisar das mensagens do WhatsApp e dos e-mails.", "Abrir"));
         l.add(new Item(USO, rec, "Acesso ao uso de apps", e.uso,

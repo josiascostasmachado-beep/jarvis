@@ -333,6 +333,8 @@ public class MainActivity extends Activity {
         e.temVozDono = com.josias.jarvis.cerebro.Desbloqueio.temVoz();
         e.pinFalhou = com.josias.jarvis.cerebro.Desbloqueio.pinFalhou();
         e.codigoVoz = com.josias.jarvis.cerebro.CodigoVoz.ativo();
+        if (android.os.Build.VERSION.SDK_INT >= 31) e.alarmeExato = ((android.app.AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms();
+        if (android.os.Build.VERSION.SDK_INT >= 34) e.telaCheia = ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).canUseFullScreenIntent();
         return e;
     }
 
@@ -419,6 +421,14 @@ public class MainActivity extends Activity {
             case com.josias.jarvis.cerebro.Guia.NOTIFICACOES:
                 if (android.os.Build.VERSION.SDK_INT >= 33 && !jaPediu(Manifest.permission.POST_NOTIFICATIONS)) pedirPermissaoGuia(Manifest.permission.POST_NOTIFICATIONS);
                 else abrirTela(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                break;
+            case com.josias.jarvis.cerebro.Guia.ALARME_EXATO:
+                if (android.os.Build.VERSION.SDK_INT >= 31)
+                    abrirTela(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName())));
+                break;
+            case com.josias.jarvis.cerebro.Guia.TELA_CHEIA:
+                if (android.os.Build.VERSION.SDK_INT >= 34)
+                    abrirTela(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName())));
                 break;
             case com.josias.jarvis.cerebro.Guia.LEITOR: abrirTela(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
             case com.josias.jarvis.cerebro.Guia.USO: abrirTela(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); break;

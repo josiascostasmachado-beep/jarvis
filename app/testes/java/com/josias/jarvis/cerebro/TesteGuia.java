@@ -87,6 +87,15 @@ public class TesteGuia {
         ds.pinFalhou = false; ds.temVozDono = false;
         confere(item(Guia.itens(ds), Guia.DESBLOQUEIO).detalhe.equals("Falta cadastrar a voz."), "só falta a voz");
 
+        // ---- lembretes e alarmes
+        Guia.Estado al = tudoPronto();
+        al.alarmeExato = false;
+        List<Guia.Item> lal = Guia.itens(al);
+        confere(item(lal, Guia.ALARME_EXATO).falta() && item(lal, Guia.ALARME_EXATO).nivel == Guia.Nivel.RECOMENDADO, "alarme exato desligado = recomendado faltando");
+        al.alarmeExato = true; al.telaCheia = false;
+        confere(item(Guia.itens(al), Guia.TELA_CHEIA).detalhe.contains("notificação"), "sem tela cheia: diz que vira só notificação");
+        confere(!item(Guia.itens(new Guia.Estado()), Guia.ALARME_EXATO).falta(), "Android antigo (sem essa trava) conta como pronto");
+
         // ---- a lista só muda quando o estado muda
         confere(Guia.assinatura(Guia.itens(tudoPronto())).equals(Guia.assinatura(p)), "mesma assinatura para o mesmo estado");
         confere(!Guia.assinatura(lr).equals(Guia.assinatura(p)), "assinatura muda quando algo muda");
