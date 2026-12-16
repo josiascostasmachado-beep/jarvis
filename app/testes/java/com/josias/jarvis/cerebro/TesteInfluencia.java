@@ -59,6 +59,10 @@ public class TesteInfluencia {
         // gosto que está no jeito dela resiste mais; o coração dela, meses
         confere(Influencia.resistencia(Texto.normalizar("Queen"), arquivo) == Influencia.RES_JEITO, "Queen está no jeito dela: resiste mais");
         confere(Influencia.resistencia(Texto.normalizar("pagode"), arquivo) == Influencia.RES_NOVA, "pagode é coisa nova");
+        confere(Influencia.resistencia(Texto.normalizar("in"), arquivo) != Influencia.RES_CORACAO, "\"in\" não é o coração dela (só palavra inteira)");
+        confere(Influencia.resistencia(Texto.normalizar("rock"), arquivo) != Influencia.RES_CORACAO, "rock não vira coração por estar perto de Linkin Park");
+        confere(Influencia.resistencia(Texto.normalizar("a música Despacito"), arquivo) == Influencia.RES_CORACAO, "Despacito dito com mais palavras continua coração");
+        confere(Influencia.resistencia(Texto.normalizar("Linkin"), arquivo) == Influencia.RES_CORACAO, "só \"Linkin\" ainda é Linkin Park");
         int jeito = diasAte("funk de hoje", 1, 500, 1000, 60, 400);
         confere(jeito >= 2 * nova, "funk de hoje (no jeito dela) leva bem mais que coisa nova (" + jeito + " dias)");
         int coracao = diasAte("Despacito", 1, 500, 1000, 60, 400);
