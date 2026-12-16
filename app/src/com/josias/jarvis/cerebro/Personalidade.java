@@ -337,7 +337,10 @@ public final class Personalidade {
 
     public static int intimidade() { return laco().intimidade; }
 
-    /** Hoje (dia da época, no fuso do celular). */
+    /** Hoje (dia da época, no fuso do celular).
+     *  Decisão do Jorge (revisão de 16/12/2026): a Safira segue o fuso que o celular estiver usando, não um fixo
+     *  (America/Sao_Paulo). O "dia" do afeto, dos tetos e da virada de dia muda com o fuso do aparelho e com o horário de
+     *  verão do sistema; Avisos e Tarefas fazem o mesmo (ZoneId.systemDefault). Viajar para outro fuso adianta ou atrasa a virada. */
     public static long hoje() {
         long agora = System.currentTimeMillis();
         return java.util.concurrent.TimeUnit.MILLISECONDS.toDays(agora + java.util.TimeZone.getDefault().getOffset(agora));
