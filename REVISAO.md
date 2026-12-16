@@ -25,6 +25,16 @@ Estado: **parcial**. PRs abertos, nenhum mesclado. Base: main em c20ab09.
 | #29 | médio | DepuracaoSemFio.wifi(false) devolvia true sem desligar (NPE engolido) | revisão de código |
 | #29 | médio | start_model.sh sem pasta de logs | revisão de código |
 
+## 3b. Decisões do Jorge (16/12) e PRs
+| PR | Ponto | O que foi feito |
+|---|---|---|
+| #33 | backup.sh (B) | chave `.jks`, `.senha` e `.token` vão num `jarvis-segredos.tar.enc` cifrado (AES-256) com senha escolhida na hora; nada em texto puro, nada impresso. Testado com raiz falsa. |
+| #34 | Release (A) | cria a nova numa Release provisória, confere com `cmp`, só então apaga a antiga e renomeia. Não testado de verdade (só roda na main): olhar a primeira execução. |
+| #36 | fuso (B) | sem mudança; documentado em `Personalidade.hoje()`: a Safira segue o fuso do celular. |
+| #35 | API parcial (B) | texto que já chegou é mantido, com " (resposta incompleta)", sem trocar de modelo. Teste novo em TesteProvedor. |
+
+Por isso, na seção 4 abaixo, os itens de backup.sh, Release não atômica, fuso e "erro após texto parcial" já estão resolvidos ou decididos.
+
 ## 4. Achados confirmados por leitura e NÃO corrigidos
 Origem: coleta Haiku (somente leitura) + conferência; itens marcados (v) eu conferi no código, o resto vem só da coleta.
 - **alto** `app/backup.sh:11,35-38`: copia keystore, senha e token do GitHub para /sdcard/Download e imprime a senha. É o propósito do script (sobreviver à reinstalação); decisão sua: guardar só em área privada ou cifrar.
