@@ -120,6 +120,7 @@ jobs:
       contents: read
     env:
       IMAGEM: "system-images;android-34;google_apis;x86_64"   # x86_64 com tradução ARM (o APK só traz .so arm64)
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v4
 
@@ -140,7 +141,10 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install emulator platform-tools "$IMAGEM" > /dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n teste -k "$IMAGEM" -d pixel_6 --force
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n teste -k "$IMAGEM" -d pixel_6 \
+            -p "$ANDROID_AVD_HOME/teste.avd" --force
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx teste || { echo "::error::o AVD teste não foi criado"; exit 1; }
 
       - name: Abrir o Jarvis no emulador
         run: bash app/testes/abrir_no_emulador.sh apk/jarvis.apk
