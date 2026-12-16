@@ -115,7 +115,10 @@ public final class Influencia {
     }
 
     static int resistencia(String chave, String arquivo) {
-        for (String c : CORACAO) if (chave.contains(c) || c.contains(chave)) return RES_CORACAO;
+        String k = " " + chave + " ";
+        for (String c : CORACAO) {  // palavra inteira: "in" ou "a" não são "linkin park"
+            if (k.contains(" " + c + " ") || (chave.length() >= 4 && (" " + c + " ").contains(k))) return RES_CORACAO;
+        }
         String texto = " " + Texto.normalizar(arquivo == null ? "" : arquivo) + " ";
         return chave.length() >= 4 && texto.contains(" " + chave + " ") ? RES_JEITO : RES_NOVA;
     }

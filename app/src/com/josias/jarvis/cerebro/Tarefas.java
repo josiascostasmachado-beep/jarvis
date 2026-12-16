@@ -185,7 +185,9 @@ public final class Tarefas {
         }
     }
 
-    private static final Pattern FALHOU = Pattern.compile("^(Erro|Não |Nao |O celular está bloqueado|Demorei|App não|\\[ação reconhecida)");
+    /** Começos de resposta que querem dizer "não deu". Um "Não" qualquer não basta: "Não deve chover amanhã" é resposta certa. */
+    private static final Pattern FALHOU = Pattern.compile("^(Erro|N[ãa]o (consegui|consigo|achei|encontrei|entendi|reconheci|ouvi|sei|deu|foi poss[íi]vel"
+            + "|executo|desbloqueio|conectou|atualizei|posso|d[áa] )|O celular está bloqueado|Demorei|App não|\\[ação reconhecida)");
 
     static boolean passoFalhou(String resposta) {
         return resposta == null || resposta.isEmpty() || FALHOU.matcher(resposta).find();
