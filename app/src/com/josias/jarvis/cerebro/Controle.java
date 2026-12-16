@@ -39,6 +39,12 @@ public interface Controle {
     /** Aperta o "enter"/buscar do teclado no campo em foco. */
     default boolean enter() { return false; }
 
+    /** Toque longo (segurar ~0,7 s) no ponto: abre o menu de um item, seleciona uma mensagem. */
+    default boolean segurar(int x, int y) { return false; }
+
+    /** Troca todo o texto do campo em foco por {@code texto} (editar em vez de acrescentar). Nunca em campo de senha. */
+    default boolean substituirTexto(String texto) { return false; }
+
     /** O serviço de acessibilidade está ligado e conectado? */
     boolean disponivel();
 
@@ -56,7 +62,7 @@ public interface Controle {
 
     boolean home();
 
-    /** Escreve no campo de texto em foco (acrescenta ao que já está lá). */
+    /** Escreve no campo de texto em foco (acrescenta ao que já está lá). Nunca em campo de senha. */
     boolean digitar(String texto);
 
     /** Abre o app pelo pacote (intent de lançador). */

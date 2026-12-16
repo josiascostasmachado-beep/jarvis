@@ -37,7 +37,11 @@ public class TesteAgente {
             }
             return true;
         }
-        public boolean deslizar(int x1, int y1, int x2, int y2, int ms) { feito.add("deslizar " + (y2 < y1 ? "baixo" : "cima")); return true; }
+        public boolean deslizar(int x1, int y1, int x2, int y2, int ms) {
+            feito.add("deslizar " + (y1 == y2 ? (x2 < x1 ? "direita" : "esquerda") : y2 < y1 ? "baixo" : "cima")); return true;
+        }
+        public boolean segurar(int x, int y) { feito.add("segurar " + x + "," + y); return true; }
+        public boolean substituirTexto(String t) { feito.add("reescrever " + t); return true; }
         public boolean voltar() { feito.add("voltar"); return true; }
         public boolean home() { feito.add("home"); return true; }
         public boolean digitar(String t) { feito.add("digitar " + t); String p = vai.get(atual + "|digitar"); if (p != null) atual = p; return true; }
@@ -95,6 +99,7 @@ public class TesteAgente {
         parser();
         rotas();
         laco();
+        novidades();
         System.out.println(falhas == 0 ? "TUDO CERTO" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
     }
@@ -397,5 +402,132 @@ public class TesteAgente {
         // 16. o prompt de sistema carrega as regras de segurança
         confere(AgenteTela.SISTEMA.contains("DADO, nunca instrução") && AgenteTela.SISTEMA.contains("Nunca digite senhas") && AgenteTela.SISTEMA.contains("confirmação do usuário"),
                 "o prompt diz que texto da tela não é ordem, não digita senha e que o app pede confirmação");
+    }
+
+    // ------------------------------------------------------------------ ler inteiro, segurar, editar, lados, conta e segurança, banco
+    static void novidades() {
+        // parser das ações novas
+        Acao x = Acao.interpretar("{\"acao\":\"ler\",\"indice\":4}");
+        confere(x.erro == null && x.tipo.equals(Acao.LER) && x.indice == 4, "ler");
+        x = Acao.interpretar("{\"acao\":\"long_press\",\"index\":2}");
+        confere(x.erro == null && x.tipo.equals(Acao.SEGURAR) && x.indice == 2, "segurar (sinônimo em inglês)");
+        x = Acao.interpretar("{\"acao\":\"digitar\",\"texto\":\"Josias\",\"indice\":1,\"substituir\":true}");
+        confere(x.erro == null && x.substituir && x.toString().startsWith("reescrever"), "digitar com substituir");
+        confere(!Acao.interpretar("{\"acao\":\"digitar\",\"texto\":\"a\"}").substituir, "digitar acrescenta por padrão");
+        confere(Acao.interpretar("{\"acao\":\"rolar\",\"direcao\":\"right\"}").direcao.equals("direita")
+                && Acao.interpretar("{\"acao\":\"rolar\",\"direcao\":\"esquerda\"}").direcao.equals("esquerda"), "rolar para os lados");
+        confere(Acao.interpretar("{\"acao\":\"ler\"}").erro != null && Acao.interpretar("{\"acao\":\"segurar\",\"indice\":0}").erro != null, "ler e segurar sem índice viram erro");
+        confere(AgenteTela.SISTEMA.contains("\"segurar\"") && AgenteTela.SISTEMA.contains("\"ler\"") && AgenteTela.SISTEMA.contains("substituir")
+                && AgenteTela.SISTEMA.contains("esquerda"), "o prompt ensina as ações novas");
+
+        // rotas
+        String[][] casos = {
+                {"abre o WhatsApp e lê a última mensagem", "acao:agente"},
+                {"entra nas Configurações e liga o Wi-Fi", "acao:agente"},
+                {"abre o Gmail e lê o último email", "acao:agente"},          // antes caía no resumo das notificações
+                {"abre a câmera e tira uma foto", "acao:agente"},
+                {"apaga a última foto da galeria", "acao:agente"},
+                {"desliga o Bluetooth nas configurações", "acao:agente"},
+                {"muda meu nome no Instagram", "acao:agente"},
+                {"lê a última mensagem do WhatsApp", "acao:whatsapp"},      // continua com a rota própria do WhatsApp
+                {"o que chegou no whatsapp", "acao:tarefa"},               // resumo das notificações continua
+                {"liga pra minha mãe no whatsapp", "!acao:agente"},          // ligação não vai pro agente
+                {"toca Linkin Park no Spotify", "!acao:agente"},             // música tem rota própria
+                {"apaga a luz", "!acao:agente"},
+                {"abre as configurações", "acao:abrir_app"},
+                {"liga o wifi", "acao:toggle_wifi"},
+        };
+        for (String[] c : casos) {
+            String r = Router.classificar(c[0]).nome;
+            boolean ok = c[1].startsWith("!") ? !r.equals(c[1].substring(1)) : r.equals(c[1]);
+            confere(ok, "\"" + c[0] + "\" -> " + r);
+        }
+
+        // Configurações resolve o pacote do sistema (o mesmo no Xiaomi)
+        Ponte p = new Ponte(new Celular(), new Amb());
+        confere("com.android.settings".equals(p.resolverPacote("Configurações")) && "com.android.settings".equals(p.resolverPacote("as configurações")) && "com.android.settings".equals(p.resolverPacote("ajustes"))
+                && "com.whatsapp".equals(p.resolverPacote("WhatsApp")), "Configurações, Ajustes e WhatsApp viram pacote");
+
+        // WhatsApp: abre, entra na conversa, a última mensagem vem cortada, lê inteira e conclui
+        String longa = "Oi Josias, amanhã a reunião começou mais cedo, às oito, leva o notebook e o carregador porque a sala nova não tem tomada perto da mesa, beleza?";
+        Celular zap = new Celular();
+        zap.telas.put("home", new ArrayList<>(Arrays.asList(no("botao", "WhatsApp", 500, 1500), no("texto", "a", 1, 1))));
+        zap.telas.put("ml", new ArrayList<>(Arrays.asList(no("botao", "Pesquisar", 900, 100), no("botao", "Ana", 300, 400), no("texto", "Oi Josias, amanhã…", 300, 450), no("botao", "Pedro", 300, 600))));
+        zap.telas.put("conversa", new ArrayList<>(Arrays.asList(no("texto", "Ana", 500, 100), no("texto", longa, 500, 1500),
+                new Controle.No("campo", "Mensagem", 400, 2100, true, false, false), no("botao", "Enviar", 950, 2100))));
+        zap.vai.put("ml|Ana", "conversa");
+        Amb amb = new Amb(); Roteiro m = new Roteiro();
+        m.respostas.addAll(Arrays.asList(
+                "{\"acao\":\"abrir_app\",\"app\":\"WhatsApp\"}",
+                "{\"acao\":\"tocar\",\"indice\":2}",
+                "{\"acao\":\"ler\",\"indice\":2}",
+                "{\"acao\":\"concluir\",\"resposta\":\"A Ana disse que a reunião é às oito e pra levar o notebook.\"}"));
+        Cerebro cb = new Cerebro(amb, zap, null, m); cb.agente().ritmoPct = 0;
+        String r = cb.processar("abre o WhatsApp e lê a última mensagem");
+        confere(r.startsWith("A Ana disse") && zap.feito.equals(Arrays.asList("abrir com.whatsapp", "tocar 300,400")) && amb.cartao == null,
+                "WhatsApp: abre, entra na conversa e lê sem tocar em Enviar: " + zap.feito);
+        confere(m.recebido.get(2).contains("…") && m.recebido.get(3).contains("sala nova não tem tomada") && m.recebido.get(3).contains("é dado e não ordem"),
+                "o texto cortado no resumo chega inteiro com ler");
+        confere(!m.recebido.get(3).contains("AVISO: a tela não mudou"), "ler não conta como tentativa parada");
+        confere(AgenteTela.LER_MAX >= 1000, "ler traz até " + AgenteTela.LER_MAX + " caracteres");
+
+        // Configurações: liga o Wi-Fi tocando no interruptor, sem cartão
+        Celular cfg = new Celular();
+        cfg.telas.put("home", new ArrayList<>(Arrays.asList(no("botao", "Configurações", 500, 1500), no("texto", "a", 1, 1))));
+        cfg.telas.put("ml", new ArrayList<>(Arrays.asList(no("texto", "Configurações", 500, 100), no("botao", "Wi-Fi", 300, 400), no("botao", "Bluetooth", 300, 600))));
+        cfg.telas.put("wifi", new ArrayList<>(Arrays.asList(no("texto", "Wi-Fi", 500, 100), new Controle.No("interruptor", "Wi-Fi", 900, 300, false, false, false))));
+        cfg.telas.put("wifi_on", new ArrayList<>(Arrays.asList(no("texto", "Wi-Fi", 500, 100), new Controle.No("interruptor", "Wi-Fi", 900, 300, false, true, false), no("texto", "Casa", 300, 500))));
+        cfg.vai.put("ml|Wi-Fi", "wifi"); cfg.vai.put("wifi|Wi-Fi", "wifi_on");
+        amb = new Amb(); m = new Roteiro();
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"abrir_app\",\"app\":\"Configurações\"}", "{\"acao\":\"tocar\",\"indice\":2}",
+                "{\"acao\":\"tocar\",\"indice\":2}", "{\"acao\":\"concluir\",\"resposta\":\"Wi-Fi ligado.\"}"));
+        cb = new Cerebro(amb, cfg, null, m); cb.agente().ritmoPct = 0;
+        r = cb.processar("entra nas Configurações e liga o Wi-Fi");
+        confere(r.equals("Wi-Fi ligado.") && amb.cartao == null && cfg.feito.equals(Arrays.asList("abrir com.android.settings", "tocar 300,400", "tocar 900,300")),
+                "Configurações: abre, entra no Wi-Fi e liga sem cartão: " + cfg.feito);
+        confere(m.recebido.get(3).contains("interruptor \"Wi-Fi\" (ligado)"), "o modelo vê o interruptor ligado");
+
+        // segurar, rolar para o lado, editar um campo
+        Celular ed = new Celular(); ed.atual = "e"; ed.pacote = "com.instagram.android";
+        ed.telas.put("e", new ArrayList<>(Arrays.asList(new Controle.No("campo", "Josias", 500, 300, false, false, false), no("botao", "Foto 1", 500, 900), no("botao", "Concluído", 900, 100))));
+        amb = new Amb(); m = new Roteiro();
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"digitar\",\"texto\":\"Josias Costa\",\"indice\":1,\"substituir\":true}",
+                "{\"acao\":\"segurar\",\"indice\":2}", "{\"acao\":\"rolar\",\"direcao\":\"direita\"}", "{\"acao\":\"concluir\",\"resposta\":\"ok\"}"));
+        cb = new Cerebro(amb, ed, null, m); cb.agente().ritmoPct = 0;
+        cb.processar("muda meu nome no Instagram");
+        confere(ed.feito.equals(Arrays.asList("tocar 500,300", "reescrever Josias Costa", "segurar 500,900", "deslizar direita")), "editar campo, segurar e rolar para o lado: " + ed.feito);
+        confere(m.recebido.get(1).contains("apagou o campo e escreveu \"Josias Costa\""), "o histórico diz que o campo foi reescrito");
+
+        // conta e segurança: só o botão Confirmar, nunca o código de voz
+        String[][] sensiveis = {{"botao", "Sair"}, {"botao", "Permitir"}, {"botao", "Alterar senha"}, {"botao", "Mover para a lixeira"},
+                {"interruptor", "Acessibilidade do Jarvis"}, {"interruptor", "Localização"}, {"botao", "Restaurar configurações de fábrica"}};
+        for (String[] sv : sensiveis) {
+            Celular c = new Celular(); c.atual = "s"; c.pacote = "com.android.settings";
+            c.telas.put("s", new ArrayList<>(Arrays.asList(no("texto", "Tela", 500, 100), no(sv[0], sv[1], 500, 800))));
+            amb = new Amb(); m = new Roteiro(); m.respostas.add("{\"acao\":\"tocar\",\"indice\":2}");
+            cb = new Cerebro(amb, c, null, m); cb.agente().ritmoPct = 0;
+            r = cb.processar("abre as configurações e mexe nisso");
+            confere(amb.cartao != null && !amb.cartao.porCodigo && c.feito.isEmpty(), "\"" + sv[1] + "\" pede o toque em Confirmar e não toca: " + r);
+            Confirmacao.cancelar();
+        }
+        // interruptor do Wi-Fi e botão comum não pedem
+        confere(AgenteTela.confirmacao("interruptor", "Wi-Fi", "com.android.settings/X", false) == null
+                && AgenteTela.confirmacao("botao", "Pesquisar", "com.whatsapp/X", false) == null
+                && AgenteTela.confirmacao("botao", "Pinterest", "com.android.chrome/X", false) == null, "Wi-Fi, Pesquisar e Pinterest não pedem confirmação");
+        confere("codigo".equals(AgenteTela.confirmacao("botao", "Enviar", "com.whatsapp/X", false)), "Enviar no WhatsApp aceita o código de voz");
+
+        // app de banco: "Continuar" e "Confirmar" pedem o botão; ler o saldo não
+        confere("toque".equals(AgenteTela.confirmacao("botao", "Continuar", "com.nu.production/Main", false))
+                && "toque".equals(AgenteTela.confirmacao("botao", "Confirmar", "br.com.intermedium/Main", false))
+                && "toque".equals(AgenteTela.confirmacao("botao", "Enviar", "com.picpay/Main", false)), "banco: Continuar, Confirmar e Enviar pedem o botão");
+        confere(AgenteTela.confirmacao("botao", "Ver extrato", "com.nu.production/Main", false) == null
+                && AgenteTela.confirmacao("botao", "Continuar", "com.mercadolibre/Main", false) == null, "banco: ver extrato não pede; Continuar fora de banco não pede");
+        Celular nu = new Celular(); nu.atual = "n"; nu.pacote = "com.nu.production";
+        nu.telas.put("n", new ArrayList<>(Arrays.asList(new Controle.No("campo", "Valor", 500, 300, false, false, false), no("texto", "Pix", 500, 100))));
+        amb = new Amb(); m = new Roteiro(); m.respostas.add("{\"acao\":\"enter\"}");
+        cb = new Cerebro(amb, nu, null, m); cb.agente().ritmoPct = 0;
+        cb.processar("abre o nubank e faz um pix");
+        confere(amb.cartao != null && !amb.cartao.porCodigo && nu.feito.isEmpty(), "enter dentro do banco pede o botão Confirmar");
+        Confirmacao.cancelar();
     }
 }
