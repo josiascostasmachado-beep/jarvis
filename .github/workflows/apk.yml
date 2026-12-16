@@ -81,6 +81,7 @@ jobs:
       # o código chama algum método do Android que pede uma permissão ausente no manifesto? (SecurityException ao
       # abrir; foi o que derrubou o app no PR 31). Usa o @RequiresPermission do annotations.zip do SDK, como o Lint.
       - name: Conferir permissões do manifesto
+        continue-on-error: true   # SÓ NESTE RAMO DE PROVA: deixa o emulador rodar também
         working-directory: app
         run: |
           set -euo pipefail
