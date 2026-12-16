@@ -32,8 +32,13 @@ public final class Cerebro {
 
     private static final Pattern NOME_APP = Pattern.compile("\\babr(?:e|i|a|ir)\\b\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern CORTESIA = Pattern.compile("(?:[\\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    /** O reconhecedor às vezes escreve "Jarvis" de formas diferentes ("Jarves", "Jarvis,"). */
-    public static final Pattern CHAMADA = Pattern.compile("^\\W*(?:\\w+\\s+)?\\w*arv[ie]s\\b[\\s,.!?:;-]*", Pattern.CASE_INSENSITIVE);
+    /** Nomes de chamada no texto normalizado (sem acento, minúsculo): "Safira" e o "Jarvis" antigo, com as grafias
+     *  que o reconhecedor costuma escrever ("Zafira", "Saphira"). */
+    public static final String NOMES = "(?:jarvis|jarves|safira|safiras|zafira|safyra|saphira|sapphira|sefira)";
+    /** Nome de chamada no começo da fala ("Safira, abre...", "Ei Sáfira", "Zafira", e o "Jarvis"/"Jarves" antigo). */
+    public static final Pattern CHAMADA = Pattern.compile(
+            "^\\W*(?:\\w+\\s+)?(?:\\w*arv[ie]s|[sz][aáàâã]f[iíy]r+[aá]s?|sapp?hira|sefira)(?![\\wáàâãéêíóôõúç])[\\s,.!?:;-]*",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern PARAR_DE_OUVIR = Pattern.compile("\\bpara de (me )?ouvir\\b|\\bpausa a escuta\\b|\\bdesliga a escuta\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern DESBLOQUEAR = Pattern.compile("desbloque|destranc|libera (o )?(celular|aparelho|tela)|abre o celular", Pattern.CASE_INSENSITIVE);
     public static final Pattern ENCERRAR_CONVERSA = Pattern.compile(
@@ -69,7 +74,7 @@ public final class Cerebro {
 
     /** "Jarvis, para": a fala é só um pedido para parar (e não outro comando)? */
     private static final Pattern PARAR_AGENTE = Pattern.compile(
-            "^(?:jarvis\\s+)?(?:para|pare|parar|chega|cancela|cancele|stop|interrompe|interrompa|aborta|pode parar)(?:\\s+(?:tudo|isso|agora|ai|ja|por favor))*$");
+            "^(?:" + NOMES + "\\s+)?(?:para|pare|parar|chega|cancela|cancele|stop|interrompe|interrompa|aborta|pode parar)(?:\\s+(?:tudo|isso|agora|ai|ja|por favor))*$");
 
     public static boolean ehParar(String fala) { return PARAR_AGENTE.matcher(Texto.normalizar(fala == null ? "" : fala)).find(); }
 
@@ -110,11 +115,11 @@ public final class Cerebro {
     }
 
     /** Com um pedido no cartão: "cancela" por voz cancela; "sim" ou "confirma" por voz não confirma. */
-    static final Pattern CANCELAR_PEDIDO = Pattern.compile("^(?:jarvis )?(?:cancela|cancelar|cancele|deixa|deixa pra la|esquece|nao|nao toca|para)\\b");
-    static final Pattern SIM_POR_VOZ = Pattern.compile("^(?:jarvis )?(?:sim|confirma|confirmo|confirmar|pode|pode tocar|pode mandar|manda|vai|ok|isso)\\b");
+    static final Pattern CANCELAR_PEDIDO = Pattern.compile("^(?:" + NOMES + " )?(?:cancela|cancelar|cancele|deixa|deixa pra la|esquece|nao|nao toca|para)\\b");
+    static final Pattern SIM_POR_VOZ = Pattern.compile("^(?:" + NOMES + " )?(?:sim|confirma|confirmo|confirmar|pode|pode tocar|pode mandar|manda|vai|ok|isso)\\b");
     static final String SO_NO_CARTAO = "Por voz eu não confirmo: toca em Confirmar no cartão do Jarvis.";
     /** "código abacaxi azul": confirma um envio de mensagem. Só "código" no começo, para não pegar "senha do wifi". */
-    static final Pattern FALA_CODIGO = Pattern.compile("^(?:jarvis )?(?:o )?codigo(?: e| eh)?\\b\\s*(.*)$");
+    static final Pattern FALA_CODIGO = Pattern.compile("^(?:" + NOMES + " )?(?:o )?codigo(?: e| eh)?\\b\\s*(.*)$");
 
     /** O texto é a fala de um código? Nesse caso nada dele vai para a memória nem para a API. */
     static boolean ehCodigo(String texto) { return FALA_CODIGO.matcher(Texto.normalizar(texto)).find(); }

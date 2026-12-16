@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
         botaoLigar.setOnClickListener(v -> alternarLigado());
         ativ.addView(botaoLigar, cheio(dp(12)));
         escuta = new Switch(this);
-        escuta.setText("Escutar a palavra \"Jarvis\"");
+        escuta.setText("Escutar a palavra \"Safira\"");
         escuta.setTextColor(TEXTO);
         escuta.setTextSize(15);
         escuta.setOnCheckedChangeListener((v, marcado) -> {
@@ -108,6 +108,8 @@ public class MainActivity extends Activity {
             if (s != null) s.definirEscuta(marcado);
         });
         ativ.addView(escuta, cheio(dp(10)));
+
+        montarChamada(raiz);
 
         // ---- API da conversa
         LinearLayout cartaoApi = cartao(raiz, "Cérebro da conversa");
@@ -280,7 +282,7 @@ public class MainActivity extends Activity {
     private void montarAtualizacao(LinearLayout raiz) {
         LinearLayout c = cartao(raiz, "Atualizar o Jarvis");
         c.addView(texto("O Jarvis olha a Release \"" + com.josias.jarvis.cerebro.Atualizador.TAG_RELEASE + "\" do GitHub a cada 6 h "
-                + "(ou quando você pede: \"Jarvis, atualiza\"). Achando versão nova, só avisa: instala quando você toca em Instalar.", 13, SUAVE), cheio(dp(6)));
+                + "(ou quando você pede: \"Safira, atualiza\"). Achando versão nova, só avisa: instala quando você toca em Instalar.", 13, SUAVE), cheio(dp(6)));
         estadoAtualizacao = texto("", 14, TEXTO);
         c.addView(estadoAtualizacao, cheio(dp(10)));
         botaoInstalar = botao("Instalar", true);
@@ -448,8 +450,9 @@ public class MainActivity extends Activity {
 
             if (conectado) {
                 boolean pausada = s.escutaEstaPausada();
-                status.setText(pausada ? "● Ligado (escuta pausada)" : "● Ligado, esperando \"Jarvis\"");
-                status.setTextColor(pausada ? AMBAR : VERDE);
+                boolean gravada = s.temGravacaoChamada();
+                status.setText(pausada ? "● Ligado (escuta pausada)" : gravada ? "● Ligado, esperando \"Safira\"" : "● Ligado, mas falta gravar \"Safira\"");
+                status.setTextColor(pausada || !gravada ? AMBAR : VERDE);
                 String falta = faltaAlgo();
                 dica.setText(falta.isEmpty() ? "Pode fechar esta tela; o Jarvis continua rodando." : falta);
             } else if (ligando) {
@@ -467,14 +470,84 @@ public class MainActivity extends Activity {
             permissoes.setText(textoPermissoes());
             mostrarDepuracao();
             mostrarAtualizacao();
+            mostrarChamada(s);
             ui.postDelayed(this, 1000);
         }
     };
+
+    // ------------------------------------------------------------------ chamar a Safira (gravação da palavra + diagnóstico)
+    private TextView statusChamada, avisoChamada, diagChamada;
+    private Button botaoGravar;
+    private volatile boolean gravando = false;
+
+    private void montarChamada(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Chamar a Safira");
+        c.addView(texto("Ela reconhece a SUA voz dizendo o nome, por isso precisa gravar antes (uma vez). Toque em Gravar, diga "
+                + "\"Safira\" " + JarvisService.GRAVACOES_CHAMADA + " vezes com 1 segundo de pausa entre elas e depois fale qualquer coisa por "
+                + (JarvisService.NEGATIVO_MS / 1000) + " segundos sem dizer o nome. Para usar: diga \"Safira\", espere vibrar e fale o pedido.", 13, SUAVE), cheio(dp(6)));
+        statusChamada = texto("", 14, TEXTO);
+        c.addView(statusChamada, cheio(dp(10)));
+        botaoGravar = botao("Gravar \"Safira\"", true);
+        botaoGravar.setOnClickListener(v -> gravarChamada());
+        c.addView(botaoGravar, cheio(dp(10)));
+        avisoChamada = texto("", 14, TEXTO);
+        c.addView(avisoChamada, cheio(dp(8)));
+        c.addView(texto("O que ela ouviu (mais novo embaixo)", 13, SUAVE), cheio(dp(12)));
+        diagChamada = texto("", 12, TEXTO);
+        diagChamada.setTypeface(Typeface.MONOSPACE);
+        diagChamada.setTextIsSelectable(true);
+        c.addView(diagChamada, cheio(dp(4)));
+        Button copiar = botao("Copiar diagnóstico", false);
+        copiar.setOnClickListener(v -> {
+            JarvisService s = JarvisService.instancia;
+            String t = (s == null ? "serviço desligado" : s.estadoChamada() + "\n" + s.diagnostico(40));
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico da Safira", t));
+            android.widget.Toast.makeText(this, "Diagnóstico copiado. Cole na conversa com o Claude.", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        c.addView(copiar, cheio(dp(8)));
+    }
+
+    private void mostrarChamada(JarvisService s) {
+        if (statusChamada == null) return;
+        if (s == null) {
+            statusChamada.setText("○ Ligue o Jarvis para gravar e ouvir a palavra."); statusChamada.setTextColor(SUAVE);
+            diagChamada.setText("");
+        } else {
+            statusChamada.setText(s.estadoChamada());
+            statusChamada.setTextColor(s.temGravacaoChamada() ? VERDE : AMBAR);
+            String d = s.diagnostico(12);
+            diagChamada.setText(d.isEmpty() ? "(nada ainda)" : d);
+        }
+        botaoGravar.setEnabled(s != null && !gravando);
+    }
+
+    private void gravarChamada() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 8);
+            return;
+        }
+        JarvisService s = JarvisService.instancia;
+        if (s == null || gravando) return;
+        gravando = true;
+        botaoGravar.setEnabled(false);
+        avisar(avisoChamada, "Abrindo o microfone…", true);
+        new Thread(() -> {
+            String fim = s.gravarChamada(msg -> runOnUiThread(() -> avisar(avisoChamada, msg, true)));
+            runOnUiThread(() -> {
+                gravando = false;
+                avisar(avisoChamada, fim, fim.startsWith("Pronto"));
+                mostrarChamada(JarvisService.instancia);
+            });
+        }, "gravar-chamada").start();
+    }
 
     /** O que ainda falta liberar para o Jarvis funcionar por inteiro ("" se está tudo certo). */
     private String faltaAlgo() {
         if (JarvisAcessibilidade.instancia == null) return "Falta ligar a acessibilidade do Jarvis (abaixo): sem ela eu não vejo nem toco na tela.";
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Falta a permissão do microfone.";
+        JarvisService s = JarvisService.instancia;
+        if (s != null && !s.temGravacaoChamada()) return "Falta gravar \"Safira\" (cartão abaixo): sem isso ela não atende quando você chama.";
         return "";
     }
 
@@ -781,7 +854,7 @@ public class MainActivity extends Activity {
     private void montarDesbloqueio(LinearLayout raiz) {
         CofrePin.usar(this);
         LinearLayout c = cartao(raiz, "Desbloqueio por voz");
-        c.addView(texto("Com a tela bloqueada: \"Jarvis, desbloquear\". Ele pede o código e você fala os 3 números. "
+        c.addView(texto("Com a tela bloqueada: \"Safira\" (espere vibrar) e \"desbloquear\". Ele pede o código e você fala os 3 números. "
                 + "Só abre se o código e a sua voz baterem. O código muda a cada desbloqueio e aparece numa notificação "
                 + "logo depois que o celular abre (nunca na tela de bloqueio). 3 erros travam até você desbloquear normal. "
                 + "O Jarvis digita o seu PIN pela acessibilidade, por isso o PIN fica guardado cifrado no celular. "
@@ -890,7 +963,7 @@ public class MainActivity extends Activity {
                 java.security.SecureRandom rnd = new java.security.SecureRandom();
                 int tentativas = 0, total = com.josias.jarvis.cerebro.Desbloqueio.CADASTRO_FALAS;
                 while (falas.size() < total && tentativas++ < total + 4) {
-                    String frase = "Jarvis, código " + rnd.nextInt(10) + " " + rnd.nextInt(10) + " " + rnd.nextInt(10);
+                    String frase = "Safira, código " + rnd.nextInt(10) + " " + rnd.nextInt(10) + " " + rnd.nextInt(10);
                     int n = falas.size() + 1;
                     runOnUiThread(() -> avisar(aviso, "(" + n + "/" + total + ") Fale em voz normal: \"" + frase + "\"", true));
                     SystemClock.sleep(900);

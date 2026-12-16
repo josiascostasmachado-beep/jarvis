@@ -124,6 +124,106 @@ public class JarvisService extends Service {
     static volatile JarvisService instancia;
     boolean pythonConectado() { return pythonVivo(); }
     boolean escutaEstaPausada() { return escutaPausada; }
+
+    // ------------------------------------------------------------------ diagnóstico da chamada (tela do app)
+    private final ArrayDeque<String> diag = new ArrayDeque<>();
+    /** Uma linha no diagnóstico da tela do app (e no logcat, tag JarvisBolha, com "diag:"). */
+    void anotarDiag(String linha) {
+        Log.i(TAG, "diag: " + linha);
+        String l = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + linha;
+        synchronized (diag) { diag.addLast(l); while (diag.size() > 40) diag.pollFirst(); }
+    }
+    /** As últimas linhas do diagnóstico, a mais nova embaixo. */
+    String diagnostico(int n) {
+        synchronized (diag) {
+            StringBuilder sb = new StringBuilder();
+            int pular = Math.max(0, diag.size() - n), i = 0;
+            for (String l : diag) if (i++ >= pular) sb.append(sb.length() > 0 ? "\n" : "").append(l);
+            return sb.toString();
+        }
+    }
+    /** Resumo da escuta para a tela: microfone, gravações e exigência. */
+    String estadoChamada() {
+        PalavraAtivacao pa = palavra;
+        if (pa == null) return palavraErro.isEmpty() ? "Carregando a escuta…" : "A escuta não carregou: " + palavraErro;
+        int n = pa.numModelos();
+        String mic = gravandoChamada ? "gravando" : pa.escutando() ? "ouvindo" : escutaPausada ? "pausado" : "desligado";
+        String r = (n == 0 ? "○ Falta gravar \"Safira\"" : "● " + n + " gravações de \"Safira\"")
+                + String.format(java.util.Locale.ROOT, " · exigência %.2f", pa.limiar) + " · microfone " + mic;
+        if (pa.ultimaDeteccaoEm > 0)
+            r += "\nÚltima chamada às " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date(pa.ultimaDeteccaoEm));
+        return r;
+    }
+    boolean temGravacaoChamada() { PalavraAtivacao pa = palavra; return pa != null && pa.numModelos() > 0; }
+
+    public static final int GRAVACOES_CHAMADA = 8;
+    public static final int NEGATIVO_MS = 8000;
+    private volatile boolean gravandoChamada = false;
+    public interface Progresso { void passo(String msg); }
+
+    /** Grava o Jorge dizendo "Safira" (8 vezes, uma pausa entre elas), depois uma frase qualquer (para saber o que NÃO é
+     *  a palavra), e calibra a exigência e o filtro de duração/timbre. Bloqueia: chamar fora da thread principal.
+     *  Devolve o resumo para a tela, ou o motivo de não ter dado certo. */
+    String gravarChamada(Progresso p) {
+        PalavraAtivacao pa = palavra;
+        if (pa == null) return palavraErro.isEmpty() ? "A escuta ainda está carregando. Tente de novo em alguns segundos." : "A escuta não carregou: " + palavraErro;
+        if (gravandoChamada) return "Já estou gravando.";
+        gravandoChamada = true;
+        try {
+            java.util.concurrent.CountDownLatch pronto = new java.util.concurrent.CountDownLatch(1);
+            ui.post(() -> {
+                if (recAtivo) { recAtivo = false; recSessao++; try { if (sr != null) { sr.cancel(); sr.destroy(); } } catch (Exception e) { } sr = null; }
+                pa.ignorar(false);
+                if (!pa.escutando()) pa.iniciar();
+                pronto.countDown();
+            });
+            try { pronto.await(3, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { }
+            if (!pa.escutando()) { anotarDiag("gravação: o microfone não abriu"); return "Não consegui abrir o microfone. Confira a permissão do microfone."; }
+            anotarDiag("gravação da palavra começou");
+            pa.limparModelos();
+            pa.iniciarCadastro();
+            long fim = SystemClock.elapsedRealtime() + 75_000;
+            int mostrado = -1, descartadoMostrado = 0;
+            while (pa.numModelos() < GRAVACOES_CHAMADA && SystemClock.elapsedRealtime() < fim) {
+                int n = pa.numModelos(), desc = pa.rejeitadas;
+                if (n != mostrado || desc != descartadoMostrado) {
+                    mostrado = n; descartadoMostrado = desc;
+                    p.passo("Diga \"Safira\" (" + (n + 1) + " de " + GRAVACOES_CHAMADA + "), em voz normal, e espere 1 segundo."
+                            + (desc > 0 ? "\n" + desc + " ficou de fora (curta, longa ou com barulho junto)." : ""));
+                }
+                SystemClock.sleep(200);
+            }
+            pa.fimCadastro();
+            int n = pa.numModelos();
+            anotarDiag("gravação: " + n + " amostras, " + pa.rejeitadas + " descartadas");
+            if (n < 3) { pa.limparModelos(); return "Só peguei " + n + " gravações. Tente num lugar mais quieto, falando \"Safira\" e parando 1 segundo entre cada vez."; }
+            pa.zerarNegativo();
+            pa.negativo = true;
+            for (int s = NEGATIVO_MS / 1000; s > 0; s--) {
+                p.passo("Agora fale qualquer coisa SEM dizer Safira, por " + s + " s (por exemplo, conte o que fez hoje).");
+                SystemClock.sleep(1000);
+            }
+            pa.negativo = false;
+            String r = pa.calibrar();
+            float[] g = pa.ajustarGate();
+            prefs.edit().putFloat("dist", pa.limiar).putFloat("dur_min", g[0]).putFloat("dur_max", g[1])
+                    .putFloat("zcr_min", g[2]).putFloat("zcr_max", g[3]).apply();
+            Log.i(TAG, "gravação da palavra: " + r + String.format(java.util.Locale.ROOT, " filtro dur %.2f-%.2f timbre %.2f-%.2f", g[0], g[1], g[2], g[3]));
+            String acerto = "";
+            try { org.json.JSONObject j = new org.json.JSONObject(r); acerto = j.optInt("acerto_loo", -1) + " de " + j.optInt("amostras", n); } catch (Exception e) { }
+            anotarDiag(String.format(java.util.Locale.ROOT, "gravação pronta: exigência %.2f, acerto %s", pa.limiar, acerto));
+            return "Pronto: " + n + " gravações. Ela se reconheceu em " + acerto + String.format(java.util.Locale.ROOT, " (exigência %.2f).", pa.limiar)
+                    + " Agora diga \"Safira\", espere vibrar e fale o pedido.";
+        } catch (Throwable t) {
+            Log.w(TAG, "gravação da palavra: " + t, t);
+            return "A gravação falhou: " + t.getMessage();
+        } finally {
+            if (pa.cadastrando) pa.fimCadastro();
+            pa.negativo = false;
+            gravandoChamada = false;
+            ui.post(() -> { if (escutaPausada || semPython || desbloqueando) pa.parar(); else tentarEscuta(); });
+        }
+    }
     void definirEscuta(boolean ativa) { ui.post(() -> pausarEscuta(!ativa)); }
 
     private boolean pythonVivo() {
@@ -220,6 +320,7 @@ public class JarvisService extends Service {
         new Thread(() -> {  // carrega os 3 modelos fora da thread principal
             try {
                 palavra = new PalavraAtivacao(this, score -> ui.post(() -> aoDetectar(score)));
+                palavra.diag = this::anotarDiag;
                 palavra.limiar = prefs.getFloat("dist", 0.2f);
                 palavra.vadFator = prefs.getFloat("vad_fator", 2.5f);
                 palavra.vadMinimo = prefs.getFloat("vad_min", 250f);
@@ -229,12 +330,15 @@ public class JarvisService extends Service {
                 palavra.zcrMin = prefs.getFloat("zcr_min", 0.03f);
                 palavra.zcrMax = prefs.getFloat("zcr_max", 0.35f);
                 Log.i(TAG, "modelos da palavra carregados em " + palavra.carregar() + " ms");
+                anotarDiag(palavra.numModelos() == 0 ? "escuta carregada, mas falta gravar \"Safira\" (tela do app)"
+                        : "escuta carregada com " + palavra.numModelos() + " gravações");
                 escutaPausada = prefs.getBoolean("pausada", false);
                 ui.post(() -> { aplicarVisual(); tentarEscuta(); });
             } catch (Throwable e) {
                 palavra = null;
                 palavraErro = String.valueOf(e);
                 registrarErro("palavra de ativação indisponível: " + e);
+                anotarDiag("a escuta não carregou: " + e);
             }
         }, "carregar-modelos").start();
         ui.postDelayed(ciclo, 1000);
@@ -345,7 +449,7 @@ public class JarvisService extends Service {
                 reconciliar();
                 if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
                     avisouPalavra = true;
-                    toast("Palavra 'Jarvis' indisponível");
+                    toast("Palavra 'Safira' indisponível");
                     Log.i(TAG, "aviso mostrado: palavra indisponível");
                 }
             } catch (Exception e) {
@@ -569,6 +673,7 @@ public class JarvisService extends Service {
             srModo = modo;
             srFimFalaMs = 0; tPronto = tIniFala = tFimFala = 0; tIniRec = System.currentTimeMillis();
             Log.i(TAG, "rec: pedido=" + modo + " efetivo=" + srEfetivo + " ondevice_disponivel=" + srOndeviceDisp);
+            if (!SpeechRecognizer.isRecognitionAvailable(this) && !srOndeviceDisp) anotarDiag("o celular não tem reconhecedor de voz (instale/ative o app Google)");
             sr.setRecognitionListener(new RecognitionListener() {
                 String parcial = "";
                 public void onReadyForSpeech(Bundle b) { tPronto = System.currentTimeMillis(); Log.i(TAG, "rec(" + modo + ") pronto +" + (SystemClock.elapsedRealtime() - t0) + " ms"); }
@@ -584,10 +689,14 @@ public class JarvisService extends Service {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String t = (r != null && !r.isEmpty()) ? r.get(0) : parcial;
                     Log.i(TAG, "rec resultado (" + (SystemClock.elapsedRealtime() - t0) + " ms): " + t);
+                    anotarDiag(t == null || t.trim().isEmpty() ? "pedido: não entendi nada"
+                            : com.josias.jarvis.cerebro.Texto.normalizar(t).contains("codigo") ? "pedido entendido (tem código: escondido aqui)"
+                            : "pedido entendido: \"" + t + "\"");
                     terminarRec(minha, t, 0);
                 }
                 public void onError(int e) {
                     Log.i(TAG, "rec erro " + e + " (" + (SystemClock.elapsedRealtime() - t0) + " ms), parcial=" + parcial);
+                    anotarDiag("pedido: erro " + e + " do reconhecedor (" + erroRec(e) + ")" + (parcial.isEmpty() || com.josias.jarvis.cerebro.Texto.normalizar(parcial).contains("codigo") ? "" : ", parcial \"" + parcial + "\""));
                     terminarRec(minha, parcial, e);
                 }
                 public void onEvent(int t, Bundle b) { }
@@ -604,7 +713,26 @@ public class JarvisService extends Service {
             ui.postDelayed(() -> { if (recAtivo && recSessao == minha) { Log.i(TAG, "rec: tempo esgotado"); try { sr.stopListening(); } catch (Exception e) { } ui.postDelayed(() -> terminarRec(minha, "", -1), 2500); } }, 12000);
         } catch (Throwable e) {
             Log.w(TAG, "rec falhou ao iniciar: " + e);
+            anotarDiag("o reconhecedor de voz não abriu: " + e);
             terminarRec(minha, "", -2);
+        }
+    }
+
+    /** Códigos do SpeechRecognizer em palavras (para o diagnóstico). */
+    static String erroRec(int e) {
+        switch (e) {
+            case 1: case 2: return "sem internet";
+            case 3: return "áudio: microfone ocupado";
+            case 4: return "servidor";
+            case 5: return "cliente";
+            case 6: return "não ouvi fala";
+            case 7: return "não reconheceu";
+            case 8: return "reconhecedor ocupado";
+            case 9: return "sem permissão do microfone para o Google";
+            case 10: return "muitos pedidos";
+            case 11: return "servidor desconectou";
+            case 12: case 13: return "português não instalado no reconhecedor offline";
+            default: return "desconhecido";
         }
     }
 
@@ -642,7 +770,8 @@ public class JarvisService extends Service {
             String fora = com.josias.jarvis.cerebro.Desbloqueio.motivoIndisponivel();
             if (fora == null && JarvisAcessibilidade.instancia == null) fora = "Preciso da acessibilidade do Jarvis ligada para digitar o PIN.";
             if (fora == null) fora = com.josias.jarvis.cerebro.VozDono.garantir(this);
-            if (fora != null) { falarEsperar(fora); return; }
+            if (fora != null) { anotarDiag("desbloqueio por voz não pronto: " + fora); falarEsperar(fora); return; }
+            anotarDiag("desbloqueio por voz: pedindo o código");
             falarEsperar("Fala o código.");
             SystemClock.sleep(150);  // não grava o fim da própria fala
             short[] pcm = Gravador.gravarFala(5000, 700, 300);
@@ -656,6 +785,7 @@ public class JarvisService extends Service {
             String texto = transcreverCodigo(pcm);
             com.josias.jarvis.cerebro.Desbloqueio.Resultado r = com.josias.jarvis.cerebro.Desbloqueio.conferir(texto, nota);
             Log.i(TAG, "desbloqueio por voz: " + r + " (nota da voz " + nota + ")");  // nem o código nem o texto vão para o log
+            anotarDiag("desbloqueio por voz: " + r + String.format(java.util.Locale.ROOT, " (voz %.2f)", nota));
             switch (r) {
                 case CERTO: abrirComPin(); break;
                 case NAO_ENTENDI: falarEsperar("Não entendi os três números. Tente de novo ou desbloqueie normal."); break;
@@ -862,9 +992,17 @@ public class JarvisService extends Service {
     /** Estados em que a escuta da palavra fica desligada (o microfone já foi solto antes de qualquer reconhecimento). */
     private static boolean escutaSuspensa(String e) { return "pensando".equals(e) || "falando".equals(e); }
 
+    private boolean escutaAnotada = false;  // "ouvindo" vai uma vez no diagnóstico (a escuta liga e desliga a toda fala)
+
     private void tentarEscuta() {
         if (palavra == null || escutaPausada || semPython || aguardandoPython || recAtivo || desbloqueando || escutaSuspensa(estado)) return;  // recAtivo: o reconhecimento do comando está com o microfone
-        if (!palavra.escutando()) Log.i(TAG, palavra.iniciar() ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
+        if (gravandoChamada) return;
+        if (!palavra.escutando()) {
+            boolean ok = palavra.iniciar();
+            Log.i(TAG, ok ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
+            if (!ok) anotarDiag("o microfone NÃO abriu (permissão, ou outro app usando)");
+            else if (!escutaAnotada) { escutaAnotada = true; anotarDiag("ouvindo \"Safira\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
+        }
     }
 
     private void aplicarVisual() {
@@ -921,7 +1059,10 @@ public class JarvisService extends Service {
             escutarComando(prefs.getString("rec", "ondevice"));
             return;
         }
-        if (aguardandoPython || escutaPausada || escutaSuspensa(estado)) return;
+        if (aguardandoPython || escutaPausada || escutaSuspensa(estado)) {
+            anotarDiag("chamada ignorada: " + (aguardandoPython ? "ainda atendendo a anterior" : escutaPausada ? "escuta pausada" : "ela está " + estado));
+            return;
+        }
         if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
         long t0 = SystemClock.elapsedRealtime();
         tDet = System.currentTimeMillis(); tIniRec = tPronto = tIniFala = tFimFala = 0;
@@ -936,6 +1077,7 @@ public class JarvisService extends Service {
         enfileirar("{\"tipo\":\"ativacao\",\"ts\":" + tDet + ",\"score\":" + score + ",\"auto\":true}");
         escutarComando(prefs.getString("rec", "ondevice"));  // o app ouve o comando já, sem passar o microfone adiante
         Log.i(TAG, "ATIVAÇÃO score=" + score + " (liberou o microfone em " + (SystemClock.elapsedRealtime() - t0) + " ms)");
+        anotarDiag("chamada aceita: ouvindo o pedido");
         ui.postDelayed(() -> {  // ninguém assumiu em 8 s: volta a escutar
             if (aguardandoPython && !houveEstadoPython) { aguardandoPython = false; estado = "espera"; origemEstado = "app:timeout_8s"; aplicarVisual(); tentarEscuta(); }
         }, 8000);
@@ -951,6 +1093,7 @@ public class JarvisService extends Service {
         if (pausar) { if (palavra != null) palavra.parar(); } else tentarEscuta();
         aplicarVisual();
         Log.i(TAG, pausar ? "escuta pausada" : "escuta retomada");
+        anotarDiag(pausar ? "escuta pausada" : "escuta retomada");
     }
 
     private final Runnable toqueLongo = () -> {
