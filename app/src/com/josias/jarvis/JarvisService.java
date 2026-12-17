@@ -120,10 +120,12 @@ public class JarvisService extends Service {
     private final java.util.concurrent.atomic.AtomicInteger esperando = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean saiu = false;
     static final long ESPERA_LONGA_MS = 10000;
-    /** O serviço em execução (null se parado): a tela do app (MainActivity) lê o estado por aqui. */
+    /** O serviço em execução (null se parado): as telas do app (ChatActivity e ConfiguracaoActivity) lê o estado por aqui. */
     static volatile JarvisService instancia;
     boolean pythonConectado() { return pythonVivo(); }
     boolean escutaEstaPausada() { return escutaPausada; }
+    /** "espera", "ouvindo", "pensando", "falando" ou "executando" (o chat mostra embaixo do nome dela). */
+    String estadoAtual() { return estado; }
 
     // ------------------------------------------------------------------ diagnóstico da chamada (tela do app)
     private final ArrayDeque<String> diag = new ArrayDeque<>();
@@ -415,8 +417,8 @@ public class JarvisService extends Service {
         Notification n = new Notification.Builder(this, "jarvis")
                 .setSmallIcon(Icon.createWithBitmap(b))
                 .setContentTitle("Jarvis")
-                .setContentIntent(android.app.PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
-                        android.app.PendingIntent.FLAG_IMMUTABLE))  // tocar na notificação abre a tela do Jarvis
+                .setContentIntent(android.app.PendingIntent.getActivity(this, 0, new Intent(this, ChatActivity.class),
+                        android.app.PendingIntent.FLAG_IMMUTABLE))  // tocar na notificação abre o chat com a Safira
                 .setOngoing(true)
                 .build();
         try {
@@ -1288,6 +1290,25 @@ public class JarvisService extends Service {
         }
     }
 
+    /** Mensagem escrita no chat do app (ChatActivity): o cérebro atende na mesma fila da voz e devolve só o texto, sem
+     *  falar. Se for "para" com o agente de tela trabalhando, para o agente na hora (a fila está ocupada com ele).
+     *  {@code volta} é chamado na thread principal. */
+    void atenderTexto(String texto, java.util.function.Consumer<String> volta) {
+        if (cerebro == null) { volta.accept(null); return; }
+        if (com.josias.jarvis.cerebro.AgenteTela.rodando() && com.josias.jarvis.cerebro.Cerebro.ehParar(texto)) {
+            cerebro.pararAgente();
+            volta.accept("Tá, parei o que eu estava fazendo na tela.");
+            return;
+        }
+        cerebro.fila.execute(() -> {
+            String r;
+            try { r = cerebro.atenderPorTexto(texto); }
+            catch (Throwable t) { Log.w(TAG, "atender texto: " + t, t); r = "Deu um erro ao executar o comando."; }
+            final String res = r;
+            ui.post(() -> volta.accept(res));
+        });
+    }
+
     /** Fala sem cortar o que já está falando (o cérebro manda a resposta em trechos). */
     private final java.util.concurrent.atomic.AtomicInteger ttsPendentes = new java.util.concurrent.atomic.AtomicInteger();
     private final Object ttsMonitor = new Object();
@@ -1825,7 +1846,7 @@ public class JarvisService extends Service {
                 return r;
             }
             case "/api": {  // API escolhida na tela do app; o Python lê a cada pergunta (a chave só sai com o token)
-                SharedPreferences a = getSharedPreferences(MainActivity.PREFS_API, MODE_PRIVATE);
+                SharedPreferences a = getSharedPreferences(ConfiguracaoActivity.PREFS_API, MODE_PRIVATE);
                 try {
                     return new org.json.JSONObject()
                             .put("uso", a.getString("uso", "local"))

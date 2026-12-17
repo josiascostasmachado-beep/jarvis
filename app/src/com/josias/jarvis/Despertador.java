@@ -74,7 +74,7 @@ public final class Despertador implements Lembretes.Agenda {
         if (exato) {
             try {
                 if (alarme) {
-                    Intent abrir = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    Intent abrir = new Intent(c, ConfiguracaoActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     PendingIntent mostrar = PendingIntent.getActivity(c, 900_000 + id, abrir, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                     am.setAlarmClock(new AlarmManager.AlarmClockInfo(quando, mostrar), pi);
                 } else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quando, pi);
@@ -129,7 +129,7 @@ public final class Despertador implements Lembretes.Agenda {
         int id = it.optInt("id");
         String frase = Lembretes.fraseDisparo(it);
         String titulo = tituloCurto(it);
-        Intent abrir = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent abrir = new Intent(c, ConfiguracaoActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Notification n = new Notification.Builder(c, CANAL_LEMBRETE)
                 .setSmallIcon(Icon.createWithResource(c, android.R.drawable.ic_popup_reminder))
                 .setContentTitle(titulo != null ? titulo : "Lembrete")

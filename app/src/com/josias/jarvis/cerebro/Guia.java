@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Guia de configuração: junta num lugar só o que já está pronto e o que falta (permissões, gravar "Safira", chave da
- * API, pareamento, token do GitHub...). Só decide o texto e a ordem; quem lê o estado e abre cada tela é a MainActivity.
+ * API, pareamento, token do GitHub...). Só decide o texto e a ordem; quem lê o estado e abre cada tela é a ConfiguracaoActivity.
  *
  * O estado só tem sim/não e o nome do provedor: nunca a chave, o token, o PIN ou a senha. Por isso nada secreto
  * aparece no guia, nem por engano.
@@ -15,7 +15,7 @@ public final class Guia {
 
     public enum Nivel { ESSENCIAL, RECOMENDADO, OPCIONAL }
 
-    /** Ids dos itens (a MainActivity escolhe a ação de cada um pelo id). */
+    /** Ids dos itens (a ConfiguracaoActivity escolhe a ação de cada um pelo id). */
     public static final String LIGADO = "ligado", MICROFONE = "microfone", SOBREPOR = "sobrepor", ACESSIBILIDADE = "acessibilidade",
             BATERIA = "bateria", INICIO_AUTOMATICO = "inicio_automatico", CEREBRO = "cerebro", SAFIRA = "safira",
             NOTIFICACOES = "notificacoes", ALARME_EXATO = "alarme_exato", TELA_CHEIA = "tela_cheia", LEITOR = "leitor", USO = "uso", DEPURACAO = "depuracao", TOKEN = "token",
