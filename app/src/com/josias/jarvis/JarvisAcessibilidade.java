@@ -263,6 +263,17 @@ public class JarvisAcessibilidade extends AccessibilityService {
         }
     }
 
+    /** Abre um link https; com {@code pacote}, nesse navegador (senão o Android escolhe). */
+    boolean abrirUrl(String url, String pacote) {
+        try {
+            startActivity(JarvisService.intentUrl(url, pacote));
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "abrir url no " + pacote + ": " + e);
+            return false;
+        }
+    }
+
     boolean abrirPainelWifi() {
         try {
             Intent it = new Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -59,6 +59,13 @@ public final class ControleAcessibilidade implements Controle {
         return j != null && j.abrirApp(pacote);
     }
 
+    @Override public boolean abrirUrl(String url, String pacote) {
+        JarvisAcessibilidade a = s();
+        if (a != null && a.abrirUrl(url, pacote)) return true;
+        JarvisService j = JarvisService.instancia;  // reserva: o serviço da bolha (tem a permissão de sobreposição)
+        return j != null && j.abrirUrl(url, pacote);
+    }
+
     @Override public boolean abrirPainelWifi() { JarvisAcessibilidade a = s(); return a != null && a.abrirPainelWifi(); }
 
     @Override public int alternarSwitch(String contem, boolean ligar) { JarvisAcessibilidade a = s(); return a == null ? -1 : a.alternarSwitch(contem, ligar); }
