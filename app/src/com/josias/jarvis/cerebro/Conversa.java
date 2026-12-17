@@ -165,7 +165,8 @@ public final class Conversa {
         int espera = erroApi == null || !erroApi.contains("HTTP 429") ? 0 : Provedor.segundosDeEspera(erroApi.substring(erroApi.indexOf("HTTP 429")));
         saida.pedaco(espera > 0 ? "A API pediu um tempo: chegou no limite de pedidos por minuto. Me pergunta de novo daqui a " + Math.max(espera, 10) + " segundos." :
                 erroApi != null ? "Não consegui falar com a API." :
-                "Escolha uma API na tela do Jarvis para eu conseguir conversar.");
+                ModeloLocal.avisoSemResposta() != null ? ModeloLocal.avisoSemResposta() :
+                "Escolha uma API ou baixe o modelo do celular na tela do Jarvis para eu conseguir conversar.");
     }
 
     /** Só para os testes: responde no lugar da API. */

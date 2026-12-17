@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
         LinearLayout cartaoApi = cartao(raiz, "Cérebro da conversa");
         cartaoApi.addView(texto("Ações (abrir app, wifi, mídia) continuam no celular. Isto escolhe quem responde as perguntas.", 13, SUAVE));
         uso = new RadioGroup(this);
-        uso.addView(radio("local", "Só o modelo do celular (opcional, ainda não incluído)"));
+        uso.addView(radio("local", "Só o modelo do celular (funciona sem internet; baixe abaixo)"));
         uso.addView(radio("complexas", "API só nas perguntas difíceis"));
         uso.addView(radio("nuvem", "API em todas as perguntas"));
         cartaoApi.addView(uso, cheio(dp(8)));
@@ -162,6 +162,9 @@ public class MainActivity extends Activity {
         cartaoApi.addView(linhaBotoes, cheio(dp(12)));
         resultadoTeste = texto("", 13, SUAVE);
         cartaoApi.addView(resultadoTeste, cheio(dp(8)));
+
+        // ---- modelo do celular (sem internet, sem Termux)
+        montarModeloLocal(raiz);
 
         // ---- personalidade (Safira)
         montarPersonalidade(raiz);
@@ -591,6 +594,70 @@ public class MainActivity extends Activity {
         botaoVerificar.setEnabled(!verificando && !Atualizacao.instalando());
     }
 
+    // ------------------------------------------------------------------ modelo do celular (llama-server que vem no APK)
+    private TextView estadoModelo;
+    private Switch modeloLigado;
+    private boolean atualizandoModelo = false, confirmouDados = false;
+    private long modeloChecadoEm = 0;
+
+    private void montarModeloLocal(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Modelo do celular");
+        c.addView(texto("Reserva que responde sem internet (quando a API falha ou no modo \"Só o modelo do celular\"). "
+                + "Roda dentro do app, sem Termux. Ocupa memória enquanto está ligado; baixe um só.", 13, SUAVE), cheio(dp(6)));
+        estadoModelo = texto("", 14, TEXTO);
+        c.addView(estadoModelo, cheio(dp(10)));
+        for (com.josias.jarvis.cerebro.ModeloLocal.Modelo m : com.josias.jarvis.cerebro.ModeloLocal.MODELOS) {
+            Button b = botao("Baixar " + m.rotulo + (m.bytes > 0 ? ", " + m.tamanho() : ""), false);
+            b.setOnClickListener(v -> baixarModelo(m));
+            c.addView(b, cheio(dp(8)));
+        }
+        modeloLigado = new Switch(this);
+        modeloLigado.setText("Ligado");
+        modeloLigado.setTextColor(TEXTO);
+        modeloLigado.setTextSize(15);
+        modeloLigado.setOnCheckedChangeListener((v, marcado) -> {
+            if (atualizandoModelo) return;
+            new Thread(() -> { com.josias.jarvis.cerebro.ModeloLocal.definirLigado(this, marcado); ui.post(this::mostrarModeloLocal); }, "modelo-ligado").start();
+        });
+        c.addView(modeloLigado, cheio(dp(10)));
+        Button apagar = botao("Apagar o modelo baixado", false);
+        apagar.setOnClickListener(v -> new Thread(() -> { com.josias.jarvis.cerebro.ModeloLocal.apagar(this); ui.post(this::mostrarModeloLocal); }, "modelo-apaga").start());
+        c.addView(apagar, cheio(dp(8)));
+    }
+
+    private void baixarModelo(com.josias.jarvis.cerebro.ModeloLocal.Modelo m) {
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null && cm.isActiveNetworkMetered() && !confirmouDados) {
+            confirmouDados = true;
+            android.widget.Toast.makeText(this, "Você está nos dados móveis e o modelo tem " + m.tamanho() + ". Toque de novo para baixar mesmo assim.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean comecou = com.josias.jarvis.cerebro.ModeloLocal.baixarEmSegundoPlano(this, m, erro -> ui.post(() -> {
+            android.widget.Toast.makeText(this, erro == null ? "Modelo " + m.rotulo + " baixado e ligado." : "Não baixei: " + erro,
+                    android.widget.Toast.LENGTH_LONG).show();
+            mostrarModeloLocal();
+        }));
+        if (!comecou) android.widget.Toast.makeText(this, "Já estou baixando.", android.widget.Toast.LENGTH_SHORT).show();
+        mostrarModeloLocal();
+    }
+
+    private void mostrarModeloLocal() {
+        if (estadoModelo == null) return;
+        long agora = SystemClock.elapsedRealtime();
+        if (com.josias.jarvis.cerebro.ModeloLocal.rodando() && agora - modeloChecadoEm > 5000) {  // /health fora da thread da tela
+            modeloChecadoEm = agora;
+            new Thread(com.josias.jarvis.cerebro.LlmLocal::disponivel, "modelo-health").start();
+        }
+        estadoModelo.setText(com.josias.jarvis.cerebro.ModeloLocal.situacao(this));
+        com.josias.jarvis.cerebro.ModeloLocal.Modelo m = com.josias.jarvis.cerebro.ModeloLocal.escolhido(this);
+        boolean baixado = m != null && com.josias.jarvis.cerebro.ModeloLocal.baixado(m);
+        modeloLigado.setEnabled(baixado && !com.josias.jarvis.cerebro.ModeloLocal.baixando());
+        atualizandoModelo = true;
+        modeloLigado.setChecked(baixado && com.josias.jarvis.cerebro.ModeloLocal.ligado(this));
+        atualizandoModelo = false;
+    }
+
     // ------------------------------------------------------------------ depuração sem fio (shell sem Shizuku)
     private TextView estadoAdb;
 
@@ -696,6 +763,7 @@ public class MainActivity extends Activity {
             mostrarGuia(s);
             mostrarDepuracao();
             mostrarAtualizacao();
+            mostrarModeloLocal();
             mostrarChamada(s);
             ui.postDelayed(this, 1000);
         }

@@ -12,8 +12,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/** Modelo local (llama-server em 127.0.0.1:8081). Na Etapa 5 o próprio app sobe o servidor; até lá,
- *  se houver um llama-server rodando (Termux), ele é usado. */
+/** Modelo local (llama-server em 127.0.0.1:8081). O próprio app liga o servidor que vem no APK ({@link ModeloLocal});
+ *  não precisa de Termux. */
 public final class LlmLocal {
     private LlmLocal() { }
 
@@ -33,8 +33,12 @@ public final class LlmLocal {
         } catch (IOException e) { ok = false; }
         finally { if (c != null) c.disconnect(); }
         ultimaChecagem = agora; ultimoEstado = ok;
+        if (!ok) ModeloLocal.garantir();  // ligado no app mas parado (o Android fechou, por exemplo): religa
         return ok;
     }
+
+    /** O último resultado de {@link #disponivel}, sem ir à rede (para a tela do app). */
+    public static boolean ultimoEstado() { return ultimoEstado; }
 
     /** Fala com o modelo do celular; se ele não responder, diz isso em voz ({@link #tentar} não diz). */
     public static void stream(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
@@ -53,6 +57,8 @@ public final class LlmLocal {
             c.setConnectTimeout(3000); c.setReadTimeout(120000);
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
+            String k = ModeloLocal.chave;
+            if (k != null) c.setRequestProperty("Authorization", "Bearer " + k);
             try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
             try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String linha; (linha = r.readLine()) != null; ) {

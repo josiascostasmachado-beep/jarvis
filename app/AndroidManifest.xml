@@ -48,7 +48,10 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/rede"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:extractNativeLibs="true">
+        <!-- extractNativeLibs: o llama-server (lib/arm64-v8a/libllama_server.so) precisa existir como arquivo em
+             nativeLibraryDir para o app executá-lo (modelo do celular, sem Termux) -->
 
         <!-- exportado só para o shell (rish2) conseguir iniciar; android.permission.DUMP é do shell,
              apps comuns não a possuem -->
