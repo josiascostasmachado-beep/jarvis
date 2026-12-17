@@ -78,25 +78,79 @@ public final class Ponte {
     static final java.util.Set<String> CONFIGURACOES = new java.util.HashSet<>(java.util.Arrays.asList(
             "configuracao", "configuracoes", "config", "ajuste", "ajustes", "definicoes", "settings", "configuracoes do celular", "configuracoes do sistema"));
 
-    String resolverPacote(String nome) {
-        String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
-        String p = MAPA_APPS.get(chave);
-        if (p != null) return p;
-        String norm = Texto.normalizar(chave).replaceAll("^(?:o|a|os|as) ", "");
-        if ((p = MAPA_APPS.get(norm)) != null) return p;
-        if (CONFIGURACOES.contains(norm)) return "com.android.settings";
+    /** Apps com ícone no lançador (o manifesto declara essa consulta em &lt;queries&gt;). Vazia se não deu para ler. */
+    List<Abertura.App> appsInstalados() {
+        List<Abertura.App> out = new ArrayList<>();
         try {
             PackageManager pm = amb.contexto().getPackageManager();
             Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-            String alvo = Texto.normalizar(chave);
-            String melhor = null;
-            for (ResolveInfo ri : pm.queryIntentActivities(it, 0)) {
-                String rotulo = Texto.normalizar(String.valueOf(ri.loadLabel(pm)));
-                if (rotulo.equals(alvo)) return ri.activityInfo.packageName;
-                if (melhor == null && !alvo.isEmpty() && (rotulo.startsWith(alvo) || rotulo.contains(" " + alvo))) melhor = ri.activityInfo.packageName;
-            }
-            return melhor;
+            for (ResolveInfo ri : pm.queryIntentActivities(it, 0))
+                out.add(new Abertura.App(String.valueOf(ri.loadLabel(pm)), ri.activityInfo.packageName));
+        } catch (RuntimeException e) { /* sem contexto (testes) ou o sistema recusou: lista vazia */ }
+        return out;
+    }
+
+    /** Pacote do app pelo nome: o mapa fixo (se estiver instalado), configurações, depois o nome mais parecido
+     *  entre os apps do lançador (sem acento, erro de reconhecimento de voz, começo do nome, nome do pacote). */
+    String resolverPacote(String nome) {
+        String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
+        String norm = Texto.normalizar(chave).replaceAll("^(?:o|a|os|as) ", "");
+        if (CONFIGURACOES.contains(norm)) return "com.android.settings";
+        List<Abertura.App> apps = appsInstalados();
+        String p = MAPA_APPS.get(chave);
+        if (p == null) p = MAPA_APPS.get(norm);
+        if (p != null && (apps.isEmpty() || Abertura.porPacote(p, apps) != null)) return p;
+        Abertura.App a = Abertura.melhorApp(chave, apps);
+        return a == null ? null : a.pacote;
+    }
+
+    /** Navegador padrão do celular (o que abre um link https), ou null se não houver padrão escolhido. */
+    String navegadorPadrao() {
+        try {
+            PackageManager pm = amb.contexto().getPackageManager();
+            Intent it = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.exemplo.com.br/")).addCategory(Intent.CATEGORY_BROWSABLE);
+            ResolveInfo ri = pm.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri == null || ri.activityInfo == null) return null;
+            String p = ri.activityInfo.packageName;
+            return "android".equals(p) ? null : p;  // "android" = a tela de escolher app (não há padrão)
         } catch (RuntimeException e) { return null; }
+    }
+
+    /** Abre o que o Jorge pediu depois de "abre": um app instalado ou um site (no navegador falado ou no padrão).
+     *  {mensagem, elementos da tela}; elementos null se não leu a tela (site, ou não deu certo). */
+    public Object[] abrir(String nome, boolean verificarBloqueio) {
+        Abertura.Pedido ped = Abertura.interpretar(nome);
+        if (ped.site) return new Object[]{abrirSite(ped, verificarBloqueio, null), null};
+        if (resolverPacote(nome) != null) return abrirELer(nome, verificarBloqueio);
+        String site = Abertura.SITES.get(ped.nome);
+        if (site != null) {  // sem o app, mas é um site conhecido: abre no navegador
+            Abertura.Pedido comoSite = new Abertura.Pedido(true, ped.nome, site, "");
+            return new Object[]{abrirSite(comoSite, verificarBloqueio, "Não achei o app " + ped.nome + ", por isso abri o site."), null};
+        }
+        return new Object[]{NAO_ACHEI + nome + ".", null};
+    }
+
+    public static final String NAO_ACHEI = "Não achei no celular nenhum app chamado ";
+
+    /** Abre o endereço do pedido no navegador falado (ou no padrão) e confere o foco. */
+    String abrirSite(Abertura.Pedido ped, boolean verificarBloqueio, String nota) {
+        if (verificarBloqueio) {
+            String aviso = recusaPorBloqueio();
+            if (aviso != null) return aviso;
+        }
+        String endereco = ped.url.startsWith("https://www.google.com/search?") ? "a busca por \"" + ped.nome + "\""
+                : ped.url.replaceFirst("^https://", "").replaceFirst("/$", "");
+        String extra = nota == null ? "" : " " + nota;
+        String pacote = null, nomeNav = "navegador";
+        if (!ped.navegador.isEmpty()) {
+            Abertura.App nav = Abertura.navegador(ped.navegador, appsInstalados());
+            if (nav != null) { pacote = nav.pacote; nomeNav = nav.rotulo; }
+            else extra += " Não achei o " + Abertura.nomeNavegador(ped.navegador) + " instalado, usei o navegador padrão.";
+        }
+        if (pacote == null) pacote = navegadorPadrao();
+        if (!c.abrirUrl(ped.url, pacote)) return "Erro ao abrir " + endereco + ": o Android não deixou abrir o " + nomeNav + "." + extra;
+        if (pacote != null && esperarFoco(pacote, 6, 500)) return "Abri " + endereco + " no " + nomeNav + " (confirmado)." + extra;
+        return "Mandei abrir " + endereco + " no " + nomeNav + ", mas não consegui confirmar na tela." + extra;
     }
 
     private boolean esperarFoco(String pacote, int tentativas, long intervaloMs) {
@@ -110,7 +164,7 @@ public final class Ponte {
     public String abrirApp(String nome) {
         String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
         String pacote = resolverPacote(nome);
-        if (pacote == null) return "App não mapeado: " + nome;
+        if (pacote == null) return NAO_ACHEI + nome + ".";
         String aviso = recusaPorBloqueio();
         if (aviso != null) return aviso;
         aviso = semAcessibilidade();
@@ -126,7 +180,7 @@ public final class Ponte {
     public Object[] abrirELer(String nome, boolean verificarBloqueio) {
         String chave = nome.toLowerCase().replaceAll("^[ .!?]+|[ .!?]+$", "");
         String pacote = resolverPacote(nome);
-        if (pacote == null) return new Object[]{"App não mapeado: " + nome, null};
+        if (pacote == null) return new Object[]{NAO_ACHEI + nome + ".", null};
         if (verificarBloqueio) {
             String aviso = recusaPorBloqueio();
             if (aviso != null) return new Object[]{aviso, null};

@@ -68,6 +68,9 @@ public interface Controle {
     /** Abre o app pelo pacote (intent de lançador). */
     boolean abrir(String pacote);
 
+    /** Abre o endereço https no navegador {@code pacote} (null = o que o Android escolher). */
+    default boolean abrirUrl(String url, String pacote) { return false; }
+
     /** Abre o painel de Wi-Fi do sistema. */
     boolean abrirPainelWifi();
 

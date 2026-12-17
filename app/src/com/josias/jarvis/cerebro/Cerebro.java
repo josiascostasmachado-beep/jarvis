@@ -101,6 +101,16 @@ public final class Cerebro {
         return CORTESIA.matcher(nome).replaceAll("").replaceAll("^[ ,.!?]+|[ ,.!?]+$", "");
     }
 
+    /** Último recurso de "abre X": o agente de tela procura o ícone na tela inicial ou na busca da gaveta de apps. */
+    private String procurarAppNaTela(String nome) {
+        String pedido = "Abrir o app \"" + nome + "\" que está instalado neste celular. Vá para a tela inicial, procure o ícone dele "
+                + "(role entre as telas, abra a gaveta de apps ou use a busca de apps do lançador) e toque nele. "
+                + "Só abra o app, não toque em mais nada dentro dele. Se não existir nenhum app com esse nome ou parecido, "
+                + "conclua com sucesso false dizendo que não achou.";
+        String r = agente.executar(pedido);
+        return r == null || r.isEmpty() ? Ponte.NAO_ACHEI + nome + "." : "Procurei na tela: " + r;
+    }
+
     private String ok(String mensagem) {
         if (mensagem != null && !mensagem.matches("(?s)^(Erro|Não|O celular|App não).*")
                 && Pattern.compile("confirmad|^Pronto|^Agora são").matcher(mensagem).find()) amb.executado(mensagem);
@@ -170,8 +180,11 @@ public final class Cerebro {
                 Matcher m = NOME_APP.matcher(texto);
                 String nome = par.containsKey("nome_app") ? par.get("nome_app") : (m.find() ? m.group(1) : "");
                 if (nome == null || nome.isEmpty()) return "Não entendi qual app abrir.";
-                Object[] r = ponte.abrirELer(limparNome(nome), true);
+                nome = limparNome(nome);
+                Object[] r = ponte.abrir(nome, true);
                 String mensagem = (String) r[0];
+                // não está na lista de apps (nome diferente do ícone, app escondido): procura na tela, pela gaveta de apps
+                if (mensagem.startsWith(Ponte.NAO_ACHEI)) return procurarAppNaTela(nome);
                 ok(mensagem);
                 return mensagem;
             }

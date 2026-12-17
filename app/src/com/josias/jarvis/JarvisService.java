@@ -1310,6 +1310,21 @@ public class JarvisService extends Service {
         }
     }
 
+    /** Intent para abrir um link https no navegador {@code pacote} (null = o padrão). Só https: o Jarvis não abre outros esquemas. */
+    static Intent intentUrl(String url, String pacote) {
+        if (url == null || !url.startsWith("https://")) throw new IllegalArgumentException("só https");
+        Intent it = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
+        if (pacote != null) it.setPackage(pacote);
+        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return it;
+    }
+
+    /** Abre um link (reserva da acessibilidade). */
+    boolean abrirUrl(String url, String pacote) {
+        try { startActivity(intentUrl(url, pacote)); return true; }
+        catch (RuntimeException e) { Log.w(TAG, "abrirUrl " + pacote + ": " + e); return false; }
+    }
+
     /** Abre um app pelo pacote (reserva da acessibilidade). */
     boolean abrirApp(String pacote) {
         try {
