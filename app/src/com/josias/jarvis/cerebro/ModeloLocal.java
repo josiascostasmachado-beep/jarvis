@@ -47,9 +47,9 @@ public final class ModeloLocal {
 
     // Tamanho e sha256 conferidos pelo CI contra a API do Hugging Face (passo "Conferir os modelos do celular").
     public static final Modelo LEVE = new Modelo("0_6b", "0.6B (leve)", "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            "Qwen2.5-0.5B-Instruct-GGUF", 0L, "");
+            "Qwen2.5-0.5B-Instruct-GGUF", 491400032L, "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db");
     public static final Modelo CONVERSA = new Modelo("1_5b", "1.5B (conversa melhor)", "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "Qwen2.5-1.5B-Instruct-GGUF", 0L, "");
+            "Qwen2.5-1.5B-Instruct-GGUF", 1117320736L, "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e");
     public static final List<Modelo> MODELOS = Arrays.asList(LEVE, CONVERSA);
 
     public static Modelo porId(String id) {
