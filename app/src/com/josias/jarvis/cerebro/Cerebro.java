@@ -86,7 +86,7 @@ public final class Cerebro {
         if (agendador != null) return;
         agendador = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "jarvis-agendador"));
         agendador.scheduleWithFixedDelay(() -> {
-            try { Tarefas.checarAgora(this::processar, ocupado); }
+            try { Tarefas.checarAgora(t -> processarComo("rotina", t), ocupado); }
             catch (Throwable t) { Log.w(TAG, "agendador: " + t); }
         }, 20, Tarefas.CHECAR_A_CADA_S, TimeUnit.SECONDS);
     }
@@ -123,10 +123,28 @@ public final class Cerebro {
     }
 
     /** Classifica, executa e devolve a resposta para ser falada. */
-    public String processar(String texto) {
+    public String processar(String texto) { return processarComo(null, texto); }
+
+    /** Quem pediu o que está rodando: "acao" (Josias) ou "rotina" (recorrência das tarefas). Só muda com {@link #ocupado}. */
+    private String origem = "acao";
+
+    /** Como {@link #processar}, marcando no histórico de onde veio o pedido ({@code null}: mantém o atual). */
+    String processarComo(String deOnde, String texto) {
         ocupado.lock();
-        try { return processarSemTrava(texto); }
-        finally { ocupado.unlock(); }
+        String antes = origem;
+        try {
+            if (deOnde != null) origem = deOnde;
+            return processarSemTrava(texto);
+        } finally { origem = antes; ocupado.unlock(); }
+    }
+
+    /** Guarda no histórico o comando executado no celular (o agente de tela, abrir app, lembrete...), para a Safira
+     *  lembrar na conversa o que ela fez e o que achou. */
+    private String lembrar(String texto, String rota, String resposta) {
+        if (resposta == null || resposta.trim().isEmpty()) return resposta;
+        Memoria.salvarTroca(texto, resposta, origem + ":" + rota.replaceFirst("^acao:", ""));
+        Historico.compactarDepois();
+        return resposta;
     }
 
     /** Com um pedido no cartão: "cancela" por voz cancela; "sim" ou "confirma" por voz não confirma. */
@@ -159,12 +177,12 @@ public final class Cerebro {
     /** Só o botão "Confirmar" do cartão chama isto, com o número do pedido que o cartão mostrou. */
     public String confirmarPeloCartao(long id) {
         ocupado.lock();
-        try { return ok(Confirmacao.confirmar(id, System.currentTimeMillis())); }
+        try { return lembrar("(toquei em Confirmar no cartão)", "confirmacao", ok(Confirmacao.confirmar(id, System.currentTimeMillis()))); }
         finally { ocupado.unlock(); }
     }
 
     private String processarSemTrava(String texto) {
-        if (ehCodigo(texto)) return confirmarPorCodigo(texto);
+        if (ehCodigo(texto)) return lembrar("(falei o código de voz)", "confirmacao", confirmarPorCodigo(texto));  // o código nunca vai para o histórico
         if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
             String t = Texto.normalizar(texto);
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
@@ -172,8 +190,19 @@ public final class Cerebro {
         }
         // resposta a uma pergunta dos lembretes ("que horas?", "apago? sim/não", "qual eu apago?")
         String doLembrete = Lembretes.atenderPendente(texto, System.currentTimeMillis());
-        if (doLembrete != null) return lembreteFeito(doLembrete);
+        if (doLembrete != null) return lembrar(texto, "lembrete", lembreteFeito(doLembrete));
         Router.Rota rota = Router.classificar(texto);
+        if (rota.nome.startsWith("acao:")) return lembrar(texto, rota.nome, executarAcao(rota, texto));
+        String resposta = conversar(texto, rota.complexa);
+        if (resposta == null) return AVISO_DEMOROU;
+        Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo);
+        Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
+        Historico.compactarDepois();
+        return resposta;
+    }
+
+    /** Executa um comando ("acao:..."). */
+    private String executarAcao(Router.Rota rota, String texto) {
         Map<String, String> par = rota.parametros;
         switch (rota.nome) {
             case "acao:abrir_app": {
@@ -215,13 +244,8 @@ public final class Cerebro {
                 return ok(ponte.controleMidia(acao));
             }
             default:
-                if (rota.nome.startsWith("acao:")) return "[ação reconhecida: " + rota.nome.substring(5) + ", execução ainda não implementada]";
+                return "[ação reconhecida: " + rota.nome.substring(5) + ", execução ainda não implementada]";
         }
-        String resposta = conversar(texto, rota.complexa);
-        if (resposta == null) return AVISO_DEMOROU;
-        Memoria.salvarTroca(texto, resposta, Conversa.ultimo);
-        Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
-        return resposta;
     }
 
     private String comandoDeTela(Map<String, String> par) {
