@@ -6,6 +6,8 @@ Assistente de voz pessoal que roda **inteiro no celular (Termux, Android)**, sem
 
 > **Instalar no celular:** a cada mudança na `main`, o GitHub compila o APK e o publica na Release **"Jarvis: APK mais recente"** (aba *Releases* do repositório). No celular, com o GitHub aberto no navegador e logado, toque em `jarvis.apk` para baixar e instalar. Link fixo: `https://github.com/josiascostasmachado-beep/jarvis/releases/latest/download/jarvis.apk`.
 
+> **Sem Termux (2026-12-17):** instalar, guardar dados, conversar (API ou modelo do celular), dar ordens na tela e se atualizar acontecem dentro do app. O modelo do celular (0.6B ou 1.5B, para quando não há internet) vem no APK: o CI compila o `llama-server` do llama.cpp para arm64 e o app baixa o `.gguf` oficial do Qwen no cartão *Modelo do celular*, conferindo o sha256. Limpar ou desinstalar o Termux não afeta o Jarvis; antes, se quiser o histórico do Jarvis antigo em Python, rode `bash ~/jarvis/app/backup.sh` e use *Importar backup* no app.
+
 > Repositório **privado**. Segredos (token, senhas, chaves `.jks`) e arquivos pesados (modelos, APKs, SDK) **não** estão aqui — ver "Reconstruir do zero".
 
 ## Estrutura

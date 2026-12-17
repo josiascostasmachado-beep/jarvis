@@ -33,6 +33,7 @@ TEMPO=$(git -C .. log -1 --format=%ct "${COMMIT:-HEAD}" 2>/dev/null || date +%s)
 VC=$(( TEMPO / 60 ))
 printf 'commit=%s\ntempo=%s\nversionCode=%s\n' "$COMMIT" "$TEMPO" "$VC" > assets/versao.txt
 echo "  versão: commit ${COMMIT:0:7}, versionCode $VC"
+[ -f lib/llama/arm64-v8a/libllama_server.so ] || echo "  (sem lib/llama/arm64-v8a/libllama_server.so: o modelo do celular fica indisponível)"
 mkdir -p assets/memory; cp ../memory/perfil_usuario.md ../memory/personalidade.md ../memory/mapas_apps.json assets/memory/   # arquivos de partida (o app copia para a pasta dele)
 CLASSES=$(find "$B/classes" -name '*.class')
 java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SDK/android.jar" \
@@ -52,7 +53,8 @@ for i in src.infolist():
     out.writestr(i, src.read(i.filename), compress_type=i.compress_type)
 out.write("build/dex/classes.dex", "classes.dex")
 import glob, os
-for so in sorted(glob.glob("lib/ort/jni/arm64-v8a/*.so")):  # sem compressão, para o zipalign -p alinhar
+# ONNX Runtime e o llama-server do modelo do celular (lib/llama, compilado pelo CI; sem ele o app só não tem o modelo local)
+for so in sorted(glob.glob("lib/ort/jni/arm64-v8a/*.so") + glob.glob("lib/llama/arm64-v8a/*.so")):  # sem compressão, para o zipalign -p alinhar
     out.write(so, "lib/arm64-v8a/" + os.path.basename(so), compress_type=zipfile.ZIP_STORED)
 out.close()
 PY

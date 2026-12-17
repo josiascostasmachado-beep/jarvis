@@ -294,6 +294,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         CofrePin.usar(this);  // desbloqueio por voz: PIN cifrado + código da vez
+        new Thread(() -> com.josias.jarvis.cerebro.ModeloLocal.ligar(this), "liga-modelo").start();  // modelo do celular (se baixado e ligado)
         Atualizacao.ligar(this);  // "Jarvis, atualiza" e a verificação a cada 6 h (só avisa; instala só com o toque do Jorge)
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade(), new CapturaTela(this),
                 com.josias.jarvis.cerebro.Conversa::completarAgente);
@@ -367,6 +368,7 @@ public class JarvisService extends Service {
         fecharCartao();  // direto: o removeCallbacksAndMessages abaixo apagaria um post e o cartão ficaria na tela
         instancia = null;
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
+        com.josias.jarvis.cerebro.ModeloLocal.desligar();  // o servidor do modelo não fica rodando com o Jarvis desligado
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (redeWifi != null) ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(redeWifi); } catch (Exception e) { }
