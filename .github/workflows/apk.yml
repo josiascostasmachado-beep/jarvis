@@ -210,6 +210,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write   # publicar a Release com o APK
+    # dois merges seguidos publicavam ao mesmo tempo e um falhava; agora um espera o outro
+    concurrency:
+      group: publicar-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -227,6 +231,15 @@ jobs:
           TAG=apk-mais-recente
           TMP="apk-novo-${GITHUB_SHA::7}"
           REPO_API="repos/$GITHUB_REPOSITORY"
+          # a Release só anda para frente: se ela já tem um commit mais novo que este, não publica
+          ATUAL=$(gh api "$REPO_API/releases/tags/$TAG" --jq .target_commitish 2>/dev/null || true)
+          if [ -n "$ATUAL" ] && [ "$ATUAL" != "$GITHUB_SHA" ]; then
+            ESTADO=$(gh api "$REPO_API/compare/$ATUAL...$GITHUB_SHA" --jq .status 2>/dev/null || echo desconhecido)
+            if [ "$ESTADO" = behind ]; then
+              echo "A Release já tem ${ATUAL::7}, mais novo que ${GITHUB_SHA::7}; nada a publicar."
+              exit 0
+            fi
+          fi
           cp apk/jarvis.apk jarvis.apk
           NOTAS="Compilado do commit ${GITHUB_SHA::7} em $(date -u '+%Y-%m-%d %H:%M') UTC (versionCode $(( $(git log -1 --format=%ct) / 60 ))). Assinatura: ${ASSINATURA:-desconhecida}. Abriu no emulador sem fechar. No celular: toque em jarvis.apk para baixar e instalar, ou peça \"Jarvis, atualiza\"."
           # 1) publica a versão nova numa Release provisória (a antiga continua no ar, sem 404). Sobras de execuções que falharam saem antes.
