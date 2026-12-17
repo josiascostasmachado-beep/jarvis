@@ -36,7 +36,14 @@ public final class LlmLocal {
         return ok;
     }
 
+    /** Fala com o modelo do celular; se ele não responder, diz isso em voz ({@link #tentar} não diz). */
     public static void stream(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
+        if (!tentar(mensagens, maxTokens, temperatura, saida)) saida.pedaco("Erro ao falar com o modelo do celular.");
+    }
+
+    /** Fala com o modelo do celular. true se entregou algum texto; a falha não vira texto (quem chama decide o que dizer),
+     *  para que um resumo, um rascunho ou o agente de tela nunca recebam a frase de erro como se fosse a resposta. */
+    public static boolean tentar(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
         HttpURLConnection c = null;
         boolean entregou = false;
         try {
@@ -58,7 +65,8 @@ public final class LlmLocal {
                 }
             }
         } catch (IOException | org.json.JSONException e) {
-            if (!entregou) saida.pedaco("Erro ao falar com o modelo do celular.");
+            return entregou;
         } finally { if (c != null) c.disconnect(); }
+        return entregou;
     }
 }

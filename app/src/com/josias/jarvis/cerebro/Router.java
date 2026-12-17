@@ -176,6 +176,11 @@ public final class Router {
             "^(?:abre|abra|abri|abrir|entra|entre|vai|va|acessa|acesse)\\s+(?:no |na |em |para o |para a |pro |pra |o |a )?(.+?)\\s+e\\s+(?:depois\\s+|entao\\s+|la\\s+)?(?:me\\s+|ai\\s+|la\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");
     /** "procura furadeira no mercado livre". */
     private static final Pattern PROCURA_NO_APP = Pattern.compile("^(?:procura|procure|pesquisa|pesquise|busca|busque|acha|ache)\\s+(.+?)\\s+(?:no|na|em)\\s+(?:o |a )?(.+)$");
+    /** "procura furadeira", "pesquisa por furadeira", "busca furadeira na internet": sem app, vale o app aberto (ou o navegador).
+     *  Pergunta de conhecimento ("pesquisa sobre buracos negros", "procura o que é…") continua com a conversa. */
+    private static final Pattern BUSCA_SOLTA = Pattern.compile(
+            "^(?:procura|procure|procurar|pesquisa|pesquise|pesquisar|busca|busque|buscar)\\s+(?:por\\s+|pelo\\s+|pela\\s+)?"
+            + "(?!(?:sobre|o que|que|quem|como|quando|onde|qual|quais|quanto|quantos|por que|porque|se|a respeito)\\b)\\S.*$");
     /** "no instagram me lê a última DM". */
     private static final Pattern NO_APP_FAZ = Pattern.compile("^(?:no|na|do|da)\\s+(.+?)[ ,]+(?:me\\s+|ai\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");
     private static final Pattern PREFIXO_AGENTE = Pattern.compile("^(?:agente(?: de tela)?|controla o celular|usa o celular|mexe no celular)\\s*[:,]?\\s+(.+)$");
@@ -199,6 +204,7 @@ public final class Router {
             if (m.find() && ehApp(m.group(2).trim())) agente = true;
             else if ((m = NO_APP_FAZ.matcher(q)).find() && ehApp(m.group(1).trim())) agente = true;
             else if ((m = VERBO_NO_APP.matcher(q)).find() && ehApp(m.group(1).trim())) agente = true;
+            else if (BUSCA_SOLTA.matcher(q).find() && !Clima.ehPergunta(q)) agente = true;  // "procura furadeira" dentro do app aberto
         }
         if (!agente) return null;
         Rota r = new Rota("acao:agente");
