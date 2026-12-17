@@ -172,12 +172,14 @@ public class ChatActivity extends Activity {
         super.onResume();
         assinatura = "";
         ui.post(olhar);
+        JarvisService.chatNaFrente(true);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         ui.removeCallbacks(olhar);
+        JarvisService.chatNaFrente(false);
     }
 
     @Override

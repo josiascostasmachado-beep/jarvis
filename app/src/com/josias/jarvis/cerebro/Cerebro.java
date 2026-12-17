@@ -196,10 +196,27 @@ public final class Cerebro {
         if (rota.nome.startsWith("acao:")) return lembrar(texto, rota.nome, executarAcao(rota, texto));
         String resposta = conversar(texto, rota.complexa);
         if (resposta == null) return AVISO_DEMOROU;
+        String tela = telaPedida;
+        telaPedida = null;
+        if (tela != null) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
         Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo, System.currentTimeMillis(), canal);
         Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
         Historico.compactarDepois();
         return resposta;
+    }
+
+    /** A conversa terminou com [tela:pedido]: o agente de tela faz (nunca com o celular bloqueado). Na voz, fala o
+     *  resultado na hora, porque a resposta da conversa já foi falada por trechos. */
+    private String mexerNoCelular(String pedido) {
+        Boolean b = amb.bloqueado();
+        String r;
+        if (!CANAL_TEXTO.equals(canal) && (b == null || b)) r = "Desbloqueia o celular que eu faço.";
+        else {
+            String feito = agente.executar(pedido);
+            r = feito == null || feito.isEmpty() ? "Não consegui fazer no celular." : feito;
+        }
+        if (porVoz) { amb.estado("falando"); amb.falar(r); }
+        return r;
     }
 
     /** Executa um comando ("acao:..."). */
@@ -303,12 +320,16 @@ public final class Cerebro {
 
     /** Gera em streaming; na voz, fala cada trecho assim que ele fecha. Sem nada em 3 s fala "Deixa eu pensar...";
      *  em 45 s desiste e devolve null. */
+    /** O pedido da marca [tela:...] da última conversa: ela disse que ia mexer no celular. */
+    private volatile String telaPedida;
+
     private String conversar(String texto, boolean complexa) {
+        telaPedida = null;
         BlockingQueue<Object> fila = new LinkedBlockingQueue<>();
         Thread gerador = new Thread(() -> {
             try {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
-                Conversa.stream(Conversa.mensagens(texto, complexa), complexa, f::add);
+                telaPedida = Conversa.stream(Conversa.mensagens(texto, complexa), complexa, f::add);
                 f.fim();
             } catch (Throwable t) {
                 Log.w(TAG, "conversa: " + t);
