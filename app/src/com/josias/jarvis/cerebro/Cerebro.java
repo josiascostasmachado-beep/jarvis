@@ -142,7 +142,7 @@ public final class Cerebro {
      *  lembrar na conversa o que ela fez e o que achou. */
     private String lembrar(String texto, String rota, String resposta) {
         if (resposta == null || resposta.trim().isEmpty()) return resposta;
-        Memoria.salvarTroca(texto, resposta, origem + ":" + rota.replaceFirst("^acao:", ""));
+        Memoria.salvarTroca(texto, resposta, origem + ":" + rota.replaceFirst("^acao:", ""), System.currentTimeMillis(), canal);
         Historico.compactarDepois();
         return resposta;
     }
@@ -151,11 +151,12 @@ public final class Cerebro {
     static final Pattern CANCELAR_PEDIDO = Pattern.compile("^(?:" + NOMES + " )?(?:cancela|cancelar|cancele|deixa|deixa pra la|esquece|nao|nao toca|para)\\b");
     static final Pattern SIM_POR_VOZ = Pattern.compile("^(?:" + NOMES + " )?(?:sim|confirma|confirmo|confirmar|pode|pode tocar|pode mandar|manda|vai|ok|isso)\\b");
     static final String SO_NO_CARTAO = "Por voz eu não confirmo: toca em Confirmar no cartão do Jarvis.";
+    static final String SO_NO_CARTAO_TEXTO = "Por aqui eu não confirmo: toca em Confirmar no cartão do Jarvis.";
     /** "código abacaxi azul": confirma um envio de mensagem. Só "código" no começo, para não pegar "senha do wifi". */
     static final Pattern FALA_CODIGO = Pattern.compile("^(?:" + NOMES + " )?(?:o )?codigo(?: e| eh)?\\b\\s*(.*)$");
 
     /** O texto é a fala de um código? Nesse caso nada dele vai para a memória nem para a API. */
-    static boolean ehCodigo(String texto) { return FALA_CODIGO.matcher(Texto.normalizar(texto)).find(); }
+    public static boolean ehCodigo(String texto) { return FALA_CODIGO.matcher(Texto.normalizar(texto)).find(); }
 
     private String confirmarPorCodigo(String texto) {
         Matcher m = FALA_CODIGO.matcher(Texto.normalizar(texto));
@@ -186,7 +187,7 @@ public final class Cerebro {
         if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
             String t = Texto.normalizar(texto);
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
-            if (SIM_POR_VOZ.matcher(t).find()) return SO_NO_CARTAO;
+            if (SIM_POR_VOZ.matcher(t).find()) return CANAL_TEXTO.equals(canal) ? SO_NO_CARTAO_TEXTO : SO_NO_CARTAO;
         }
         // resposta a uma pergunta dos lembretes ("que horas?", "apago? sim/não", "qual eu apago?")
         String doLembrete = Lembretes.atenderPendente(texto, System.currentTimeMillis());
@@ -195,7 +196,7 @@ public final class Cerebro {
         if (rota.nome.startsWith("acao:")) return lembrar(texto, rota.nome, executarAcao(rota, texto));
         String resposta = conversar(texto, rota.complexa);
         if (resposta == null) return AVISO_DEMOROU;
-        Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo);
+        Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo, System.currentTimeMillis(), canal);
         Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
         Historico.compactarDepois();
         return resposta;
@@ -361,6 +362,37 @@ public final class Cerebro {
             if (!lembrete && !PERMITIDAS_BLOQUEADO.contains(r.nome)) return BLOQUEADO;
         }
         return processar(texto);
+    }
+
+    // ------------------------------------------------------------------ atendimento por texto (chat do app)
+    /** Valor de {@link #canal} quando o pedido veio escrito no chat do app (vai para o histórico como "via"). */
+    public static final String CANAL_TEXTO = "texto";
+    /** Por onde veio o pedido em andamento: {@link #CANAL_TEXTO} ou "" (voz). Só muda com {@link #ocupado}. */
+    private String canal = "";
+
+    /** Uma mensagem escrita no chat do app: o mesmo caminho da voz (ações, agente de tela, lembretes, conversa com a
+     *  memória e a personalidade), mas a resposta só volta como texto, sem falar: ele escreve quando não pode falar.
+     *  Quem está escrevendo está com o celular na mão e desbloqueado, então não passa pela trava do bloqueio.
+     *  Chamar na thread de {@link #fila} (um atendimento por vez, junto com a voz). */
+    public String atenderPorTexto(String texto) {
+        if (texto == null || texto.trim().isEmpty()) return null;
+        Matcher m = CHAMADA.matcher(texto);
+        String limpo = m.find() ? texto.substring(m.end()).trim() : texto.trim();
+        if (limpo.isEmpty()) limpo = texto.trim();
+        if (PARAR_DE_OUVIR.matcher(limpo).find()) {
+            amb.pausarEscuta();
+            return "Pronto, parei de ouvir. Para voltar, ligue a escuta na configuração ou toque e segure a bolha.";
+        }
+        ocupado.lock();
+        String antes = canal;
+        try {
+            canal = CANAL_TEXTO;
+            String r = processarSemTrava(limpo);
+            return r == null ? AVISO_DEMOROU : r;
+        } catch (Exception e) {
+            Log.w(TAG, "erro ao atender por texto: " + e, e);
+            return "Deu um erro ao executar o comando.";
+        } finally { canal = antes; ocupado.unlock(); }
     }
 
     /** Uma fala: executa pelo mesmo caminho do texto e responde falando. {@code seguimento}: sem a palavra de ativação

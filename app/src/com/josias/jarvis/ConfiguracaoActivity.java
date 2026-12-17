@@ -37,11 +37,12 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Tela do Jarvis (ícone na gaveta de apps): ligar/desligar o serviço (o Jarvis roda inteiro dentro do app,
+ * Configuração do Jarvis (engrenagem no canto do chat; antes era a tela do ícone, que agora abre o ChatActivity):
+ * ligar/desligar o serviço (o Jarvis roda inteiro dentro do app,
  * sem Termux), escolher a API da conversa e liberar o que ele precisa (acessibilidade, notificações...).
  * A API escolhida fica nas preferências "api" e o cérebro (cerebro/Conversa.java) a lê a cada pergunta.
  */
-public class MainActivity extends Activity {
+public class ConfiguracaoActivity extends Activity {
     static final String PREFS_API = "api";
     static final long ESPERA_LIGAR_MS = 8000;
 
@@ -88,7 +89,11 @@ public class MainActivity extends Activity {
         rolagem.addView(raiz);
         setContentView(rolagem);
 
-        TextView titulo = texto("Jarvis", 30, TEXTO);
+        TextView voltarChat = texto("‹ Chat com a Safira", 15, CIAN);
+        voltarChat.setPadding(0, dp(2), 0, dp(10));
+        voltarChat.setOnClickListener(v -> voltarAoChat());
+        raiz.addView(voltarChat);
+        TextView titulo = texto("Configuração", 30, TEXTO);
         titulo.setTypeface(Typeface.DEFAULT_BOLD);
         raiz.addView(titulo);
 
@@ -708,6 +713,16 @@ public class MainActivity extends Activity {
         } catch (Exception e) { msg = "Falha ao importar: " + e.getMessage(); }
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
+
+    /** Volta ao chat. Se a configuração abriu sozinha (notificação "toque para ligar", atualização), o chat não está
+     *  embaixo dela: abre o chat em vez de sair do app. */
+    private void voltarAoChat() {
+        if (isTaskRoot()) startActivity(new Intent(this, ChatActivity.class));
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() { voltarAoChat(); }
 
     @Override
     protected void onNewIntent(Intent it) {

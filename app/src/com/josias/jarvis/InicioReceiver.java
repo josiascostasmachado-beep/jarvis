@@ -31,7 +31,7 @@ public class InicioReceiver extends BroadcastReceiver {
     static void avisarTocarParaLigar(Context c, String texto) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("jarvis_boot", "Jarvis ao ligar o celular", NotificationManager.IMPORTANCE_DEFAULT));
-        Intent abrir = new Intent(c, MainActivity.class).putExtra("ligar", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent abrir = new Intent(c, ConfiguracaoActivity.class).putExtra("ligar", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Notification n = new Notification.Builder(c, "jarvis_boot")
                 .setSmallIcon(Icon.createWithResource(c, android.R.drawable.ic_btn_speak_now))
                 .setContentTitle("Jarvis")

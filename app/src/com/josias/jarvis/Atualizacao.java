@@ -166,7 +166,7 @@ public final class Atualizacao {
         try {
             Atualizador.Release r = verificar(c);
             if (r == null || r.commit.equals(p(c).getString("avisado", ""))) return;
-            Intent abrir = new Intent(c, MainActivity.class).putExtra("atualizar", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent abrir = new Intent(c, ConfiguracaoActivity.class).putExtra("atualizar", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             notificar(c, "Versão nova do Jarvis", r.descricao() + ". Toque para ver e instalar.",
                     PendingIntent.getActivity(c, 3, abrir, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             p(c).edit().putString("avisado", r.commit).apply();

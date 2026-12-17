@@ -18,12 +18,18 @@ public final class Memoria {
         /** Quando foi (epoch ms; 0 nas linhas antigas sem hora) e quem respondeu ("api:…", "1_5b", "acao:agente", "rotina:…"). */
         public final long quando;
         public final String modelo;
+        /** Por onde ele pediu: "texto" (chat do app) ou "" (voz, ou linha antiga). */
+        public final String via;
         Troca(String p, String r) { this(p, r, 0, ""); }
-        Troca(String p, String r, long quando, String modelo) {
+        Troca(String p, String r, long quando, String modelo) { this(p, r, quando, modelo, ""); }
+        Troca(String p, String r, long quando, String modelo, String via) {
             pergunta = p; resposta = r; this.quando = quando; this.modelo = modelo == null ? "" : modelo;
+            this.via = via == null ? "" : via;
         }
         /** Foi um comando executado no celular (e não conversa)? */
         boolean acao() { return modelo.startsWith("acao:") || modelo.startsWith("rotina:"); }
+        /** Feita sozinha (recorrência das tarefas), sem ele pedir. */
+        public boolean rotina() { return modelo.startsWith("rotina:"); }
     }
 
     /** Só para os testes: o histórico fora do celular. */
@@ -47,7 +53,7 @@ public final class Memoria {
                 JSONObject r = new JSONObject(linhas[i]);
                 String pergunta = r.getString("pergunta"), resposta = r.getString("resposta");
                 if (resposta.startsWith("Erro:") || resposta.startsWith("Erro ao ")) continue;
-                validas.add(0, new Troca(pergunta, resposta, instante(r.optString("ts")), r.optString("modelo")));
+                validas.add(0, new Troca(pergunta, resposta, instante(r.optString("ts")), r.optString("modelo"), r.optString("via")));
             } catch (JSONException e) { /* linha inválida */ }
         }
         return validas;
@@ -60,18 +66,27 @@ public final class Memoria {
     }
 
     public static void salvarTroca(String pergunta, String resposta, String modelo) {
-        salvarTroca(pergunta, resposta, modelo, System.currentTimeMillis());
+        salvarTroca(pergunta, resposta, modelo, System.currentTimeMillis(), "");
     }
 
-    static synchronized void salvarTroca(String pergunta, String resposta, String modelo, long quando) {
+    static void salvarTroca(String pergunta, String resposta, String modelo, long quando) {
+        salvarTroca(pergunta, resposta, modelo, quando, "");
+    }
+
+    /** {@code via}: "texto" quando veio do chat do app; vazio (não grava o campo) na voz. */
+    static synchronized void salvarTroca(String pergunta, String resposta, String modelo, long quando, String via) {
         try {
             JSONObject r = new JSONObject();
             r.put("ts", java.time.Instant.ofEpochMilli(quando).atOffset(ZoneOffset.UTC).toString());
             r.put("pergunta", pergunta); r.put("resposta", resposta); r.put("modelo", modelo);
+            if (via != null && !via.isEmpty()) r.put("via", via);
             File f = historico();
             if (f != null) Armazem.anexar(f, r.toString());
         } catch (JSONException e) { /* nunca acontece com strings */ }
     }
+
+    /** O arquivo do histórico (o chat do app olha a data dele para saber se chegou troca nova); null fora do celular. */
+    public static File arquivo() { return historico(); }
 
     /** O perfil sem o título e os comentários; vazio enquanto não houver nada anotado. */
     public static String perfil() {

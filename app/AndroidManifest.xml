@@ -156,16 +156,34 @@
             android:turnScreenOn="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- tela do ícone: ativação, API da conversa e permissões -->
+        <!-- chat por texto com a Safira (quando não dá para falar). Abre pelo ícone (alias .MainActivity abaixo).
+             clearTaskOnLaunch: pelo ícone abre sempre no chat, mesmo se a configuração ficou aberta por cima -->
         <activity
-            android:name=".MainActivity"
-            android:exported="true"
+            android:name=".ChatActivity"
+            android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@android:style/Theme.Material.NoActionBar">
+            android:clearTaskOnLaunch="true"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- o ícone: mantém o nome antigo (.MainActivity), para o atalho na tela inicial do Xiaomi não sumir ao atualizar
+             e o "am start -n com.josias.jarvis/.MainActivity" continuar valendo; agora abre o chat -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:targetActivity=".ChatActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- configuração (engrenagem do chat): ativação, API da conversa e permissões. Exportada para o shell
+             (am start) e aberta direto pelas notificações ("toque para ligar", atualização, alarmes) -->
+        <activity
+            android:name=".ConfiguracaoActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>

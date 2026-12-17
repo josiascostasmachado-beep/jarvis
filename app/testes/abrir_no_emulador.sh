@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Liga o emulador "teste" (criado pelo workflow), instala o APK, abre a tela principal e confere se o Jarvis
+# Liga o emulador "teste" (criado pelo workflow), instala o APK, abre o chat (ícone) e a configuração e confere se o Jarvis
 # continua vivo depois de alguns segundos, em duas rodadas: instalação nova e como celular já pareado. Falha (saída 1) se o app fechar sozinho: foi o que aconteceu no PR 31,
 # quando faltava ACCESS_NETWORK_STATE e o app caía em menos de 1 s ao abrir.
 # Uso: app/testes/abrir_no_emulador.sh CAMINHO/jarvis.apk [SEGUNDOS_ABERTO]
@@ -44,7 +44,7 @@ abrir_e_olhar() {
   "$ADB" logcat -c || true
   "$ADB" logcat -b crash -c || true
   echo "=== rodada: $rodada"
-  "$ADB" shell am start -W -n $PKG/.MainActivity
+  "$ADB" shell am start -W -n $PKG/.MainActivity   # o ícone (agora abre o chat)
   echo "aberto; olhando por ${ESPERA}s..."
   local vivo=1
   for _ in $(seq 1 "$ESPERA"); do
@@ -73,8 +73,61 @@ abrir_e_olhar() {
   echo "OK ($rodada): o Jarvis abriu e continuou vivo por ${ESPERA}s"
 }
 
+# a tela atual tem esse texto (texto ou descrição)? Tenta algumas vezes: o uiautomator falha se a tela ainda mexe
+tem_na_tela() {
+  for _ in 1 2 3 4 5 6; do
+    if "$ADB" shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && "$ADB" shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null \
+       && grep -q "$1" "$OUT/ui.xml"; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+# toca no centro do elemento com essa descrição (content-desc)
+tocar_descricao() {
+  local xy
+  xy=$(python3 -I - "$OUT/ui.xml" "$1" <<'PY2'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r'content-desc="' + re.escape(sys.argv[2]) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m:
+    x1, y1, x2, y2 = map(int, m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+PY2
+)
+  [ -n "$xy" ] && "$ADB" shell input tap $xy
+}
+
+# o ícone abre o chat; a engrenagem leva à configuração (os cartões) e o voltar traz o chat de novo
+conferir_telas() {
+  "$ADB" shell am force-stop $PKG || true
+  "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1   # como tocar no ícone
+  sleep 3
+  tem_na_tela 'Mensagem para a Safira' || { echo "::error::o ícone não abriu o chat com a Safira"; exit 1; }
+  echo "OK: o ícone abriu o chat"
+  tocar_descricao "Configuração" || { echo "::error::não achei a engrenagem da configuração no chat"; exit 1; }
+  sleep 2
+  tem_na_tela 'Chat com a Safira' || { echo "::error::a engrenagem não abriu a configuração"; exit 1; }
+  echo "OK: a engrenagem abriu a configuração"
+  "$ADB" shell input keyevent KEYCODE_BACK
+  sleep 2
+  tem_na_tela 'Mensagem para a Safira' || { echo "::error::voltar da configuração não trouxe o chat"; exit 1; }
+  echo "OK: voltar trouxe o chat"
+  "$ADB" shell am force-stop $PKG
+  "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity >/dev/null   # como a notificação "toque para ligar", sem o chat embaixo
+  sleep 2
+  "$ADB" shell input keyevent KEYCODE_BACK
+  sleep 2
+  tem_na_tela 'Mensagem para a Safira' || { echo "::error::voltar da configuração aberta sozinha não abriu o chat"; exit 1; }
+  echo "OK: configuração aberta sozinha volta para o chat"
+  [ -z "$("$ADB" shell pidof $PKG 2>/dev/null | tr -d '\r')" ] && { echo "::error::o Jarvis fechou ao trocar de tela"; exit 1; }
+  "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::o Jarvis fechou ao trocar de tela"; exit 1; }
+  return 0
+}
+
 # 1) como quem acabou de instalar
 abrir_e_olhar "instalacao nova"
+conferir_telas
 
 # 2) como o celular do Jorge, já pareado com a depuração sem fio: várias telas só rodam esse caminho
 #    (o crash do PR 31 vinha da linha de estado da depuração, que só consulta a rede quando está pareado).
@@ -99,6 +152,10 @@ PY
   "$ADB" shell chmod 660 $ARQ
   "$ADB" shell restorecon -R /data/data/$PKG/shared_prefs || true
   abrir_e_olhar "ja pareado"
+  "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity   # a configuração tem as linhas que só rodam quando pareado
+  sleep 5
+  [ -n "$("$ADB" shell pidof $PKG 2>/dev/null | tr -d '\r')" ] || { "$ADB" logcat -b crash -d; echo "::error::a configuração fechou o Jarvis (ja pareado)"; exit 1; }
+  echo "OK (ja pareado): a configuração abriu"
 else
   echo "::warning::sem root no emulador: pulei a rodada como celular já pareado"
 fi
