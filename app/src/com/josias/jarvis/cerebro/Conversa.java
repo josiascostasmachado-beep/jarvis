@@ -38,26 +38,44 @@ public final class Conversa {
     public static List<JSONObject> mensagens(String pergunta) { return mensagens(pergunta, false); }
 
     /** Com as lembranças da Safira sobre o assunto (a pergunta e a anterior) no sistema; menos lembranças quando quem
-     *  vai responder é o modelo do celular. */
+     *  vai responder é o modelo do celular. O histórico recente vai inteiro, com a hora, e o mais antigo vai como resumo
+     *  ({@link Historico}): é a memória dela da conversa. */
     public static List<JSONObject> mensagens(String pergunta, boolean complexa) {
-        List<Memoria.Troca> trocas = Memoria.ultimasTrocas(2);
-        String assunto = pergunta + (trocas.isEmpty() ? "" : "\n" + trocas.get(trocas.size() - 1).pergunta);
+        long agora = System.currentTimeMillis();
+        List<Memoria.Troca> todas = Memoria.trocas(Historico.LER_MAX);
+        String assunto = pergunta + (todas.isEmpty() ? "" : "\n" + todas.get(todas.size() - 1).pergunta);
         boolean local = Armazem.contexto() != null && !usaApi(complexa);
-        return mensagens(Personalidade.sistema(assunto, local), pergunta, trocas, Memoria.perfil());
+        Historico.Resumo resumo = Historico.resumo();
+        String sistema = Personalidade.sistema(assunto, local) + "\n\n" + Historico.instrucao(resumo, agora, local);
+        int orcamento = local ? Historico.ORCAMENTO_LOCAL : Historico.ORCAMENTO_API;
+        int falaMax = local ? Historico.FALA_MAX_LOCAL : Historico.FALA_MAX_API;
+        String perfil = Memoria.perfil();
+        List<Memoria.Troca> recentes = Historico.recentes(todas, resumo, orcamento - perfil.length(), falaMax);
+        return mensagens(sistema, pergunta, recentes, perfil, agora, falaMax);
     }
 
     /** Sistema (a personalidade Safira, o que ela sente e as regras de fala), depois as últimas trocas (até ~500 tokens), depois a
      *  pergunta com o perfil. A mesma lista vai para a API de qualquer provedor e para o modelo do celular. */
     static List<JSONObject> mensagens(String sistema, String pergunta, List<Memoria.Troca> trocas, String perfil) {
         int resto = LIMITE_MEMORIA - perfil.length();
-        List<JSONObject> historico = new ArrayList<>();
+        List<Memoria.Troca> cabem = new ArrayList<>();
         for (int i = trocas.size() - 1; i >= 0; i--) {  // as mais recentes têm prioridade
             Memoria.Troca t = trocas.get(i);
             int tamanho = t.pergunta.length() + t.resposta.length();
             if (tamanho > resto) break;
             resto -= tamanho;
-            historico.add(0, msg("assistant", t.resposta));
-            historico.add(0, msg("user", t.pergunta));
+            cabem.add(0, t);
+        }
+        return mensagens(sistema, pergunta, cabem, perfil, 0, Integer.MAX_VALUE);
+    }
+
+    /** Monta a lista com as trocas já escolhidas; com {@code agora} > 0 cada pergunta passada leva a hora e, se foi
+     *  comando, o que ela fez no celular. */
+    static List<JSONObject> mensagens(String sistema, String pergunta, List<Memoria.Troca> trocas, String perfil, long agora, int falaMax) {
+        List<JSONObject> historico = new ArrayList<>();
+        for (Memoria.Troca t : trocas) {
+            historico.add(msg("user", agora > 0 ? Historico.perguntaComHora(t, agora, falaMax) : t.pergunta));
+            historico.add(msg("assistant", Texto.cortar(t.resposta, falaMax)));
         }
         String atual = perfil.isEmpty() ? pergunta : "(Sobre Josias: " + perfil + ")\n" + pergunta;
         if (FALA_DE_MENSAGENS.matcher(Texto.normalizar(pergunta)).find()) {
