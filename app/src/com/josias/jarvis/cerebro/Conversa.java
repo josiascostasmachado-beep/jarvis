@@ -162,7 +162,9 @@ public final class Conversa {
             return;
         }
         ultimo = "erro";
-        saida.pedaco(erroApi != null ? "Não consegui falar com a API." :
+        int espera = erroApi == null || !erroApi.contains("HTTP 429") ? 0 : Provedor.segundosDeEspera(erroApi.substring(erroApi.indexOf("HTTP 429")));
+        saida.pedaco(espera > 0 ? "A API pediu um tempo: chegou no limite de pedidos por minuto. Me pergunta de novo daqui a " + Math.max(espera, 10) + " segundos." :
+                erroApi != null ? "Não consegui falar com a API." :
                 "Escolha uma API na tela do Jarvis para eu conseguir conversar.");
     }
 
@@ -181,9 +183,25 @@ public final class Conversa {
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             sb.setLength(0);
         }
-        if (LlmLocal.disponivel()) {
-            LlmLocal.stream(mensagens, maxTokens, 0.3, sb::append);
-            if (sb.toString().trim().length() > 0) return sb.toString().trim();
+        if (LlmLocal.disponivel() && LlmLocal.tentar(mensagens, maxTokens, 0.3, sb::append) && sb.toString().trim().length() > 0)
+            return sb.toString().trim();
+        return null;
+    }
+
+    /** Espera máxima (s) que o agente de tela aceita quando a API pede um tempo (HTTP 429); mais que isso, desiste. */
+    static final int ESPERA_429_MAX = 20;
+
+    /** Uma pergunta do agente à API: se ela responder 429 (limite por minuto), espera o que ela pediu (até
+     *  {@link #ESPERA_429_MAX} s) e tenta mais uma vez. null se não deu. */
+    static String completarComEspera(Provedor api, List<JSONObject> mensagens, double temperatura) {
+        for (int tentativa = 0; tentativa < 2; tentativa++) {
+            StringBuilder sb = new StringBuilder();
+            String falha = api.conversar(mensagens, 400, temperatura, sb::append);
+            if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
+            int espera = Provedor.segundosDeEspera(falha);
+            android.util.Log.w("Conversa", "agente: API " + api.rotulo() + ": " + Texto.cortar(String.valueOf(falha), 120));
+            if (espera <= 0 || espera > ESPERA_429_MAX || tentativa == 1) return null;
+            try { Thread.sleep(espera * 1000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         }
         return null;
     }
@@ -196,7 +214,15 @@ public final class Conversa {
         mensagens.add(msg("system", sistema));
         if (imagemJpegB64 == null) {
             mensagens.add(msg("user", usuario));
-            return completar(mensagens, 400);
+            if (apiTeste != null) return apiTeste.apply(mensagens);
+            if (Armazem.contexto() == null) return null;
+            Provedor api = Provedor.de(prefs());
+            if (api.pronto()) {
+                String r = completarComEspera(api, mensagens, 0.3);
+                if (r != null) return r;
+            }
+            StringBuilder sb = new StringBuilder();
+            return LlmLocal.disponivel() && LlmLocal.tentar(mensagens, 400, 0.3, sb::append) && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
         }
         if (apiTeste != null) { mensagens.add(msg("user", usuario)); return apiTeste.apply(mensagens); }
         if (Armazem.contexto() == null) return null;
@@ -206,9 +232,7 @@ public final class Conversa {
             mensagens.add(new JSONObject().put("role", "user").put("content", partesComImagem(api, usuario, imagemJpegB64)));
         } catch (org.json.JSONException e) { return null; }
         if (mensagens.get(1).opt("content") == null) return null;
-        StringBuilder sb = new StringBuilder();
-        String falha = api.conversar(mensagens, 400, 0.2, sb::append);
-        return falha == null && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
+        return completarComEspera(api, mensagens, 0.2);
     }
 
     /** O conteúdo "texto + imagem" no formato do provedor; null se o formato não aceita imagem. */

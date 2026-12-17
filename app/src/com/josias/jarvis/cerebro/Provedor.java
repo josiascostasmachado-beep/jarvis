@@ -165,6 +165,23 @@ public final class Provedor {
 
     static String parcial(String detalhe) { return PARCIAL + (detalhe == null || detalhe.isEmpty() ? "" : ": " + detalhe); }
 
+    /** " (espere N s)" a partir do cabeçalho Retry-After em segundos (1 a 600); "" se não veio ou veio como data. */
+    static String esperaPedida(String retryAfter) {
+        try {
+            int s = Integer.parseInt(retryAfter == null ? "" : retryAfter.trim());
+            return s >= 1 && s <= 600 ? " (espere " + s + " s)" : "";
+        } catch (NumberFormatException e) { return ""; }
+    }
+
+    private static final java.util.regex.Pattern ESPERE = java.util.regex.Pattern.compile("^HTTP 429 \\(espere (\\d+) s\\)");
+
+    /** Quantos segundos esperar antes de tentar de novo: o que o provedor pediu no 429, 10 se ele não disse, 0 se não é limite. */
+    public static int segundosDeEspera(String falha) {
+        if (falha == null || !falha.startsWith("HTTP 429")) return 0;
+        java.util.regex.Matcher m = ESPERE.matcher(falha);
+        return m.find() ? Integer.parseInt(m.group(1)) : 10;
+    }
+
     /** A falha veio com o texto já entregue pela metade? */
     public static boolean ehParcial(String falha) { return falha != null && falha.startsWith(PARCIAL); }
 
@@ -204,7 +221,8 @@ public final class Provedor {
             int cod = c.getResponseCode();
             if (cod / 100 != 2) {
                 String erro = lerTudo(c.getErrorStream());
-                return "HTTP " + cod + (erro.isEmpty() ? "" : ": " + Texto.cortar(erro.replaceAll("\\s+", " "), 200));
+                String espera = cod == 429 ? esperaPedida(c.getHeaderField("Retry-After")) : "";
+                return "HTTP " + cod + espera + (erro.isEmpty() ? "" : ": " + Texto.cortar(erro.replaceAll("\\s+", " "), 200));
             }
             String tipo = String.valueOf(c.getContentType()).toLowerCase(java.util.Locale.ROOT);
             StringBuilder bruto = new StringBuilder();
