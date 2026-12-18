@@ -1,5 +1,6 @@
 package com.josias.jarvis;
 
+import com.josias.jarvis.cerebro.Identidade;
 import android.animation.ValueAnimator;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -150,7 +151,7 @@ public class JarvisService extends Service {
         if (pa == null) return palavraErro.isEmpty() ? "Carregando a escuta…" : "A escuta não carregou: " + palavraErro;
         int n = pa.numModelos();
         String mic = gravandoChamada ? "gravando" : pa.escutando() ? "ouvindo" : escutaPausada ? "pausado" : "desligado";
-        String r = (n == 0 ? "○ Falta gravar \"Safira\"" : "● " + n + " gravações de \"Safira\"")
+        String r = (n == 0 ? "○ Falta gravar \"" + Identidade.nome() + "\"" : "● " + n + " gravações de \"" + Identidade.nome() + "\"")
                 + String.format(java.util.Locale.ROOT, " · exigência %.2f", pa.limiar) + " · microfone " + mic;
         if (pa.ultimaDeteccaoEm > 0)
             r += "\nÚltima chamada às " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date(pa.ultimaDeteccaoEm));
@@ -190,7 +191,7 @@ public class JarvisService extends Service {
                 int n = pa.numModelos(), desc = pa.rejeitadas;
                 if (n != mostrado || desc != descartadoMostrado) {
                     mostrado = n; descartadoMostrado = desc;
-                    p.passo("Diga \"Safira\" (" + (n + 1) + " de " + GRAVACOES_CHAMADA + "), em voz normal, e espere 1 segundo."
+                    p.passo("Diga \"" + Identidade.nome() + "\" (" + (n + 1) + " de " + GRAVACOES_CHAMADA + "), em voz normal, e espere 1 segundo."
                             + (desc > 0 ? "\n" + desc + " ficou de fora (curta, longa ou com barulho junto)." : ""));
                 }
                 SystemClock.sleep(200);
@@ -198,11 +199,11 @@ public class JarvisService extends Service {
             pa.fimCadastro();
             int n = pa.numModelos();
             anotarDiag("gravação: " + n + " amostras, " + pa.rejeitadas + " descartadas");
-            if (n < 3) { pa.limparModelos(); return "Só peguei " + n + " gravações. Tente num lugar mais quieto, falando \"Safira\" e parando 1 segundo entre cada vez."; }
+            if (n < 3) { pa.limparModelos(); return "Só peguei " + n + " gravações. Tente num lugar mais quieto, falando \"" + Identidade.nome() + "\" e parando 1 segundo entre cada vez."; }
             pa.zerarNegativo();
             pa.negativo = true;
             for (int s = NEGATIVO_MS / 1000; s > 0; s--) {
-                p.passo("Agora fale qualquer coisa SEM dizer Safira, por " + s + " s (por exemplo, conte o que fez hoje).");
+                p.passo("Agora fale qualquer coisa SEM dizer " + Identidade.nome() + ", por " + s + " s (por exemplo, conte o que fez hoje).");
                 SystemClock.sleep(1000);
             }
             pa.negativo = false;
@@ -215,7 +216,7 @@ public class JarvisService extends Service {
             try { org.json.JSONObject j = new org.json.JSONObject(r); acerto = j.optInt("acerto_loo", -1) + " de " + j.optInt("amostras", n); } catch (Exception e) { }
             anotarDiag(String.format(java.util.Locale.ROOT, "gravação pronta: exigência %.2f, acerto %s", pa.limiar, acerto));
             return "Pronto: " + n + " gravações. Ela se reconheceu em " + acerto + String.format(java.util.Locale.ROOT, " (exigência %.2f).", pa.limiar)
-                    + " Agora diga \"Safira\", espere vibrar e fale o pedido.";
+                    + " Agora diga \"" + Identidade.nome() + "\", espere vibrar e fale o pedido.";
         } catch (Throwable t) {
             Log.w(TAG, "gravação da palavra: " + t, t);
             return "A gravação falhou: " + t.getMessage();
@@ -334,7 +335,7 @@ public class JarvisService extends Service {
                 palavra.zcrMin = prefs.getFloat("zcr_min", 0.03f);
                 palavra.zcrMax = prefs.getFloat("zcr_max", 0.35f);
                 Log.i(TAG, "modelos da palavra carregados em " + palavra.carregar() + " ms");
-                anotarDiag(palavra.numModelos() == 0 ? "escuta carregada, mas falta gravar \"Safira\" (tela do app)"
+                anotarDiag(palavra.numModelos() == 0 ? "escuta carregada, mas falta gravar \"" + Identidade.nome() + "\" (tela do app)"
                         : "escuta carregada com " + palavra.numModelos() + " gravações");
                 escutaPausada = prefs.getBoolean("pausada", false);
                 ui.post(() -> { aplicarVisual(); tentarEscuta(); });
@@ -459,7 +460,7 @@ public class JarvisService extends Service {
                 reconciliar();
                 if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
                     avisouPalavra = true;
-                    toast("Palavra 'Safira' indisponível");
+                    toast("Palavra '" + Identidade.nome() + "' indisponível");
                     Log.i(TAG, "aviso mostrado: palavra indisponível");
                 }
             } catch (Exception e) {
@@ -726,7 +727,7 @@ public class JarvisService extends Service {
             it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
             it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);  // alternativas: Transcricao.escolher fica com a que tem "Safira"
+            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);  // alternativas: Transcricao.escolher fica com a que tem o nome de chamada
             semCensuraComVocabulario(it);
             it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
             it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L);
@@ -1030,7 +1031,7 @@ public class JarvisService extends Service {
             boolean ok = palavra.iniciar();
             Log.i(TAG, ok ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
             if (!ok) anotarDiag("o microfone NÃO abriu (permissão, ou outro app usando)");
-            else if (!escutaAnotada) { escutaAnotada = true; anotarDiag("ouvindo \"Safira\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
+            else if (!escutaAnotada) { escutaAnotada = true; anotarDiag("ouvindo \"" + Identidade.nome() + "\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
         }
     }
 

@@ -32,6 +32,10 @@ public final class Armazem {
         // arquivos de partida (perfil, personalidade, mapa de apps) vêm do APK; o que o usuário já tem não é sobrescrito.
         // A personalidade é a exceção: se continua igual à que veio num APK anterior (não foi editada), vira a nova.
         SharedPreferences prefs = ctx.getSharedPreferences("armazem", Context.MODE_PRIVATE);
+        // quem responde: instalação nova começa no Jarvis original; quem já tinha a Safira continua nela
+        boolean nova = !new File(pasta("memory"), "personalidade.md").exists() && !prefs.contains("partida_personalidade.md")
+                && !ctx.getSharedPreferences("personalidade", Context.MODE_PRIVATE).contains("dia");
+        Identidade.decidirNaPrimeiraVez(ctx, nova);
         for (String nome : new String[]{"perfil_usuario.md", "personalidade.md", "mapas_apps.json"}) {
             File destino = new File(pasta("memory"), nome);
             byte[] novo;

@@ -64,6 +64,7 @@ public final class Transcricao {
      *  (que não existe em português) em qualquer lugar. */
     public static String nomeDela(String texto) {
         if (texto == null) return null;
+        if (!Identidade.safira()) return texto;  // o Jarvis original não se chama Safira
         String t = FILHA_FIM.matcher(texto).replaceFirst(", Safira$1");
         t = FILHA_COMECO.matcher(t).replaceFirst("Safira,");
         t = SEU_FILHA.matcher(t).replaceAll("Safira");
@@ -92,10 +93,22 @@ public final class Transcricao {
     static int acertos(String texto) {
         String t = " " + Texto.normalizar(texto) + " ";
         int n = 0;
-        for (String v : VOCABULARIO) if (t.contains(" " + Texto.normalizar(v) + " ")) n++;
+        for (String v : lista()) if (t.contains(" " + Texto.normalizar(v) + " ")) n++;
         return n;
     }
 
     /** O vocabulário para o EXTRA_BIASING_STRINGS. */
-    public static ArrayList<String> vocabulario() { return new ArrayList<>(VOCABULARIO); }
+    public static ArrayList<String> vocabulario() { return lista(); }
+
+    /** O vocabulário de quem responde agora: no Jarvis original, sem "Safira" e sem o nome do Josias (entra o do dono, se tem). */
+    static ArrayList<String> lista() {
+        ArrayList<String> l = new ArrayList<>(VOCABULARIO);
+        if (!Identidade.safira()) {
+            l.remove("Safira");
+            l.remove(Identidade.DONO_SAFIRA);
+            String d = Identidade.nomeDono();
+            if (!d.isEmpty()) l.add(d);
+        }
+        return l;
+    }
 }

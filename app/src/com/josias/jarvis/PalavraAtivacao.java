@@ -1,5 +1,6 @@
 package com.josias.jarvis;
 
+import com.josias.jarvis.cerebro.Identidade;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
@@ -426,7 +427,7 @@ public class PalavraAtivacao {
         } else if (negativo && seq.size() >= 4) {
             negSeqs.add(seq.toArray(new float[0][]));
         } else if (!negativo && !calibracao && !ignorar) {
-            if (modelosT.isEmpty()) anotar("ouvi um som, mas a palavra não foi gravada: toque em Gravar \"Safira\" no app");
+            if (modelosT.isEmpty()) anotar("ouvi um som, mas a palavra não foi gravada: toque em Gravar \"" + Identidade.nome() + "\" no app");
             else if (minTrecho >= 9f) anotar("som curto demais para conferir");
             else if (minTrecho > limiar) anotar(String.format(java.util.Locale.ROOT, "não era a palavra: distância %.2f (precisa até %.2f)", minTrecho, limiar));
         }

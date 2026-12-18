@@ -98,27 +98,28 @@ PY2
   [ -n "$xy" ] && "$ADB" shell input tap $xy
 }
 
-# o ícone abre o chat; a engrenagem leva à configuração (os cartões) e o voltar traz o chat de novo
+# o ícone abre o chat; a engrenagem leva à configuração (os cartões) e o voltar traz o chat de novo.
+# Instalação nova começa no Jarvis original (sem a Safira): o chat e a configuração dizem "o Jarvis".
 conferir_telas() {
   "$ADB" shell am force-stop $PKG || true
   "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1   # como tocar no ícone
   sleep 3
-  tem_na_tela 'Mensagem para a Safira' || { echo "::error::o ícone não abriu o chat com a Safira"; exit 1; }
+  tem_na_tela 'Mensagem para o Jarvis' || { echo "::error::o ícone não abriu o chat com o Jarvis original"; exit 1; }
   echo "OK: o ícone abriu o chat"
   tocar_descricao "Configuração" || { echo "::error::não achei a engrenagem da configuração no chat"; exit 1; }
   sleep 2
-  tem_na_tela 'Chat com a Safira' || { echo "::error::a engrenagem não abriu a configuração"; exit 1; }
+  tem_na_tela 'Chat com o Jarvis' || { echo "::error::a engrenagem não abriu a configuração"; exit 1; }
   echo "OK: a engrenagem abriu a configuração"
   "$ADB" shell input keyevent KEYCODE_BACK
   sleep 2
-  tem_na_tela 'Mensagem para a Safira' || { echo "::error::voltar da configuração não trouxe o chat"; exit 1; }
+  tem_na_tela 'Mensagem para o Jarvis' || { echo "::error::voltar da configuração não trouxe o chat"; exit 1; }
   echo "OK: voltar trouxe o chat"
   "$ADB" shell am force-stop $PKG
   "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity >/dev/null   # como a notificação "toque para ligar", sem o chat embaixo
   sleep 2
   "$ADB" shell input keyevent KEYCODE_BACK
   sleep 2
-  tem_na_tela 'Mensagem para a Safira' || { echo "::error::voltar da configuração aberta sozinha não abriu o chat"; exit 1; }
+  tem_na_tela 'Mensagem para o Jarvis' || { echo "::error::voltar da configuração aberta sozinha não abriu o chat"; exit 1; }
   echo "OK: configuração aberta sozinha volta para o chat"
   [ -z "$("$ADB" shell pidof $PKG 2>/dev/null | tr -d '\r')" ] && { echo "::error::o Jarvis fechou ao trocar de tela"; exit 1; }
   "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::o Jarvis fechou ao trocar de tela"; exit 1; }

@@ -237,9 +237,10 @@ public final class WhatsApp {
         MidiaWhatsApp.entenderPendentes(ms, PRAZO_MIDIA_MS);
         StringBuilder sb = new StringBuilder("Conversa \"" + conversa + "\" (mais antiga primeiro):\n");
         for (JSONObject i : ms) sb.append(linha(i, true)).append('\n');
-        sb.append("\nEscreva a resposta de Josias para a última mensagem.");
+        sb.append("\nEscreva a resposta ").append(Identidade.safira() ? "de Josias" : Identidade.nomeDono().isEmpty() ? "do dono do celular"
+                : "de " + Identidade.nomeDono()).append(" para a última mensagem.");
         List<JSONObject> pedido = new ArrayList<>();
-        pedido.add(Conversa.msg("system", SISTEMA_RASCUNHO));
+        pedido.add(Conversa.msg("system", trocarDono(SISTEMA_RASCUNHO, "do dono do celular")));
         pedido.add(Conversa.msg("user", sb.toString()));
         String r = Conversa.completar(pedido, 120);
         if (r == null) return null;
@@ -293,6 +294,13 @@ public final class WhatsApp {
         return sb.toString().replace("..", ".");
     }
 
+    /** No Jarvis original, "de Josias" vira o nome do dono (ou {@code semNome}). */
+    static String trocarDono(String sistema, String semNome) {
+        if (Identidade.safira()) return sistema;
+        String d = Identidade.nomeDono();
+        return sistema.replace("de Josias", d.isEmpty() ? semNome : "de " + d);
+    }
+
     // ------------------------------------------------------------------ o que é relevante
     static final String SISTEMA_RELEVANTE = "Você é o Jarvis, assistente de voz de Josias. Abaixo estão mensagens novas do WhatsApp dele "
             + "(texto, áudios já transcritos e fotos já descritas). Conte só o que importa para ele: perguntas ou pedidos feitos a ele, "
@@ -318,7 +326,7 @@ public final class WhatsApp {
             tamanho += l.length();
         }
         List<JSONObject> pedido = new ArrayList<>();
-        pedido.add(Conversa.msg("system", SISTEMA_RELEVANTE));
+        pedido.add(Conversa.msg("system", trocarDono(SISTEMA_RELEVANTE, "do dono do celular")));
         pedido.add(Conversa.msg("user", "Mensagens novas " + onde + " (" + itens.size() + "):\n" + String.join("\n", linhas)));
         String r = Conversa.completar(pedido, 260);
         if (r == null || r.trim().isEmpty()) return null;

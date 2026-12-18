@@ -77,7 +77,7 @@ public final class Conversa {
             historico.add(msg("user", agora > 0 ? Historico.perguntaComHora(t, agora, falaMax) : t.pergunta));
             historico.add(msg("assistant", Texto.cortar(t.resposta, falaMax)));
         }
-        String atual = perfil.isEmpty() ? pergunta : "(Sobre Josias: " + perfil + ")\n" + pergunta;
+        String atual = perfil.isEmpty() ? pergunta : "(Sobre " + Identidade.rotuloDono() + ": " + perfil + ")\n" + pergunta;
         if (FALA_DE_MENSAGENS.matcher(Texto.normalizar(pergunta)).find()) {
             String coletado = Tarefas.resumoColetas();
             if (!coletado.isEmpty()) atual = "(Últimas notificações coletadas: " + coletado + ")\n" + atual;

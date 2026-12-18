@@ -1,5 +1,6 @@
 package com.josias.jarvis;
 
+import com.josias.jarvis.cerebro.Identidade;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -74,7 +75,7 @@ public class ChatActivity extends Activity {
         topo.setPadding(dp(18), dp(12), dp(8), dp(10));
         LinearLayout nome = new LinearLayout(this);
         nome.setOrientation(LinearLayout.VERTICAL);
-        TextView titulo = texto("Safira", 22, TEXTO);
+        TextView titulo = texto(Identidade.nome(), 22, TEXTO);
         titulo.setTypeface(Typeface.DEFAULT_BOLD);
         nome.addView(titulo);
         estado = texto("", 13, SUAVE);
@@ -93,7 +94,7 @@ public class ChatActivity extends Activity {
         aviso.setGravity(Gravity.CENTER_VERTICAL);
         aviso.setPadding(dp(16), dp(10), dp(10), dp(10));
         aviso.setBackground(fundo(CARTAO, 14));
-        aviso.addView(texto("A Safira está desligada. Ligue para conversar.", 14, AMBAR), new LinearLayout.LayoutParams(0, -2, 1));
+        aviso.addView(texto(Identidade.ONome() + (Identidade.safira() ? " está desligada" : " está desligado") + ". Ligue para conversar.", 14, AMBAR), new LinearLayout.LayoutParams(0, -2, 1));
         Button ligar = botao("Ligar", true);
         ligar.setOnClickListener(v -> startActivity(new Intent(this, ConfiguracaoActivity.class).putExtra("ligar", true)));
         aviso.addView(ligar);
@@ -123,7 +124,7 @@ public class ChatActivity extends Activity {
         barra.setGravity(Gravity.BOTTOM);
         barra.setPadding(dp(10), dp(6), dp(10), dp(10));
         campo = new EditText(this);
-        campo.setHint("Escreva para a Safira…");
+        campo.setHint("Escreva para " + Identidade.oNome() + "…");
         campo.setHintTextColor(0xFF6F8399);
         campo.setTextColor(TEXTO);
         campo.setTextSize(16);
@@ -131,7 +132,7 @@ public class ChatActivity extends Activity {
         campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         campo.setBackground(fundo(CARTAO, 22));
         campo.setPadding(dp(16), dp(10), dp(16), dp(10));
-        campo.setContentDescription("Mensagem para a Safira");
+        campo.setContentDescription("Mensagem para " + Identidade.oNome());
         barra.addView(campo, new LinearLayout.LayoutParams(0, -2, 1));
         enviar = botao("Enviar", true);
         enviar.setContentDescription("Enviar");
