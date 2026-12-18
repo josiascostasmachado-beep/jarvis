@@ -27,7 +27,7 @@ public final class Acao {
     /** Não nulo: a resposta do modelo não vale; é o motivo, em português. */
     public String erro;
 
-    private Acao() { }
+    Acao() { }
 
     static Acao invalida(String motivo) { Acao a = new Acao(); a.erro = motivo; return a; }
 

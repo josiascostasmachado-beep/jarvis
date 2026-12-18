@@ -59,6 +59,7 @@ public final class Cerebro {
     private final Ambiente amb;
     private final Ponte ponte;
     private final AgenteTela agente;
+    private final Controle controle;
     private volatile boolean porVoz;
     private volatile boolean falouConversa;
 
@@ -67,6 +68,7 @@ public final class Cerebro {
     /** {@code olhos}: captura de tela para telas sem texto; {@code modelo}: quem escolhe a ação do agente de tela. */
     public Cerebro(Ambiente amb, Controle controle, AgenteTela.Olhos olhos, AgenteTela.Modelo modelo) {
         this.amb = amb;
+        this.controle = controle;
         this.ponte = new Ponte(controle, amb);
         this.agente = new AgenteTela(controle, amb, ponte, modelo, olhos);
     }
@@ -191,6 +193,8 @@ public final class Cerebro {
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
             if (SIM_POR_VOZ.matcher(t).find()) return CANAL_TEXTO.equals(canal) ? SO_NO_CARTAO_TEXTO : SO_NO_CARTAO;
         }
+        String doCaminho = comandoDeCaminho(texto);
+        if (doCaminho != null) return lembrar(texto, "caminho", doCaminho);
         // resposta a uma pergunta dos lembretes ("que horas?", "apago? sim/não", "qual eu apago?")
         String doLembrete = Lembretes.atenderPendente(texto, System.currentTimeMillis());
         if (doLembrete != null) return lembrar(texto, "lembrete", lembreteFeito(doLembrete));
@@ -281,15 +285,66 @@ public final class Cerebro {
     }
 
     private String comandoDeTela(Map<String, String> par) {
-        switch (String.valueOf(par.get("op"))) {
-            case "tocar": return ok(ponte.tocarPorVoz(par.get("alvo")));
-            case "rolar": return ok(ponte.rolarPorVoz(par.get("direcao")));
-            case "voltar": return ok(ponte.voltarPorVoz());
-            case "inicio": return ok(ponte.inicioPorVoz());
-            case "digitar": return ok(ponte.digitarPorVoz(par.get("texto")));
+        String op = String.valueOf(par.get("op"));
+        // um pedido do agente não deu certo há pouco e ele está ensinando o caminho: o passo entra na mesma tentativa
+        long agora = System.currentTimeMillis();
+        Caminhos.Tentativa t = "ler".equals(op) ? null : Caminhos.aberta(agora);
+        int tela = t == null ? 0 : marcaDaTela();
+        String r;
+        Caminhos.Passo passo = null;
+        switch (op) {
+            case "tocar": {
+                r = ponte.tocarPorVoz(par.get("alvo"));
+                passo = new Caminhos.Passo(); passo.acao = Acao.TOCAR; passo.texto = String.valueOf(par.get("alvo")).trim();
+                break;
+            }
+            case "rolar": r = ponte.rolarPorVoz(par.get("direcao")); passo = Caminhos.simples(Acao.ROLAR, par.get("direcao")); break;
+            case "voltar": r = ponte.voltarPorVoz(); passo = Caminhos.simples(Acao.VOLTAR, null); break;
+            case "inicio": r = ponte.inicioPorVoz(); passo = Caminhos.simples(Acao.INICIO, null); break;
+            case "digitar": r = ponte.digitarPorVoz(par.get("texto")); passo = Caminhos.digitacao(t, par.get("texto"), null, false); break;
             case "ler": return ponte.lerTelaPorVoz(12);
             default: return "Não entendi o comando de tela.";
         }
+        if (t != null && r != null && r.startsWith("Pronto")) {
+            // o nome do item como está na tela ("Pronto, toquei em Favoritos."), não como foi falado
+            if (r.startsWith("Pronto, toquei em ")) passo.texto = r.substring("Pronto, toquei em ".length()).replaceAll("\\.$", "").trim();
+            Caminhos.anotarCorrecao(tela, passo, agora);
+        }
+        return ok(r);
+    }
+
+    /** Hash do resumo da tela agora (o mesmo que o agente usa para tirar as voltas erradas do caminho). */
+    private int marcaDaTela() {
+        try { return ResumoTela.de(controle.foco(), controle.lerNos()).texto.hashCode(); } catch (RuntimeException e) { return 0; }
+    }
+
+    // ------------------------------------------------------------------ caminhos aprendidos
+    /** "deu certo", "aprende isso", "guarda esse caminho": depois de ele ensinar o caminho passo a passo. */
+    static final Pattern APRENDE_CAMINHO = Pattern.compile(
+            "^(?:" + NOMES + "\\s+)?(?:(?:isso|pronto|boa|ok|show|agora sim|viu|ai)\\s+)*(?:deu certo|funcionou|conseguiu|conseguimos|e assim(?: que faz)?|"
+            + "(?:aprende|aprenda|guarda|guarde|grava|grave|memoriza|memorize|lembra|lembre)\\s+(?:isso|assim|esse caminho|o caminho|desse caminho|do caminho|esse jeito|como faz))"
+            + "(?:\\s+(?:ai|ein|hein|safira|jarvis|amor))*$");
+    /** "esquece os caminhos que você aprendeu". */
+    static final Pattern ESQUECE_CAMINHOS = Pattern.compile(
+            "^(?:" + NOMES + "\\s+)?(?:esquece|esqueca|apaga|apague|limpa|limpe|zera|zere)\\s+(?:todos\\s+)?(?:os\\s+|esses\\s+|seus\\s+)?caminhos"
+            + "(?:\\s+(?:que (?:voce|vc) aprendeu|aprendidos|guardados|que aprendeu))?$");
+
+    /** Responde aos comandos dos caminhos; null se a fala não é um deles. */
+    String comandoDeCaminho(String texto) {
+        String t = Texto.normalizar(texto);
+        if (ESQUECE_CAMINHOS.matcher(t).find()) {
+            int n = Caminhos.quantos();
+            Caminhos.esquecerTudo();
+            return n == 0 ? "Eu não tinha nenhum caminho guardado." : "Pronto, esqueci os " + n + " caminhos que eu tinha aprendido.";
+        }
+        if (APRENDE_CAMINHO.matcher(t).find()) {
+            Caminhos.Tentativa tent = Caminhos.aberta(System.currentTimeMillis());
+            if (tent == null || tent.tamanho() == 0) return null;  // nada sendo ensinado: é conversa
+            int n = Caminhos.acertou(tent, null, System.currentTimeMillis());
+            return n > 0 ? "Guardei o caminho de \"" + Texto.cortar(tent.pedido, 60) + "\", " + n + (n == 1 ? " passo" : " passos") + ". Da próxima vez eu vou direto."
+                    : "Esse caminho eu já tinha guardado.";
+        }
+        return null;
     }
 
     private String continuarNetflix() {
