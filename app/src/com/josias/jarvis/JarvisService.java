@@ -773,7 +773,16 @@ public class JarvisService extends Service {
         sr = null;
         if (agenteAtivo || escutaDeParada) { falaDuranteAgente(texto); return; }
         if (pedidoDeDesbloqueio(texto)) return;  // "desbloquear" com a tela bloqueada: fluxo próprio (código + voz)
-        if (AUTONOMO) { atenderAutonomo(texto == null ? "" : texto); return; }
+        if (AUTONOMO) {
+            boolean vazio = texto == null || texto.trim().isEmpty();
+            if (vazio && seguindo == 0 && tIniFala == 0) {  // ninguém falou depois do nome: alarme falso ou desistiu
+                anotarDiag("ninguém falou depois do nome: voltei a escutar (se o celular estava parado, foi alarme falso)");
+                voltarAEscutarJa();
+                return;
+            }
+            atenderAutonomo(texto == null ? "" : texto);
+            return;
+        }
         enfileirar("{\"tipo\":\"fala\",\"texto\":\"" + esc(texto == null ? "" : texto) + "\",\"erro\":" + erro + ",\"motor\":\"" + srModo + "\",\"motor_efetivo\":\"" + srEfetivo + "\",\"ondevice_disponivel\":" + srOndeviceDisp
                 + ",\"fim_fala_ms\":" + srFimFalaMs
                 + ",\"t_det\":" + tDet + ",\"t_inicio_rec\":" + tIniRec + ",\"t_pronto\":" + tPronto + ",\"t_inicio_fala\":" + tIniFala
@@ -1094,6 +1103,47 @@ public class JarvisService extends Service {
             return;
         }
         if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
+        conferirBolso(noBolso -> {
+            if (noBolso) { anotarDiag("chamada ignorada: tela apagada e sensor de proximidade coberto (no bolso ou na bolsa)"); return; }
+            if (aguardandoPython || escutaPausada || escutaSuspensa(estado) || recAtivo) return;  // mudou enquanto olhava o sensor
+            atenderChamada(score);
+        });
+    }
+
+    private boolean semSensorAnotado = false;
+
+    /** Tela apagada e sensor de proximidade coberto = celular no bolso/bolsa: aí a "chamada" é barulho de pano, não ele.
+     *  Responde na thread principal em até 400 ms; sem sensor (ou sem resposta dele) conta como fora do bolso. */
+    private void conferirBolso(java.util.function.Consumer<Boolean> volta) {
+        boolean telaLigada = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+        final android.hardware.SensorManager sm = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+        final android.hardware.Sensor s = sm == null ? null : sm.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY);
+        if (s == null && !telaLigada && !semSensorAnotado) { semSensorAnotado = true; anotarDiag("este celular não tem sensor de proximidade: não dá para saber se está no bolso"); }
+        if (telaLigada || s == null || !prefs.getBoolean("ignorar_bolso", true)) { volta.accept(false); return; }
+        final boolean[] feito = {false};
+        final android.hardware.SensorEventListener l = new android.hardware.SensorEventListener() {
+            @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+                if (feito[0]) return;
+                feito[0] = true;
+                sm.unregisterListener(this);
+                volta.accept(pertoNoSensor(e.values[0], s.getMaximumRange()));
+            }
+            @Override public void onAccuracyChanged(android.hardware.Sensor x, int a) { }
+        };
+        try { sm.registerListener(l, s, android.hardware.SensorManager.SENSOR_DELAY_FASTEST, ui); }
+        catch (RuntimeException e) { volta.accept(false); return; }
+        ui.postDelayed(() -> {
+            if (feito[0]) return;
+            feito[0] = true; sm.unregisterListener(l);
+            anotarDiag("o sensor de proximidade não respondeu com a tela apagada (não dá para saber se está no bolso)");
+            volta.accept(false);
+        }, 400);
+    }
+
+    /** Sensor de proximidade: quase todo celular só diz "perto" (0) ou "longe" (o alcance máximo). */
+    static boolean pertoNoSensor(float valor, float alcance) { return valor < Math.min(alcance, 5f); }
+
+    private void atenderChamada(float score) {
         long t0 = SystemClock.elapsedRealtime();
         tDet = System.currentTimeMillis(); tIniRec = tPronto = tIniFala = tFimFala = 0;
         origemEstado = "app:deteccao";
@@ -1272,6 +1322,15 @@ public class JarvisService extends Service {
                 escutarComando(prefs.getString("rec", "ondevice"));
             } else aplicarEstado("espera", "aviso");
         });
+    }
+
+    /** Volta a esperar o nome sem a pausa de 3 s (que existe para não ouvir a própria fala; aqui ela não falou). */
+    private void voltarAEscutarJa() {
+        aguardandoPython = false;
+        seguindo = 0;
+        estado = "espera"; origemEstado = "app:sem_pedido";
+        aplicarVisual();
+        tentarEscuta();
     }
 
     /** Chegou o texto do comando (ou vazio): o cérebro executa e fala; depois a conversa segue sem "Jarvis" ou volta a esperar. */

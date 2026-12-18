@@ -168,12 +168,14 @@ public class PalavraAtivacao {
     public volatile long cpuNs = 0;
     public volatile float menorDist = 9f;
 
+    private volatile float pisoSalvo = 0;  // ruído de fundo da última escuta (a escuta desliga e religa a cada pedido)
+
     private void laco() {
         short[] c = new short[CHUNK];
         short[] pend = new short[QUADRO];
         int npend = 0;
-        float piso = 150f;
-        int calibrando = 60, acima = 0, silencio = 0, ativoChunks = 0;
+        float piso = pisoSalvo > 0 ? pisoSalvo : 150f;
+        int calibrando = pisoSalvo > 0 ? 10 : 60, acima = 0, silencio = 0, ativoChunks = 0;  // com o ruído já medido: 0,2 s, não 1,2 s
         boolean ativo = false;
         long descansoAte = 0;
         // gate: o áudio da fala fica em memória até a fala acabar; só então o pipeline roda (se passar nos dois critérios)
@@ -202,6 +204,7 @@ public class PalavraAtivacao {
             boolean forte = rms > lim && calibrando == 0;
             if (calibrando > 0) { piso = (piso * (60 - calibrando) + rms) / (61 - calibrando); calibrando--; }
             else if (rms < piso) piso = 0.975f * piso + 0.025f * rms; else piso = Math.min(piso * 1.001f, rms);
+            if (calibrando == 0) pisoSalvo = piso;
             long agora = SystemClock.elapsedRealtime();
             if (capt) {
                 if (ncap + CHUNK <= cap.length) { System.arraycopy(c, 0, cap, ncap, CHUNK); ncap += CHUNK; }
