@@ -82,7 +82,7 @@ public final class Chat {
                 Enviada e = enviadas.get((int) (-1 - o[1]));
                 itens.add(new Item(Tipo.ELE, Cerebro.ehCodigo(e.texto) ? CODIGO_ESCONDIDO : e.texto, h));
                 String r = e.resposta;
-                itens.add(r == null ? new Item(Tipo.PENSANDO, "Safira está pensando…", "") : new Item(Tipo.ELA, r, ""));
+                itens.add(r == null ? new Item(Tipo.PENSANDO, Identidade.nome() + " está pensando…", "") : new Item(Tipo.ELA, r, ""));
             }
         }
         return itens;

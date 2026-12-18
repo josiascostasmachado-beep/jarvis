@@ -364,14 +364,16 @@ public final class Cerebro {
             if (e.texto.equals("Minha Netflix")) minha = true;
         }
         if (escolher) {
+            String dono = Identidade.dono();  // o perfil tem o nome do dono (o Jarvis original só sabe se ele escreveu no cartão)
+            if (dono.isEmpty()) return "Abri a Netflix, mas não sei qual é o seu perfil. Escreva o seu nome no cartão Personalidade; não toquei em nada dentro dela.";
             Controle.Elemento atual = null;
-            for (Controle.Elemento e : elementos) if (e.texto.toLowerCase().contains("josias")) { atual = e; break; }
-            if (atual == null) return "Abri a Netflix, mas não achei o perfil Josias; não toquei em nada dentro dela.";
+            for (Controle.Elemento e : elementos) if (e.texto.toLowerCase().contains(dono.toLowerCase())) { atual = e; break; }
+            if (atual == null) return "Abri a Netflix, mas não achei o perfil " + dono + "; não toquei em nada dentro dela.";
             try {
                 if (perfil == null || perfil.optInt("x") != atual.x || perfil.optInt("y") != atual.y) {
                     perfil = new JSONObject().put("x", atual.x).put("y", atual.y); novoPerfil = true;
                 }
-                String res = ponte.tocarPerfilEEsperar(perfil.getInt("x"), perfil.getInt("y"), "Josias", elementos);
+                String res = ponte.tocarPerfilEEsperar(perfil.getInt("x"), perfil.getInt("y"), dono, elementos);
                 if (!res.startsWith("Toque confirmado")) return "Não consegui entrar no perfil da Netflix.";
                 if (novoPerfil) { mapa.put("perfil", perfil); Mapas.salvar("netflix", mapa); }
             } catch (JSONException e) { return "Erro: " + e.getMessage(); }

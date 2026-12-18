@@ -776,19 +776,26 @@ public final class Lembretes {
         return tipo + " " + q + (comTitulo && !titulo.isEmpty() ? ", " + paraVoce(titulo) : "");
     }
 
+    /** "Ei, Josias!" (ou "Ei!" no Jarvis original sem o nome do dono). */
+    static String vocativo(String oi, String fim) {
+        String d = Identidade.safira() ? DONO : Identidade.nomeDono();
+        return d.isEmpty() ? oi + fim : oi + ", " + d + fim;
+    }
+
     /** O que ela fala quando o lembrete toca. */
     public static String fraseDisparo(JSONObject it) {
         String titulo = it.optString("titulo"), con = it.optString("conector");
-        if (titulo.isEmpty()) return "Ei, " + DONO + "! Deu a hora que você me pediu pra te chamar.";
+        String ei = vocativo("Ei", "!");
+        if (titulo.isEmpty()) return ei + " Deu a hora que você me pediu pra te chamar.";
         if (con.equals("de") || con.equals("da") || con.equals("do") || con.equals("das") || con.equals("dos"))
-            return "Ei, " + DONO + "! Tá na hora " + con + " " + paraVoce(titulo) + ".";
-        return "Ei, " + DONO + "! Lembrete: " + paraVoce(titulo) + ".";
+            return ei + " Tá na hora " + con + " " + paraVoce(titulo) + ".";
+        return ei + " Lembrete: " + paraVoce(titulo) + ".";
     }
 
     /** O que ela fala depois que ele desliga o alarme. */
     public static String fraseAlarmeDesligado(String titulo, long agora) {
         int h = quando(agora).getHour();
-        String oi = h >= 4 && h < 12 ? "Bom dia, " + DONO + "!" : h >= 12 && h < 18 ? "Tá na hora, " + DONO + "." : "Tá na hora, " + DONO + ".";
+        String oi = h >= 4 && h < 12 ? vocativo("Bom dia", "!") : vocativo("Tá na hora", ".");
         return titulo == null || titulo.isEmpty() ? oi : oi + " Era pra " + paraVoce(titulo) + ".";
     }
 

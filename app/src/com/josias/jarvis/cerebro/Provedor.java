@@ -288,7 +288,7 @@ public final class Provedor {
         for (int i = 0; i < resto.length(); i++) {
             JSONObject m = resto.getJSONObject(i);
             boolean ultima = i == resto.length() - 1;
-            String quem = "assistant".equals(m.optString("role")) ? "Assistente: " : ultima && i == 0 ? "" : "Josias: ";
+            String quem = "assistant".equals(m.optString("role")) ? "Assistente: " : ultima && i == 0 ? "" : Identidade.rotuloDono() + ": ";
             if (prompt.length() > 0) prompt.append('\n');
             prompt.append(quem).append(m.optString("content"));
         }

@@ -1,5 +1,6 @@
 package com.josias.jarvis;
 
+import com.josias.jarvis.cerebro.Identidade;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
@@ -78,6 +79,7 @@ public class ConfiguracaoActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         api = getSharedPreferences(PREFS_API, MODE_PRIVATE);
+        com.josias.jarvis.cerebro.Armazem.iniciar(this);  // antes dos textos: eles dizem Safira ou Jarvis (Identidade)
         getWindow().setStatusBarColor(FUNDO);
         getWindow().setNavigationBarColor(FUNDO);
 
@@ -89,7 +91,7 @@ public class ConfiguracaoActivity extends Activity {
         rolagem.addView(raiz);
         setContentView(rolagem);
 
-        TextView voltarChat = texto("‹ Chat com a Safira", 15, CIAN);
+        TextView voltarChat = texto("‹ Chat com " + Identidade.oNome(), 15, CIAN);
         voltarChat.setPadding(0, dp(2), 0, dp(10));
         voltarChat.setOnClickListener(v -> voltarAoChat());
         raiz.addView(voltarChat);
@@ -110,7 +112,7 @@ public class ConfiguracaoActivity extends Activity {
         botaoLigar.setOnClickListener(v -> alternarLigado());
         ativ.addView(botaoLigar, cheio(dp(12)));
         escuta = new Switch(this);
-        escuta.setText("Escutar a palavra \"Safira\"");
+        escuta.setText("Escutar a palavra \"" + Identidade.nome() + "\"");
         escuta.setTextColor(TEXTO);
         escuta.setTextSize(15);
         escuta.setOnCheckedChangeListener((v, marcado) -> {
@@ -171,7 +173,7 @@ public class ConfiguracaoActivity extends Activity {
         // ---- modelo do celular (sem internet, sem Termux)
         montarModeloLocal(raiz);
 
-        // ---- personalidade (Safira)
+        // ---- personalidade (Safira ou o Jarvis original)
         montarPersonalidade(raiz);
 
         // ---- código de voz
@@ -284,7 +286,11 @@ public class ConfiguracaoActivity extends Activity {
         carregarTela();
         if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
         if (getIntent() != null && getIntent().getBooleanExtra("atualizar", false)) ui.post(this::verificarAtualizacao);
+        if (irDepois != null) { String t = irDepois; irDepois = null; ui.postDelayed(() -> irPara(t), 300); }
     }
+
+    /** Cartão para onde rolar depois de refazer a tela (trocar entre a Safira e o Jarvis original). */
+    private static String irDepois;
 
     // ------------------------------------------------------------------ guia de configuração (o que falta, num lugar só)
     private static final String GUIA_TITULO = "Guia de configuração";
@@ -332,6 +338,7 @@ public class ConfiguracaoActivity extends Activity {
         e.temChave = !api.getString("chave", "").trim().isEmpty();
         String como = api.getString("como_chave", "").trim().toLowerCase(java.util.Locale.ROOT);
         e.semChavePorEscolha = como.equals("nenhum") || como.equals("nenhuma") || como.equals("none") || como.equals("-");
+        e.safira = Identidade.safira();
         e.gravouSafira = s != null ? s.temGravacaoChamada() : new java.io.File(getFilesDir(), "jarvis_modelos.bin").length() > 0;
         e.pareado = com.josias.jarvis.adb.DepuracaoSemFio.pareado(this);
         e.conectadoAdb = com.josias.jarvis.adb.DepuracaoSemFio.conectado();
@@ -424,7 +431,7 @@ public class ConfiguracaoActivity extends Activity {
             case com.josias.jarvis.cerebro.Guia.BATERIA: pedirSemRestricaoDeBateria(); break;
             case com.josias.jarvis.cerebro.Guia.INICIO_AUTOMATICO: abrirInicioAutomatico(); break;
             case com.josias.jarvis.cerebro.Guia.LIGADO: irPara("Ativação"); break;
-            case com.josias.jarvis.cerebro.Guia.SAFIRA: irPara(JarvisService.instancia == null ? "Ativação" : "Chamar a Safira"); break;
+            case com.josias.jarvis.cerebro.Guia.SAFIRA: irPara(JarvisService.instancia == null ? "Ativação" : "Chamar " + Identidade.oNome()); break;
             case com.josias.jarvis.cerebro.Guia.CEREBRO: irPara("Cérebro da conversa"); break;
             case com.josias.jarvis.cerebro.Guia.NOTIFICACOES:
                 if (android.os.Build.VERSION.SDK_INT >= 33 && !jaPediu(Manifest.permission.POST_NOTIFICATIONS)) pedirPermissaoGuia(Manifest.permission.POST_NOTIFICATIONS);
@@ -445,6 +452,7 @@ public class ConfiguracaoActivity extends Activity {
             case com.josias.jarvis.cerebro.Guia.ARQUIVOS: pedirAcessoAosArquivos(); break;
             case com.josias.jarvis.cerebro.Guia.DESBLOQUEIO: irPara("Desbloqueio por voz"); break;
             case com.josias.jarvis.cerebro.Guia.CODIGO: irPara("Código de voz"); break;
+            case com.josias.jarvis.cerebro.Guia.QUEM: irPara("Personalidade"); break;
             default: break;
         }
     }
@@ -513,7 +521,7 @@ public class ConfiguracaoActivity extends Activity {
     private void montarAtualizacao(LinearLayout raiz) {
         LinearLayout c = cartao(raiz, "Atualizar o Jarvis");
         c.addView(texto("O Jarvis olha a Release \"" + com.josias.jarvis.cerebro.Atualizador.TAG_RELEASE + "\" do GitHub a cada 6 h "
-                + "(ou quando você pede: \"Safira, atualiza\"). Achando versão nova, só avisa: instala quando você toca em Instalar.", 13, SUAVE), cheio(dp(6)));
+                + "(ou quando você pede: \"" + Identidade.nome() + ", atualiza\"). Achando versão nova, só avisa: instala quando você toca em Instalar.", 13, SUAVE), cheio(dp(6)));
         estadoAtualizacao = texto("", 14, TEXTO);
         c.addView(estadoAtualizacao, cheio(dp(10)));
         botaoInstalar = botao("Instalar", true);
@@ -758,7 +766,7 @@ public class ConfiguracaoActivity extends Activity {
             if (conectado) {
                 boolean pausada = s.escutaEstaPausada();
                 boolean gravada = s.temGravacaoChamada();
-                status.setText(pausada ? "● Ligado (escuta pausada)" : gravada ? "● Ligado, esperando \"Safira\"" : "● Ligado, mas falta gravar \"Safira\"");
+                status.setText(pausada ? "● Ligado (escuta pausada)" : gravada ? "● Ligado, esperando \"" + Identidade.nome() + "\"" : "● Ligado, mas falta gravar \"" + Identidade.nome() + "\"");
                 status.setTextColor(pausada || !gravada ? AMBAR : VERDE);
                 String falta = faltaAlgo();
                 dica.setText(falta.isEmpty() ? "Pode fechar esta tela; o Jarvis continua rodando." : falta);
@@ -790,13 +798,13 @@ public class ConfiguracaoActivity extends Activity {
     private volatile boolean gravando = false;
 
     private void montarChamada(LinearLayout raiz) {
-        LinearLayout c = cartao(raiz, "Chamar a Safira");
+        LinearLayout c = cartao(raiz, "Chamar " + Identidade.oNome());
         c.addView(texto("Ela reconhece a SUA voz dizendo o nome, por isso precisa gravar antes (uma vez). Toque em Gravar, diga "
-                + "\"Safira\" " + JarvisService.GRAVACOES_CHAMADA + " vezes com 1 segundo de pausa entre elas e depois fale qualquer coisa por "
-                + (JarvisService.NEGATIVO_MS / 1000) + " segundos sem dizer o nome. Para usar: diga \"Safira\", espere vibrar e fale o pedido.", 13, SUAVE), cheio(dp(6)));
+                + "\"" + Identidade.nome() + "\" " + JarvisService.GRAVACOES_CHAMADA + " vezes com 1 segundo de pausa entre elas e depois fale qualquer coisa por "
+                + (JarvisService.NEGATIVO_MS / 1000) + " segundos sem dizer o nome. Para usar: diga \"" + Identidade.nome() + "\", espere vibrar e fale o pedido.", 13, SUAVE), cheio(dp(6)));
         statusChamada = texto("", 14, TEXTO);
         c.addView(statusChamada, cheio(dp(10)));
-        botaoGravar = botao("Gravar \"Safira\"", true);
+        botaoGravar = botao("Gravar \"" + Identidade.nome() + "\"", true);
         botaoGravar.setOnClickListener(v -> gravarChamada());
         c.addView(botaoGravar, cheio(dp(10)));
         avisoChamada = texto("", 14, TEXTO);
@@ -811,7 +819,7 @@ public class ConfiguracaoActivity extends Activity {
             JarvisService s = JarvisService.instancia;
             String t = (s == null ? "serviço desligado" : s.estadoChamada() + "\n" + s.diagnostico(40));
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico da Safira", t));
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico d" + Identidade.oNome(), t));
             android.widget.Toast.makeText(this, "Diagnóstico copiado. Cole na conversa com o Claude.", android.widget.Toast.LENGTH_SHORT).show();
         });
         c.addView(copiar, cheio(dp(8)));
@@ -856,7 +864,7 @@ public class ConfiguracaoActivity extends Activity {
         if (JarvisAcessibilidade.instancia == null) return "Falta ligar a acessibilidade do Jarvis (abaixo): sem ela eu não vejo nem toco na tela.";
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Falta a permissão do microfone.";
         JarvisService s = JarvisService.instancia;
-        if (s != null && !s.temGravacaoChamada()) return "Falta gravar \"Safira\" (cartão abaixo): sem isso ela não atende quando você chama.";
+        if (s != null && !s.temGravacaoChamada()) return "Falta gravar \"" + Identidade.nome() + "\" (cartão abaixo): sem isso " + Identidade.ela() + " não atende quando você chama.";
         return "";
     }
 
@@ -1164,7 +1172,7 @@ public class ConfiguracaoActivity extends Activity {
     private void montarDesbloqueio(LinearLayout raiz) {
         CofrePin.usar(this);
         LinearLayout c = cartao(raiz, "Desbloqueio por voz");
-        c.addView(texto("Com a tela bloqueada: \"Safira\" (espere vibrar) e \"desbloquear\". Ele pede o código e você fala os 3 números. "
+        c.addView(texto("Com a tela bloqueada: \"" + Identidade.nome() + "\" (espere vibrar) e \"desbloquear\". Ele pede o código e você fala os 3 números. "
                 + "Só abre se o código e a sua voz baterem. O código muda a cada desbloqueio e aparece numa notificação "
                 + "logo depois que o celular abre (nunca na tela de bloqueio). 3 erros travam até você desbloquear normal. "
                 + "O Jarvis digita o seu PIN pela acessibilidade, por isso o PIN fica guardado cifrado no celular. "
@@ -1273,7 +1281,7 @@ public class ConfiguracaoActivity extends Activity {
                 java.security.SecureRandom rnd = new java.security.SecureRandom();
                 int tentativas = 0, total = com.josias.jarvis.cerebro.Desbloqueio.CADASTRO_FALAS;
                 while (falas.size() < total && tentativas++ < total + 4) {
-                    String frase = "Safira, código " + rnd.nextInt(10) + " " + rnd.nextInt(10) + " " + rnd.nextInt(10);
+                    String frase = Identidade.nome() + ", código " + rnd.nextInt(10) + " " + rnd.nextInt(10) + " " + rnd.nextInt(10);
                     int n = falas.size() + 1;
                     runOnUiThread(() -> avisar(aviso, "(" + n + "/" + total + ") Fale em voz normal: \"" + frase + "\"", true));
                     SystemClock.sleep(900);
@@ -1315,7 +1323,20 @@ public class ConfiguracaoActivity extends Activity {
     private void montarPersonalidade(LinearLayout raiz) {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         LinearLayout c = cartao(raiz, "Personalidade");
-        c.addView(texto("Quem responde é a Safira, com qualquer provedor (Luna ou outro) e nos modelos do celular. "
+        boolean ehSafira = Identidade.safira();
+        c.addView(texto("Quem responde", 12, SUAVE), cheio(dp(2)));
+        LinearLayout escolha = new LinearLayout(this);
+        Button bJarvis = botao("Jarvis original", !ehSafira);
+        Button bSafira = botao("Safira", ehSafira);
+        bJarvis.setOnClickListener(v -> { if (Identidade.safira()) trocarQuem(Identidade.JARVIS); });
+        bSafira.setOnClickListener(v -> { if (!Identidade.safira()) trocarQuem(Identidade.SAFIRA); });
+        LinearLayout.LayoutParams meioQ = new LinearLayout.LayoutParams(0, -2, 1);
+        meioQ.rightMargin = dp(8);
+        escolha.addView(bJarvis, meioQ);
+        escolha.addView(bSafira, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(escolha, cheio(dp(6)));
+        if (!ehSafira) { montarJarvisOriginal(c); return; }
+        c.addView(texto("Quem responde é " + Identidade.oNome() + ", com qualquer provedor (Luna ou outro) e nos modelos do celular. "
                 + "Edite o jeito dela aqui; vale na próxima pergunta. Frases curtas, sem listas e sem emojis continuam valendo sempre.",
                 13, SUAVE), cheio(dp(6)));
         TextView sente = texto("", 14, TEXTO);
@@ -1341,7 +1362,7 @@ public class ConfiguracaoActivity extends Activity {
         restaurarP.setOnClickListener(v -> {
             boolean ok = com.josias.jarvis.cerebro.Personalidade.restaurar();
             if (ok) campoP.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
-            resultado.setText(ok ? "A Safira original voltou." : "Não consegui restaurar.");
+            resultado.setText(ok ? Identidade.ONome() + " original voltou." : "Não consegui restaurar.");
             resultado.setTextColor(ok ? VERDE : VERMELHO);
         });
         LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
@@ -1419,6 +1440,64 @@ public class ConfiguracaoActivity extends Activity {
         linhaL.addView(esquecer, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(linhaL, cheio(dp(8)));
         mostrarLembrancas[0].run();
+    }
+
+    /** Troca quem responde (confirma antes). Nada é apagado: a Safira volta como estava. Refaz a tela, que diz o nome. */
+    private void trocarQuem(String modo) {
+        boolean paraJarvis = Identidade.JARVIS.equals(modo);
+        String msg = paraJarvis
+                ? "Trocar para o Jarvis original? Ele responde neutro: sem afeto, sem apelidos, sem palavrão e sem nada do que a Safira "
+                + "sabe de você. A Safira, as lembranças dela e o que ela sente ficam guardados: é só voltar aqui. "
+                + "Depois grave a chamada de novo dizendo \"Jarvis\" (cartão Chamar o Jarvis)."
+                : "Voltar para a Safira? Ela volta como estava, com o que sentia e o que lembrava. "
+                + "Depois grave a chamada de novo dizendo \"Safira\" (cartão Chamar a Safira).";
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(msg)
+                .setPositiveButton(paraJarvis ? "Trocar" : "Voltar", (d, w) -> {
+                    if (!Identidade.escolher(modo)) { android.widget.Toast.makeText(this, "Não consegui trocar.", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    irDepois = "Personalidade";
+                    recreate();
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    /** O cartão no Jarvis original: o nome do dono (opcional) e o texto dele. Sem afeto, intimidade, influência nem lembranças. */
+    private void montarJarvisOriginal(LinearLayout c) {
+        c.addView(texto("Quem responde é o Jarvis original, com qualquer provedor (Luna ou outro) e nos modelos do celular: "
+                + "neutro, sem afeto, sem apelidos e sem palavrão, e não guarda o que você conta. "
+                + "Frases curtas, sem listas e sem emojis valem sempre.", 13, SUAVE), cheio(dp(10)));
+        EditText campoDono = campo(c, "Como ele te chama (opcional)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        campoDono.setHint("Seu nome");
+        campoDono.setText(Identidade.nomeDono());
+        EditText campoJ = campo(c, "Texto do Jarvis", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        campoJ.setSingleLine(false);
+        campoJ.setMinLines(4);
+        campoJ.setMaxLines(12);
+        campoJ.setTextSize(14);
+        campoJ.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
+        TextView resultado = texto("", 13, SUAVE);
+        LinearLayout linha = new LinearLayout(this);
+        Button salvarJ = botao("Salvar", true);
+        salvarJ.setOnClickListener(v -> {
+            boolean ok = Identidade.salvarDono(campoDono.getText().toString())
+                    && com.josias.jarvis.cerebro.Personalidade.salvar(campoJ.getText().toString());
+            campoDono.setText(Identidade.nomeDono());
+            resultado.setText(ok ? "Salvo. Vale na próxima pergunta." : "Não consegui salvar.");
+            resultado.setTextColor(ok ? VERDE : VERMELHO);
+        });
+        Button restaurarJ = botao("Voltar ao original", false);
+        restaurarJ.setOnClickListener(v -> {
+            boolean ok = com.josias.jarvis.cerebro.Personalidade.restaurar();
+            if (ok) campoJ.setText(com.josias.jarvis.cerebro.Personalidade.lerArquivo());
+            resultado.setText(ok ? "O Jarvis original voltou." : "Não consegui restaurar.");
+            resultado.setTextColor(ok ? VERDE : VERMELHO);
+        });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(8);
+        linha.addView(salvarJ, metade);
+        linha.addView(restaurarJ, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(12)));
+        c.addView(resultado, cheio(dp(8)));
     }
 
     /** Corrige, apaga ou (com l null) anota uma lembrança à mão. */

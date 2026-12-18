@@ -46,7 +46,7 @@ public final class AgenteTela {
             + "{\"acao\":\"segurar\",\"indice\":3}  (toque longo: abre o menu de um item, seleciona uma mensagem)\n"
             + "{\"acao\":\"ler\",\"indice\":5}  (traz o texto inteiro desse item; use quando ele aparece cortado com …)\n"
             + "{\"acao\":\"digitar\",\"texto\":\"furadeira\",\"indice\":2}  (indice do campo: o app toca nele antes de digitar; acrescenta ao que já está escrito)\n"
-            + "{\"acao\":\"digitar\",\"texto\":\"Josias Costa\",\"indice\":2,\"substituir\":true}  (apaga o que está no campo e escreve; para editar)\n"
+            + "{\"acao\":\"digitar\",\"texto\":\"Maria Silva\",\"indice\":2,\"substituir\":true}  (apaga o que está no campo e escreve; para editar)\n"
             + "{\"acao\":\"enter\"}  (aperta buscar/enter do teclado)\n"
             + "{\"acao\":\"rolar\",\"direcao\":\"baixo\"}  (baixo, cima, esquerda ou direita; direita mostra o que está à direita, como a próxima aba ou foto)\n"
             + "{\"acao\":\"voltar\"}  {\"acao\":\"inicio\"}\n"

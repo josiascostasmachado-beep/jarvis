@@ -399,7 +399,7 @@ public final class Lembrancas {
     // ------------------------------------------------------------------ aprender
     /** Depois de responder, num fio separado: separa os fatos novos, guarda e, se aprendeu algo, a intimidade sobe. */
     public static void aprenderDepois(String pergunta, String resposta, String quemRespondeu) {
-        if (Armazem.contexto() == null || pergunta == null) return;
+        if (Armazem.contexto() == null || pergunta == null || !Identidade.safira()) return;  // o Jarvis original não guarda fatos
         Thread t = new Thread(() -> {
             try {
                 int novos = aprender(pergunta, resposta, quemRespondeu != null && quemRespondeu.startsWith("api:"), Personalidade.hoje());

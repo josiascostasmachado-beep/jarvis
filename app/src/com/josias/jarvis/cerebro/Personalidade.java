@@ -88,6 +88,22 @@ public final class Personalidade {
             + "[tela:pedido completo, com o app e o que fazer nele]. Conversa, opinião, gosto, lembrança ou um app, série ou "
             + "música só citado não é pedido: só responda, sem [tela:]. Na dúvida, pergunte se ele quer que você faça.";
 
+    /** O Jarvis original: neutro, sem afeto, sem apelidos, sem palavrão e sem nada do Josias ({@link Identidade}). */
+    public static final String ARQUIVO_JARVIS = "jarvis.md";
+    static final String PADRAO_JARVIS = "Você é o Jarvis, o assistente de voz deste celular: educado, direto e prestativo, com um "
+            + "toque leve de humor quando cabe. Trata o usuário com respeito, sem apelidos, sem palavrão e sem sermão. Não finge ter "
+            + "sentimentos nem relação pessoal com ele. Responde o que foi pedido; se não sabe algo, diz com sinceridade.";
+
+    static final String FALA_JARVIS = "Responda em português do Brasil, em 1 a 3 frases curtas, próprias para serem faladas: "
+            + "sem listas, sem marcação e sem emojis.";
+
+    static final String TELA_JARVIS = "Você mexe no celular do usuário: abre apps e sites, lê a tela, toca, rola, digita e procura. "
+            + "Nunca diga que não vê a tela nem peça print ou captura. Se ele te pede, nesta mensagem e com clareza, para ver ou "
+            + "fazer algo no celular agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e, "
+            + "depois da resposta, numa linha separada que não é falada, acrescente [tela:pedido completo, com o app e o que fazer nele]. "
+            + "Conversa, opinião, gosto, lembrança ou um app, série ou música só citado não é pedido: só responda, sem [tela:]. "
+            + "Na dúvida, pergunte se ele quer que você faça.";
+
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     /** O número de [afeto:N]; o modelo pode mandar um número gigante, que não cabe em int (satura em ±1000). */
     static int numeroDaMarca(String s) {
@@ -107,6 +123,7 @@ public final class Personalidade {
     /** O prompt com as lembranças dela sobre Josias ligadas ao assunto (mais lembranças quanto maior a intimidade;
      *  menos nos modelos do celular, que têm contexto curto). */
     public static String sistema(String assunto, boolean local) {
+        if (!Identidade.safira()) return sistemaJarvis(lerArquivo(), Identidade.nomeDono());
         Laco l = laco();
         String influencias = Influencia.paraPrompt(local);
         String lembrancas = Lembrancas.paraPrompt(assunto, l.intimidade, local);
@@ -122,6 +139,15 @@ public final class Personalidade {
         String p = limpar(arquivo);
         return (p.isEmpty() ? PADRAO : p) + "\n\n" + sentimento(afeto, intimidade)
                 + (lembrancas == null || lembrancas.isEmpty() ? "" : "\n\n" + lembrancas) + "\n\n" + FALA + " " + MARCA;
+    }
+
+    /** O prompt do Jarvis original: o texto dele, o nome do dono (se escreveu), as regras de fala e a marca [tela:].
+     *  Sem afeto, intimidade, influência nem lembranças. */
+    static String sistemaJarvis(String arquivo, String dono) {
+        String p = limpar(arquivo);
+        String d = Identidade.limparNome(dono);
+        return (p.isEmpty() ? PADRAO_JARVIS : p) + (d.isEmpty() ? "" : "\n\nO nome do usuário é " + d + ".")
+                + "\n\n" + FALA_JARVIS + " " + TELA_JARVIS;
     }
 
     static String sentimento(int a) { return sentimento(a, 0); }
@@ -188,18 +214,26 @@ public final class Personalidade {
     /** O arquivo como está ("" se ainda não existe). */
     public static String lerArquivo() {
         if (Armazem.contexto() == null) return "";
-        String t = Armazem.ler(arquivo());
+        File f = arquivo();
+        if (!Identidade.safira() && !f.exists()) return PADRAO_JARVIS;  // o Jarvis original ainda não editado
+        String t = Armazem.ler(f);
         return t == null ? "" : t;
     }
 
+    /** Grava o texto de quem responde agora (a Safira e o Jarvis têm cada um o seu arquivo). */
     public static boolean salvar(String texto) {
         return Armazem.contexto() != null && Armazem.gravar(arquivo(), texto == null ? "" : texto.trim() + "\n");
     }
 
-    /** Volta para a personalidade que veio no APK. */
-    public static boolean restaurar() { return Armazem.restaurarPartida(ARQUIVO); }
+    /** Volta para a personalidade original de quem responde agora (a Safira do APK ou o Jarvis original). */
+    public static boolean restaurar() {
+        if (Identidade.safira()) return Armazem.restaurarPartida(ARQUIVO);
+        if (Armazem.contexto() == null) return false;
+        File f = arquivo();
+        return !f.exists() || f.delete();
+    }
 
-    private static File arquivo() { return Armazem.memoria(ARQUIVO); }
+    private static File arquivo() { return Armazem.memoria(Identidade.safira() ? ARQUIVO : ARQUIVO_JARVIS); }
 
     // ------------------------------------------------------------------ o que ela sente
     /** O laço entre ela e Josias: os dois medidores e a conta do dia. */
@@ -359,7 +393,7 @@ public final class Personalidade {
     /** O mesmo, com os pedidos de influência ([influencia:±coisa]): andam com o afeto e a intimidade de antes da resposta. */
     public static synchronized void viver(String pergunta, Integer marca, boolean conheci, boolean mentira,
                                           java.util.List<String[]> influencias) {
-        if (Armazem.contexto() == null) return;
+        if (Armazem.contexto() == null || !Identidade.safira()) return;  // o Jarvis original não tem laço
         Laco antes = laco();
         int afeto = antes.afeto, intimidade = antes.intimidade;
         Laco l = viver(antes, hoje(), pergunta, marca, conheci, mentira);
@@ -369,7 +403,7 @@ public final class Personalidade {
 
     /** Ele contou algo novo e verdadeiro (ela guardou uma lembrança nova): a intimidade sobe, dentro do teto do dia. */
     public static synchronized void conhecer() {
-        if (Armazem.contexto() == null) return;
+        if (Armazem.contexto() == null || !Identidade.safira()) return;
         guardar(conhecer(laco(), hoje()));
     }
 
