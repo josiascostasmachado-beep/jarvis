@@ -64,6 +64,8 @@ public final class AgenteTela {
             + "- Pesquisar, buscar e ver resultados são sempre permitidos: não marque \"sensivel\" para isso.\n"
             + "- Depois de digitar a busca e apertar enter (ou tocar na lupa), NÃO digite a mesma busca de novo: a página pode estar carregando. Use esperar e olhe a tela de novo; quando os resultados aparecerem, conclua ou siga o pedido.\n"
             + "- Se uma ação não mudou a tela, tente outra. Se travar depois de 3 tentativas, conclua com \"sucesso\":false explicando o que viu.\n"
+            + "- Se vier um CAMINHO QUE JÁ DEU CERTO, siga esses passos na ordem, adaptando aos índices da tela atual.\n"
+            + "- Se vier que este pedido CORRIGE O ANTERIOR, o objetivo continua sendo o pedido anterior: faça a correção e siga até cumpri-lo.\n"
             + "- Quando o pedido estiver cumprido, conclua; não faça passos extras.";
 
     /** Além de {@link Ponte#sensivel}: postar e afins. */
@@ -127,7 +129,17 @@ public final class AgenteTela {
         long ultimaPergunta;
         /** Quantas vezes cada texto (normalizado) foi digitado neste pedido. */
         final java.util.Map<String, Integer> digitados = new java.util.HashMap<>();
+        /** Os passos que deram certo neste pedido (e nas correções dele), para guardar o caminho. */
+        Caminhos.Tentativa tentativa;
+        /** Caminho guardado que está sendo repetido (null = explorando com o modelo). */
+        Caminhos.Achado guia;
+        int guiaPos, guiaEsperas;
+        boolean seguindo, inicioConferido;
+        /** Como terminou: 1 = concluiu com sucesso, -1 = concluiu sem conseguir, 0 = outro fim. */
+        int resultado;
+        boolean esperandoCartao;
         Sessao(String pedido) { this.pedido = pedido; }
+        void gravar(int telaAntes, Caminhos.Passo p) { if (tentativa != null && p != null) tentativa.anotar(telaAntes, p, System.currentTimeMillis()); }
         void anotar(String s) {
             historico.add(passo + ". " + s);
             while (historico.size() > HISTORICO_MAX) historico.remove(0);
@@ -149,12 +161,33 @@ public final class AgenteTela {
     /** Roda o pedido até concluir, parar, esperar uma confirmação ou chegar em {@link #MAX_PASSOS}. Devolve o que falar. */
     public String executar(String pedido) {
         pararPedido = false;
-        return rodar(new Sessao(pedido), false);
+        Sessao s = new Sessao(pedido);
+        String foco = c.foco();
+        s.tentativa = Caminhos.comecar(pedido, foco == null ? "" : foco.replaceAll("/.*$", ""), System.currentTimeMillis());
+        boolean correcao = !s.tentativa.pedido.equals(pedido) || s.tentativa.tamanho() > 0;
+        if (!correcao) {
+            Caminhos.Achado g = Caminhos.achar(pedido);
+            if (g != null && !g.caminho.passos.isEmpty()) { s.guia = g; s.seguindo = true; s.tentativa.guia = g.caminho; }
+        }
+        return rodar(s, false);
+    }
+
+    /** O pedido terminou: guarda o caminho se deu certo, ou conta a falha do caminho repetido. */
+    private String fim(Sessao s, String r) {
+        if (s.esperandoCartao || PAROU.equals(r)) return r;  // a tentativa continua (cartão, ou ele mandou parar)
+        long agora = System.currentTimeMillis();
+        if (s.resultado > 0) {
+            int novos = Caminhos.acertou(s.tentativa, s.pedido, agora);
+            if (novos > 0 && r != null && !r.isEmpty()) return r.replaceAll("\\s+$", "") + " (Guardei o caminho; da próxima vez vou direto.)";
+            return r;
+        }
+        if (s.resultado < 0 || (r != null && (r.startsWith("Fiquei preso") || r.startsWith("Cheguei nos ")))) Caminhos.falhou(s.tentativa, agora);
+        return r;
     }
 
     private String rodar(Sessao s, boolean continuacao) {
         rodando = true;
-        try { return laco(s); }
+        try { return fim(s, laco(s)); }
         finally {
             rodando = false;
             pararPedido = false;
@@ -214,6 +247,13 @@ public final class AgenteTela {
             s.ultimaTela = marca;
             if (s.telaIgual >= 4) return "Fiquei preso: a tela não muda com o que tentei. Parei em " + appEmFoco() + ".";
 
+            // caminho que já deu certo: repete o passo guardado sem perguntar ao modelo
+            if (s.seguindo && imagem == null) {
+                String rep = repetir(s, r, foco);
+                if (rep == SEGUE) continue;
+                if (rep != null) return rep;
+            }
+
             String usuario = montar(s, r, imagem != null);
             String bruto = perguntarComCalma(s, usuario, imagem);
             if (pararPedido) return PAROU;
@@ -248,6 +288,13 @@ public final class AgenteTela {
         sb.append("PASSOS ANTERIORES:\n");
         if (s.historico.isEmpty()) sb.append("(nenhum)\n");
         for (String h : s.historico) sb.append("- ").append(h).append('\n');
+        if (s.tentativa != null && !s.tentativa.pedido.equals(s.pedido))
+            sb.append("ESTE PEDIDO CORRIGE OU CONTINUA O ANTERIOR, QUE AINDA NÃO DEU CERTO: \"").append(s.tentativa.pedido).append("\"\n");
+        if (s.guia != null) {
+            sb.append(s.seguindo ? "" : "CAMINHO QUE JÁ DEU CERTO ANTES NESTE PEDIDO (guia; os índices mudam, olhe a tela atual):\n").append(s.seguindo ? "" : s.guia.caminho.roteiro());
+            if (!s.seguindo && s.guiaPos >= s.guia.caminho.passos.size())
+                sb.append("Você já repetiu todos os passos desse caminho. Se o pedido está cumprido na tela, conclua agora.\n");
+        }
         if (s.telaIgual > 0) sb.append("AVISO: a tela não mudou desde o passo anterior. Tente outra coisa.\n");
         sb.append("TELA ATUAL:\n");
         if (comImagem) sb.append(r.texto).append("(a árvore não trouxe texto utilizável: a tela está na imagem anexa. Para tocar use tocar_xy com x e y de 0 a 1000 e o campo \"alvo\".)\n");
@@ -255,6 +302,56 @@ public final class AgenteTela {
         sb.append("Responda com UM objeto JSON.");
         return sb.toString();
     }
+
+    /** Sentinela de {@link #repetir}: o passo foi feito (ou está esperando a tela), volta ao começo do laço. */
+    private static final String SEGUE = new String("segue");
+
+    /**
+     * Faz na tela atual o próximo passo do caminho que já deu certo, sem perguntar ao modelo. {@link #SEGUE} = feito
+     * ou esperando a tela; null = não deu (daqui em diante o modelo decide, com o caminho como guia); outro texto = o
+     * pedido terminou (cartão de confirmação ou parada).
+     */
+    private String repetir(Sessao s, ResumoTela r, String foco) {
+        List<Caminhos.Passo> ps = s.guia.caminho.passos;
+        if (!s.inicioConferido) {
+            s.inicioConferido = true;
+            String ini = s.guia.caminho.pacoteInicial, atual = foco == null ? "" : foco.replaceAll("/.*$", "");
+            String a0 = ps.get(0).acao;
+            if (!ini.isEmpty() && !ini.equals(atual) && !Acao.ABRIR_APP.equals(a0) && !Acao.INICIO.equals(a0)) {
+                s.passo--;
+                mostrar(s, "indo para onde o caminho começa");
+                boolean ok = ehInicial(ini) ? c.home() : c.abrir(ini);
+                s.anotar(ok ? "fui para " + ini + ", onde o caminho que deu certo começa" : "não consegui abrir " + ini + ", onde o caminho começa");
+                s.ultimaFoiEsperar = true;
+                if (!ok) { s.seguindo = false; return null; }
+                return esperarTela(r.texto.hashCode(), 600, 3000) ? SEGUE : PAROU;
+            }
+        }
+        if (s.guiaPos >= ps.size()) { s.seguindo = false; return null; }
+        Caminhos.Passo p = ps.get(s.guiaPos);
+        Caminhos.Mapeado m = Caminhos.paraAcao(p, r, s.guia.lacuna, c.largura(), c.altura());
+        if (m.acao != null) {
+            s.guiaPos++;
+            s.guiaEsperas = 0;
+            if (s.guiaPos >= ps.size()) s.seguindo = false;
+            String fim = agir(s, m.acao, r, foco, false);
+            return fim != null ? fim : SEGUE;
+        }
+        if (m.esperar && s.guiaEsperas < 3) {  // o item ainda não apareceu: a tela pode estar carregando
+            s.guiaEsperas++;
+            s.passo--;
+            s.ultimaFoiEsperar = true;
+            mostrar(s, "esperando " + p.texto);
+            return pausa(700) ? SEGUE : PAROU;
+        }
+        s.seguindo = false;
+        if (s.tentativa != null) s.tentativa.guiaFalhou = true;
+        s.anotar("repeti o caminho que já deu certo até o passo " + s.guiaPos + "; o próximo (" + p.descrever() + ") não deu para fazer nesta tela: decida você olhando a tela");
+        return null;
+    }
+
+    /** A tela inicial (lançador): para voltar a ela usa o botão de início, não "abrir". */
+    static boolean ehInicial(String pacote) { return pacote.matches(".*(?:launcher|\\.home|trebuchet|lawnchair).*"); }
 
     /** Pergunta ao modelo respeitando {@link #INTERVALO_MIN_MS} desde a pergunta anterior. */
     private String perguntarComCalma(Sessao s, String usuario, String imagem) {
@@ -312,6 +409,7 @@ public final class AgenteTela {
         final int antes = r.texto.hashCode();
         switch (a.tipo) {
             case Acao.CONCLUIR:
+                s.resultado = a.sucesso ? 1 : -1;
                 return a.resposta;
 
             case Acao.ABRIR_APP: {
@@ -321,6 +419,7 @@ public final class AgenteTela {
                 if (!c.abrir(pacote)) { s.anotar("abrir_app " + a.app + ": o Android não deixou abrir"); return null; }
                 for (int i = 0; i < 8 && !c.foco().startsWith(pacote + "/"); i++) if (!pausa(600)) return PAROU;
                 s.anotar("abriu " + a.app);
+                s.gravar(antes, Caminhos.abrirApp(a.app));
                 return esperarTela(antes, 900, 4000) ? null : PAROU;
             }
 
@@ -328,12 +427,14 @@ public final class AgenteTela {
                 Controle.No n = r.no(a.indice);
                 if (n == null) { s.anotar("tocar [" + a.indice + "]: esse índice não existe na tela (vai de 1 a " + r.nos.size() + ")"); return null; }
                 String conf = confirmacao(n.tipo, n.texto, foco, a.sensivel);
+                Caminhos.Passo passo = Caminhos.toque(Acao.TOCAR, n, c.largura(), c.altura());
                 if (conf != null)
                     return pedir(s, (n.tipo.equals("interruptor") ? (n.ligado ? "Desligar \"" : "Ligar \"") : "Tocar em \"") + n.texto + "\"" + descApp(foco) + ".", conf.equals("codigo"),
-                            foco, n.texto, () -> existeNoMesmoLugar(n), () -> c.tocar(n.x, n.y), "tocou em \"" + n.texto + "\" (confirmado pelo usuário)");
+                            foco, n.texto, () -> existeNoMesmoLugar(n), () -> c.tocar(n.x, n.y), "tocou em \"" + n.texto + "\" (confirmado pelo usuário)", antes, passo);
                 mostrar(s, "tocando em " + n.texto);
                 boolean ok = c.tocar(n.x, n.y);
                 s.anotar("tocou em [" + a.indice + "] \"" + n.texto + "\"" + (ok ? "" : " (o toque falhou)"));
+                if (ok) s.gravar(antes, passo);
                 return esperarTela(antes, 600, 3000) ? null : PAROU;
             }
 
@@ -342,10 +443,11 @@ public final class AgenteTela {
                 int px = a.x * c.largura() / 1000, py = a.y * c.altura() / 1000;
                 if (confirmacao("botao", a.alvo, foco, a.sensivel) != null)  // pela imagem, só o botão confirma
                     return pedir(s, "Tocar em \"" + a.alvo + "\"" + descApp(foco) + ".", false, foco, a.alvo, () -> true, () -> c.tocar(px, py),
-                            "tocou em \"" + a.alvo + "\" (confirmado pelo usuário)");
+                            "tocou em \"" + a.alvo + "\" (confirmado pelo usuário)", antes, Caminhos.simples("livre", null));
                 mostrar(s, "tocando em " + a.alvo);
                 boolean ok = c.tocar(px, py);
                 s.anotar("tocou na imagem em \"" + a.alvo + "\"" + (ok ? "" : " (o toque falhou)"));
+                if (ok) s.gravar(antes, Caminhos.simples("livre", null));  // pela imagem não dá para repetir sem olhar: o modelo decide
                 return esperarTela(antes, 600, 3000) ? null : PAROU;
             }
 
@@ -354,8 +456,9 @@ public final class AgenteTela {
                 int vezes = s.digitados.merge(chave, 1, Integer::sum);
                 if (vezes >= REPETICOES_MAX)
                     return "Eu estava repetindo a busca por \"" + a.texto + "\" sem sair do lugar, então parei. Parei em " + appEmFoco() + "; olha a tela e me pede o próximo passo.";
+                Controle.No campo = null;
                 if (a.indice > 0) {
-                    Controle.No campo = r.no(a.indice);
+                    campo = r.no(a.indice);
                     if (campo == null) { s.anotar("digitar no campo [" + a.indice + "]: esse índice não existe na tela"); return null; }
                     if (campo.senha) return "Esse campo é de senha; não digito senha. Preenche você e me pede de novo.";
                     if (!campo.tipo.equals("campo")) { s.anotar("digitar no [" + a.indice + "]: não é um campo de texto"); return null; }
@@ -372,6 +475,7 @@ public final class AgenteTela {
                 boolean ok = a.substituir ? c.substituirTexto(a.texto) : c.digitar(a.texto);
                 s.anotar(ok ? (a.substituir ? "apagou o campo e escreveu \"" : "digitou \"") + a.texto + "\""
                         : "digitar \"" + a.texto + "\": nenhum campo de texto em foco, ou é campo de senha (toque no campo antes)");
+                if (ok) s.gravar(antes, Caminhos.digitacao(s.tentativa, a.texto, campo, a.substituir));
                 return esperarTela(antes, 300, 1500) ? null : PAROU;
             }
 
@@ -386,6 +490,7 @@ public final class AgenteTela {
                     default: ok = c.deslizar(w / 2, h * 3 / 4, w / 2, h / 4, 350);
                 }
                 s.anotar("rolou para " + a.direcao + (ok ? "" : " (o gesto falhou)"));
+                if (ok) s.gravar(antes, Caminhos.simples(Acao.ROLAR, a.direcao));
                 return esperarTela(antes, 600, 1800) ? null : PAROU;
             }
 
@@ -395,6 +500,7 @@ public final class AgenteTela {
                 mostrar(s, "segurando " + n.texto);
                 boolean ok = c.segurar(n.x, n.y);
                 s.anotar("segurou em [" + a.indice + "] \"" + n.texto + "\"" + (ok ? "" : " (o toque longo falhou)"));
+                if (ok) s.gravar(antes, Caminhos.toque(Acao.SEGURAR, n, c.largura(), c.altura()));
                 return esperarTela(antes, 600, 2000) ? null : PAROU;
             }
 
@@ -410,8 +516,20 @@ public final class AgenteTela {
                 return pararPedido ? PAROU : null;
             }
 
-            case Acao.VOLTAR: mostrar(s, "voltando"); s.anotar(c.voltar() ? "voltou" : "voltar falhou"); return esperarTela(antes, 600, 2400) ? null : PAROU;
-            case Acao.INICIO: mostrar(s, "tela inicial"); s.anotar(c.home() ? "foi para a tela inicial" : "inicio falhou"); return esperarTela(antes, 600, 2400) ? null : PAROU;
+            case Acao.VOLTAR: {
+                mostrar(s, "voltando");
+                boolean ok = c.voltar();
+                s.anotar(ok ? "voltou" : "voltar falhou");
+                if (ok) s.gravar(antes, Caminhos.simples(Acao.VOLTAR, null));
+                return esperarTela(antes, 600, 2400) ? null : PAROU;
+            }
+            case Acao.INICIO: {
+                mostrar(s, "tela inicial");
+                boolean ok = c.home();
+                s.anotar(ok ? "foi para a tela inicial" : "inicio falhou");
+                if (ok) s.gravar(antes, Caminhos.simples(Acao.INICIO, null));
+                return esperarTela(antes, 600, 2400) ? null : PAROU;
+            }
 
             case Acao.ESPERAR:
                 mostrar(s, "esperando " + a.segundos + "s");
@@ -424,9 +542,12 @@ public final class AgenteTela {
                 for (Controle.No n : r.nos) if (Ponte.ENVIO.matcher(Texto.normalizar(n.texto)).find()) temEnvio = true;
                 boolean dinheiro = appDeDinheiro(foco);
                 if (temEnvio || a.sensivel || dinheiro)  // tela de conversa: o enter manda a mensagem; app de banco: pode confirmar um pix
-                    return pedir(s, "Apertar Enter (pode enviar o que está digitado)" + descApp(foco) + ".", temEnvio && !dinheiro, foco, "enter", () -> true, c::enter, "apertou enter (confirmado pelo usuário)");
+                    return pedir(s, "Apertar Enter (pode enviar o que está digitado)" + descApp(foco) + ".", temEnvio && !dinheiro, foco, "enter", () -> true, c::enter,
+                            "apertou enter (confirmado pelo usuário)", antes, Caminhos.simples(Acao.ENTER, null));
                 mostrar(s, "esperando carregar");
-                s.anotar(c.enter() ? "apertou enter (a tela pode levar uns segundos para mostrar os resultados)" : "enter falhou (tente tocar no botão de buscar)");
+                boolean ok = c.enter();
+                s.anotar(ok ? "apertou enter (a tela pode levar uns segundos para mostrar os resultados)" : "enter falhou (tente tocar no botão de buscar)");
+                if (ok) s.gravar(antes, Caminhos.simples(Acao.ENTER, null));
                 return esperarTela(antes, 1500, 6000) ? null : PAROU;
             }
             default:
@@ -453,7 +574,8 @@ public final class AgenteTela {
      * confere bloqueio, app em foco e o botão no mesmo lugar, faz o toque e continua o pedido de onde parou.
      */
     private String pedir(Sessao s, String descricao, boolean porCodigo, String foco, String rotulo,
-                         java.util.function.BooleanSupplier aindaNoLugar, java.util.function.BooleanSupplier fazer, String feito) {
+                         java.util.function.BooleanSupplier aindaNoLugar, java.util.function.BooleanSupplier fazer, String feito,
+                         int telaAntes, Caminhos.Passo passo) {
         Confirmacao.Pedido p = Confirmacao.pedir(descricao, porCodigo, () -> {
             pararPedido = false;
             String aviso = ponte.recusaPorBloqueio();
@@ -462,10 +584,13 @@ public final class AgenteTela {
             if (!aindaNoLugar.getAsBoolean()) return "\"" + rotulo + "\" não está mais no mesmo lugar; não toquei.";
             boolean ok = fazer.getAsBoolean();
             s.anotar(ok ? feito : "o toque confirmado em \"" + rotulo + "\" falhou");
+            if (ok) s.gravar(telaAntes, passo);
+            s.esperandoCartao = false;
             if (!pausa(1000)) return PAROU;
             return rodar(s, true);
         }, System.currentTimeMillis());
         amb.pedirConfirmacao(p);
+        s.esperandoCartao = true;
         s.anotar("pediu confirmação para: " + descricao);
         String r = "Pra continuar preciso do seu ok: " + descricao.replaceAll("\\.$", "") + ". Toca em Confirmar no cartão do Jarvis";
         return porCodigo && CodigoVoz.ativo() && !CodigoVoz.travado() ? r + " ou fala \"código\" e a sua senha. Depois eu sigo." : r + ". Depois eu sigo.";

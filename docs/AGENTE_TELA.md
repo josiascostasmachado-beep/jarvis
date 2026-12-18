@@ -58,6 +58,18 @@ O que **faltava**: encadear passos. Cada comando de tela era isolado, sem o mode
 - O histórico diz o que cada comando fez ("abriu a Netflix para continuar a série"), e o prompt manda contar a verdade sobre o que fez e nunca repetir uma ação antiga como pedido novo.
 - Testes: `TesteIntencao` (no `teste_caixa.sh`).
 
+## 2d. Caminhos aprendidos (aprende com a primeira vez)
+
+- **O problema**: cada pedido começava do zero; na segunda vez o agente repetia as mesmas tentativas erradas da primeira.
+- **`Caminhos`** (`cerebro/Caminhos.java`): quando o pedido conclui com sucesso, guarda os passos que levaram ao acerto: tocar em "Brave", digitar no campo "Pesquisar…", tocar na sugestão. As voltas erradas saem sozinhas (passo que sai de uma tela que já apareceu corta o que veio depois dela).
+- **Na próxima vez** (mesmo pedido, ou dito de outro jeito com as mesmas palavras): repete os passos direto, achando cada item pelo texto na tela atual, **sem perguntar ao modelo**; só no fim o modelo confere a tela e conclui. Se um item não aparece (espera ~2 s), volta a explorar com o modelo, que recebe o caminho como guia; o caminho novo substitui o velho. Duas falhas seguidas apagam o caminho.
+- **Correções**: se o pedido não deu certo e, em até 5 min, o Jorge ensina ("toca em Favoritos", "digita music.youtube.com", ou outro pedido do agente que não fala de outro app), esses passos entram na mesma tentativa. Quando der certo, ou quando ele disser **"deu certo"** / **"aprende isso"** / **"guarda esse caminho"**, o caminho fica guardado no pedido original.
+- **Lacuna**: "procura furadeira no Mercado Livre" ensina "procura parafuso no Mercado Livre" (o texto digitado que veio do pedido é trocado pelo do pedido novo).
+- **Privacidade**: nunca guarda senha, nem o conteúdo de campo preenchido, nem texto de mensagem; o texto digitado só fica se for endereço de site ou parte do próprio pedido. Arquivo cifrado com o mesmo cofre das lembranças (`memory/caminhos.bin`). **"Esquece os caminhos"** apaga tudo.
+- **Confirmação continua igual**: repetir um caminho passa pelo mesmo `agir`, então enviar, pagar, apagar e postar ainda pedem o cartão.
+- **Rota do navegador**: "abre o Brave e o YouTube Music (dentro do Brave)", "abre o Brave e entra no YouTube Music" abrem `music.youtube.com` no Brave direto (`Abertura.NAVEGADOR_E_SITE`); antes o nome inteiro ia para o agente procurar um ícone na tela inicial.
+- Testes: `TesteCaminhos` (no `teste_caixa.sh`).
+
 ## 3. O que testar no celular
 
 Pré-requisitos: acessibilidade do Jarvis ligada; provedor configurado; depuração sem fio pareada (só para tela sem texto).

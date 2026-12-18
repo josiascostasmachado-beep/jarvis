@@ -167,6 +167,17 @@ public final class Router {
         Rota avisos = Avisos.rota(query);
         if (avisos != null) return avisos;
 
+        // "abre o Brave e o YouTube Music dentro do Brave", "abre o Brave e entra no YouTube Music": o site no navegador,
+        // direto (antes ia para o agente procurar um app com esse nome todo na tela inicial)
+        Matcher nav = ABRE_NAVEGADOR.matcher(semCortesia(q));
+        if (nav.find() && Abertura.navegadorESite(nav.group(1))) {
+            Rota r = new Rota("acao:abrir_app");
+            // o nome do texto cru, sem normalizar: um endereço dito junto ("g1.globo.com") precisa dos pontos
+            Matcher cru = ABRE_NAVEGADOR.matcher(Texto.semAcento(query).replaceAll("[,!?;:]+", " ").replaceAll("\\s+", " ").trim());
+            r.parametros.put("nome_app", cru.find() ? cru.group(1).replaceAll("[.]+$", "").trim() : nav.group(1));
+            return r;
+        }
+
         // "abre o Gmail e lê o último email": pediu para abrir o app, então é o agente de tela, não o resumo das notificações
         if (ABRE_E_FAZ.matcher(semCortesia(q)).find()) return comandoDeAgente(query);
 
@@ -248,6 +259,9 @@ public final class Router {
             "^(?:le|leia|ler|ve|veja|mostra|mostre|confere|confira|checa|verifica|verifique|apaga|apague|exclui|exclua|deleta|edita|edite|muda|mude|altera|altere|"
             + "troca|troque|ativa|ative|desativa|desative|liga(?!\\s+(?:pra|para|pro)\\b)|ligue(?!\\s+(?:pra|para|pro)\\b)|desliga|desligue|marca|desmarca|responde|responda|"
             + "escreve|escreva|anota|anote|renomeia|renomeie|adiciona|adicione|salva|salve|arquiva|curte|tira|tire)\\b.*\\s(?:no|na|nos|nas|do|da|dos|das|em|pelo|pela)\\s+(?:app\\s+(?:do|da)\\s+)?(.+)$");
+    /** "abre o Brave e ...", com o nome dela ou "pode" na frente. */
+    private static final Pattern ABRE_NAVEGADOR = Pattern.compile(
+            "^(?:" + Cerebro.NOMES + "\\s+)?(?:(?:voce |vc )?(?:pode|poderia|consegue)\\s+)?(?:abre|abra|abri|abrir|entra|entre|entrar|vai|va|acessa|acesse|acessar)\\s+(?:no |na |em |pro |pra )?(.+)$");
     /** "abre X e <verbo> ...": abrir o app e fazer algo nele. */
     private static final Pattern ABRE_E_FAZ = Pattern.compile(
             "^(?:abre|abra|abri|abrir|entra|entre|vai|va|acessa|acesse)\\s+(?:no |na |em |para o |para a |pro |pra |o |a )?(.+?)\\s+e\\s+(?:depois\\s+|entao\\s+|la\\s+)?(?:me\\s+|ai\\s+|la\\s+)?(?:" + VERBOS_AGENTE + ")\\b.*$");

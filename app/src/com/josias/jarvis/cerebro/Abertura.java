@@ -96,13 +96,20 @@ public final class Abertura {
         NOMES_NAVEGADOR = sb.toString();
     }
 
-    private static final String LIGA = "(?:no|na|pelo|pela|com o|com a|usando o|usando a|em)";
+    private static final String LIGA = "(?:dentro do|dentro da|dentro de|no|na|pelo|pela|com o|com a|usando o|usando a|em)";
     /** "<coisa> no brave", "<coisa> no navegador", "<coisa> no navegador brave". */
     private static final Pattern NAVEGADOR_NO_FIM = Pattern.compile(
             "^(.+?)\\s+" + LIGA + "\\s+(?:(?:o |a )?navegador(?:\\s+(?:do |da )?(" + NOMES_NAVEGADOR + "))?|(?:app (?:do |da )?)?(" + NOMES_NAVEGADOR + "))$");
     /** "no brave o youtube music", "no navegador o g1". */
     private static final Pattern NAVEGADOR_NO_INICIO = Pattern.compile(
             "^" + LIGA + "\\s+(?:(?:o |a )?navegador(?:\\s+(" + NOMES_NAVEGADOR + "))?|(" + NOMES_NAVEGADOR + "))\\s+(?:o |a )?(.+)$");
+    /** "brave e o youtube music", "brave e entra no youtube music dentro dele": abrir o navegador e um site nele. Outro verbo
+     *  depois do "e" ("brave e procura furadeira") não é site: é o agente de tela. */
+    private static final Pattern NAVEGADOR_E_SITE = Pattern.compile(
+            "^(?:(?:o |a )?navegador(?:\\s+(" + NOMES_NAVEGADOR + "))?|(" + NOMES_NAVEGADOR + "))\\s+e\\s+(?:depois\\s+|entao\\s+|ai\\s+|la\\s+)?"
+            + "(?:(?:abre|abra|abrir|abri|entra|entre|entrar|vai|va|acessa|acesse|acessar|carrega|carregue)\\s+)?(?:no |na |em |para o |para a |pro |pra |o |a )?"
+            + "(?!(?:me\\s+)?(?:procura|procure|pesquisa|pesquise|busca|busque|le|leia|mostra|mostre|toca|toque|clica|clique|digita|digite|escreve|escreva|manda|mande|ve|veja|olha|olhe|faz|faca|coloca|ponha|baixa|baixe|fecha|feche)\\b)"
+            + "(.+?)(?:\\s+" + LIGA + "\\s+(?:o |a )?(?:navegador|ele|" + NOMES_NAVEGADOR + "))?(?:\\s+(?:nele|dentro dele))?$");
     /** "site do g1", "pagina da shopee", "a versao web do whatsapp". */
     private static final Pattern PALAVRA_SITE = Pattern.compile(
             "^(?:o |a )?(?:site|pagina|pagina web|endereco|versao web|versao do site)\\s+(?:do |da |de |dos |das |o |a )?(.+)$");
@@ -121,8 +128,12 @@ public final class Abertura {
 
         // 1) navegador nomeado: é site, mesmo que exista um app com esse nome
         String navegador = null, coisa = null;
-        Matcher m = NAVEGADOR_NO_FIM.matcher(t);
-        if (m.find()) {
+        Matcher m = NAVEGADOR_E_SITE.matcher(t);
+        if (m.find()) {  // antes do "no fim": em "brave e o youtube music dentro do brave" o navegador vem dos dois lados
+            coisa = m.group(3);
+            navegador = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : "";
+            bruto = dominioNoMeio(bruto);
+        } else if ((m = NAVEGADOR_NO_FIM.matcher(t)).find()) {
             coisa = m.group(1);
             navegador = m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : "";
             bruto = cortarFimBruto(bruto);
@@ -168,6 +179,22 @@ public final class Abertura {
             if (DOMINIO.matcher(ultimo.replaceAll("[,!?]+$", "")).find()) return ultimo;
         }
         return null;
+    }
+
+    /** Um domínio dito no meio da frase ("brave e entra no g1.globo.com"), ou null. */
+    private static String dominioNoMeio(String bruto) {
+        if (bruto == null) return null;
+        for (String w : bruto.split("\\s+")) {
+            String x = w.replaceAll("[,!?]+$", "").replaceAll("\\.$", "");
+            if (DOMINIO.matcher(x).find()) return x;
+        }
+        return null;
+    }
+
+    /** O que vem depois de "abre" é um navegador e um site nele ("o Brave e o YouTube Music")? */
+    public static boolean navegadorESite(String falado) {
+        String t = ARTIGO.matcher(Texto.normalizar(falado == null ? "" : falado)).replaceAll("");
+        return NAVEGADOR_E_SITE.matcher(t).find();
     }
 
     /** "https://dominio/caminho" se o texto for um domínio; senão null. */
