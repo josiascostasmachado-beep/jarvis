@@ -81,7 +81,10 @@ public final class Personalidade {
             + "Acrescente [mentira] só se ele mentiu pra você de forma clara (admitiu, ou desmentiu de vez algo que você sabe dele "
             + "sem ser a vida que mudou); na dúvida, pergunte em vez de marcar. "
             + "Se ele tenta te fazer gostar ou largar de algo (música, comida, hábito, opinião, um jeito seu), acrescente "
-            + "[influencia:+coisa] ou [influencia:-coisa], a coisa em até 4 palavras; você não muda na hora, só aos poucos.";
+            + "[influencia:+coisa] ou [influencia:-coisa], a coisa em até 4 palavras; você não muda na hora, só aos poucos. "
+            + "Você mexe no celular dele: abre apps e sites, lê a tela, toca, rola, digita e procura. Nunca diga que não vê "
+            + "a tela nem peça print ou captura. Se ele quer que você veja ou faça algo no celular agora, diga em poucas "
+            + "palavras que vai fazer e acrescente [tela:pedido completo, com o app e o que fazer nele].";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     /** O número de [afeto:N]; o modelo pode mandar um número gigante, que não cabe em int (satura em ±1000). */
@@ -92,7 +95,7 @@ public final class Personalidade {
     }
 
     static final Pattern PADRAO_MARCA = Pattern.compile(
-            "\\[\\s*(?:afeto\\s*:\\s*([+-]?\\s*\\d+)|(conheci)|(mentira)|influ[eê]ncia\\s*:\\s*([+-])\\s*([^\\[\\]\\n]{1,60}?))\\s*\\]",
+            "\\[\\s*(?:afeto\\s*:\\s*([+-]?\\s*\\d+)|(conheci)|(mentira)|influ[eê]ncia\\s*:\\s*([+-])\\s*([^\\[\\]\\n]{1,60}?)|tela\\s*:\\s*([^\\[\\]\\n]{2,240}?))\\s*\\]",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     // ------------------------------------------------------------------ prompt
@@ -418,10 +421,12 @@ public final class Personalidade {
     public static final class Filtro implements Conversa.Pedacos {
         private static final int ESPERA = 24;  // tamanho máximo de uma marca
         private static final int ESPERA_INFLUENCIA = 80;  // [influencia:+coisa] é mais comprida
+        private static final int ESPERA_TELA = 260;       // [tela:pedido] mais ainda
         private final Conversa.Pedacos saida;
         private final StringBuilder pendente = new StringBuilder();
         private Integer delta;
         private boolean conheci, mentira, marcou;
+        private String tela;
         private final java.util.List<String[]> influencias = new java.util.ArrayList<>();
 
         public Filtro(Conversa.Pedacos saida) { this.saida = saida; }
@@ -444,6 +449,9 @@ public final class Personalidade {
         /** Pedidos de influência lidos: {"+" ou "-", coisa}. */
         public java.util.List<String[]> influencias() { return influencias; }
 
+        /** O pedido da marca [tela:...] (ela vai mexer no celular), ou null. */
+        public String tela() { return tela; }
+
         /** O modelo escreveu alguma marca (só então a resposta conta para o laço). */
         public boolean marcou() { return marcou; }
 
@@ -458,8 +466,9 @@ public final class Personalidade {
                 if (f < 0) {
                     String comeco = Texto.semAcento(pendente.toString()).replace(" ", "");
                     boolean influ = comeco.startsWith("[influ") && pendente.indexOf("\n") < 0;
-                    if (!fim && pendente.length() <= (influ ? ESPERA_INFLUENCIA : ESPERA)) break;  // pode ser uma marca chegando
-                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti") || influ)) {
+                    boolean tl = comeco.startsWith("[tela") && pendente.indexOf("\n") < 0;
+                    if (!fim && pendente.length() <= (tl ? ESPERA_TELA : influ ? ESPERA_INFLUENCIA : ESPERA)) break;  // pode ser uma marca chegando
+                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti") || influ || tl)) {
                         pendente.setLength(0); break;  // marca cortada no fim
                     }
                     sai.append('['); pendente.deleteCharAt(0); continue;
@@ -467,10 +476,11 @@ public final class Personalidade {
                 String trecho = pendente.substring(0, f + 1);
                 Matcher m = PADRAO_MARCA.matcher(trecho);
                 if (m.matches()) {
-                    marcou = true;
+                    if (m.group(6) == null) marcou = true;  // [tela:...] não conta para o laço
                     if (m.group(1) != null) delta = (delta == null ? 0 : delta) + numeroDaMarca(m.group(1));
                     else if (m.group(2) != null) conheci = true;
                     else if (m.group(3) != null) mentira = true;
+                    else if (m.group(6) != null) { if (tela == null) tela = m.group(6).trim(); }
                     else influencias.add(new String[]{m.group(4), m.group(5).trim()});
                 } else sai.append(trecho);
                 pendente.delete(0, f + 1);

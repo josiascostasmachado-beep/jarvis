@@ -198,6 +198,20 @@ public class TestePersonalidade {
         confere(filtrar(new String[]{"Fim cortado.\n[afeto:+"}, null, "Fim cortado."), "marca cortada no fim não é falada");
         confere(filtrar(new String[]{"[", "isto é um colchete muito longo sem fechar"}, null, "[isto é um colchete muito longo sem fechar"), "colchete aberto longo é falado");
 
+        // [tela:pedido]: ela vai mexer no celular; sai da fala, não conta para o laço, chega quebrada no streaming
+        StringBuilder ft = new StringBuilder();
+        Personalidade.Filtro tl = new Personalidade.Filtro(ft::append);
+        for (String p : new String[]{"Deixa que eu vejo.\n[tela:abrir o Mercado Livre e ler ", "o que tem na tela]\n[afeto:+1]"}) tl.pedaco(p);
+        tl.fim();
+        confere(ft.toString().equals("Deixa que eu vejo.") && "abrir o Mercado Livre e ler o que tem na tela".equals(tl.tela()) && tl.delta() == 1,
+                "marca [tela:...] fora da fala, com o pedido: [" + ft + "] " + tl.tela());
+        StringBuilder fs = new StringBuilder();
+        Personalidade.Filtro so = new Personalidade.Filtro(fs::append);
+        so.pedaco("Vou ver.\n[tela: ler a tela]"); so.fim();
+        confere("ler a tela".equals(so.tela()) && !so.marcou(), "só [tela] não mexe no laço");
+        confere(filtrar(new String[]{"Já vou.\n[tela:abrir o"}, null, "Já vou."), "[tela cortada no fim não é falada");
+        confere(Personalidade.MARCA.contains("[tela:") && Personalidade.MARCA.contains("Nunca diga que não vê"), "o prompt diz que ela mexe no celular");
+
         System.out.println(falhas == 0 ? "TestePersonalidade: tudo certo" : "TestePersonalidade: " + falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
     }

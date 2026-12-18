@@ -482,8 +482,17 @@ public class JarvisService extends Service {
     }
 
     /** Aplica visibilidade e modo conforme o contexto atual. Só mexe na janela quando algo mudou. */
+    /** O chat do app está na frente: a bolha some para não cobrir as mensagens (o cabeçalho do chat mostra o estado). */
+    private volatile boolean chatNaFrente = false;
+
+    static void chatNaFrente(boolean frente) {
+        JarvisService s = instancia;
+        if (s == null) return;
+        s.ui.post(() -> { s.chatNaFrente = frente; s.reconciliar(); });
+    }
+
     private void reconciliar() {
-        boolean deve = quer && !bloqueado;
+        boolean deve = quer && !bloqueado && !chatNaFrente;
         if (deve && !visivel) mostrarJanela();
         else if (!deve && visivel) esconderJanela();
         String alvo = modoForcado != null ? modoForcado : (expandida ? "home" : "app");
@@ -697,7 +706,9 @@ public class JarvisService extends Service {
                 }
                 public void onResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    String t = (r != null && !r.isEmpty()) ? r.get(0) : parcial;
+                    // das alternativas, a com os nomes dele (Safira, Luna...); sem a censura do Google
+                    String t = (r != null && !r.isEmpty()) ? com.josias.jarvis.cerebro.Transcricao.escolher(r) : null;
+                    if (t == null || t.isEmpty()) t = com.josias.jarvis.cerebro.Transcricao.corrigir(parcial);
                     Log.i(TAG, "rec resultado (" + (SystemClock.elapsedRealtime() - t0) + " ms): " + com.josias.jarvis.cerebro.Texto.paraLog(t, true));
                     anotarDiag(t == null || t.trim().isEmpty() ? "pedido: não entendi nada"
                             : com.josias.jarvis.cerebro.Texto.sensivel(t) ? "pedido entendido (tem código ou senha: escondido aqui)"
@@ -707,7 +718,7 @@ public class JarvisService extends Service {
                 public void onError(int e) {
                     Log.i(TAG, "rec erro " + e + " (" + (SystemClock.elapsedRealtime() - t0) + " ms), parcial=" + com.josias.jarvis.cerebro.Texto.paraLog(parcial, true));
                     anotarDiag("pedido: erro " + e + " do reconhecedor (" + erroRec(e) + ")" + (parcial.isEmpty() || com.josias.jarvis.cerebro.Texto.sensivel(parcial) ? "" : ", parcial \"" + parcial + "\""));
-                    terminarRec(minha, parcial, e);
+                    terminarRec(minha, com.josias.jarvis.cerebro.Transcricao.corrigir(parcial), e);
                 }
                 public void onEvent(int t, Bundle b) { }
             });
@@ -715,7 +726,8 @@ public class JarvisService extends Service {
             it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
             it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);  // alternativas: Transcricao.escolher fica com a que tem "Safira"
+            semCensuraComVocabulario(it);
             it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
             it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L);
             it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
@@ -726,6 +738,13 @@ public class JarvisService extends Service {
             anotarDiag("o reconhecedor de voz não abriu: " + e);
             terminarRec(minha, "", -2);
         }
+    }
+
+    /** Android 13+: pede ao reconhecedor para não mascarar palavrão (EXTRA_MASK_OFFENSIVE_WORDS) e puxar para os nomes
+     *  que ele usa (EXTRA_BIASING_STRINGS). Quem ignora os extras ainda passa por Transcricao.corrigir. */
+    static void semCensuraComVocabulario(Intent it) {
+        it.putExtra("android.speech.extra.MASK_OFFENSIVE_WORDS", false);
+        it.putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", com.josias.jarvis.cerebro.Transcricao.vocabulario());
     }
 
     /** Códigos do SpeechRecognizer em palavras (para o diagnóstico). */
