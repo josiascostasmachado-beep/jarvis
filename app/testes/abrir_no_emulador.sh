@@ -104,7 +104,15 @@ conferir_telas() {
   "$ADB" shell am force-stop $PKG || true
   "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1   # como tocar no ícone
   sleep 3
-  tem_na_tela 'Mensagem para o Jarvis' || { echo "::error::o ícone não abriu o chat com o Jarvis original"; exit 1; }
+  if ! tem_na_tela 'Mensagem para o Jarvis'; then
+    # o emulador do GitHub às vezes demora (abertura a frio de 7 s ou mais): abre de novo uma vez antes de dar erro
+    echo "::warning::o chat não apareceu na primeira abertura; abrindo de novo"
+    cp "$OUT/ui.xml" "$OUT/ui_primeira_tentativa.xml" 2>/dev/null || true
+    "$ADB" shell am force-stop $PKG || true
+    "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    sleep 8
+    tem_na_tela 'Mensagem para o Jarvis' || { echo "::error::o ícone não abriu o chat com o Jarvis original"; exit 1; }
+  fi
   echo "OK: o ícone abriu o chat"
   tocar_descricao "Configuração" || { echo "::error::não achei a engrenagem da configuração no chat"; exit 1; }
   sleep 2
