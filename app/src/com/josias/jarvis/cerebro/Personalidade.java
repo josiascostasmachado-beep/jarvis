@@ -83,8 +83,10 @@ public final class Personalidade {
             + "Se ele tenta te fazer gostar ou largar de algo (música, comida, hábito, opinião, um jeito seu), acrescente "
             + "[influencia:+coisa] ou [influencia:-coisa], a coisa em até 4 palavras; você não muda na hora, só aos poucos. "
             + "Você mexe no celular dele: abre apps e sites, lê a tela, toca, rola, digita e procura. Nunca diga que não vê "
-            + "a tela nem peça print ou captura. Se ele quer que você veja ou faça algo no celular agora, diga em poucas "
-            + "palavras que vai fazer e acrescente [tela:pedido completo, com o app e o que fazer nele].";
+            + "a tela nem peça print ou captura. Se ele te pede, nesta mensagem e com clareza, para ver ou fazer algo no celular "
+            + "agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e acrescente "
+            + "[tela:pedido completo, com o app e o que fazer nele]. Conversa, opinião, gosto, lembrança ou um app, série ou "
+            + "música só citado não é pedido: só responda, sem [tela:]. Na dúvida, pergunte se ele quer que você faça.";
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     /** O número de [afeto:N]; o modelo pode mandar um número gigante, que não cabe em int (satura em ±1000). */

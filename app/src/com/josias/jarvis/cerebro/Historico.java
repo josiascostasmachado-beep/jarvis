@@ -116,11 +116,28 @@ public final class Historico {
         if (t.acao()) {
             String oQue = t.modelo.startsWith("rotina:") ? "rotina automática que você executou no celular"
                     : t.modelo.endsWith(":agente") ? "pedido que você fez no celular pelo agente de tela; sua resposta foi o resultado"
-                    : "comando que você executou no celular";
+                    : "comando que você executou no celular" + oQueFez(t.modelo);
             nota = nota.isEmpty() ? oQue : nota + " · " + oQue;
         }
         String p = Texto.cortar(t.pergunta, falaMax);
         return nota.isEmpty() ? p : "[" + nota + "] " + p;
+    }
+
+    /** O que cada comando faz no celular, para ela contar a verdade se ele perguntar ("por que abriu a Netflix?"). */
+    private static final java.util.Map<String, String> FEZ = new java.util.HashMap<>();
+    static {
+        FEZ.put("continuar_netflix", "abriu a Netflix para continuar a série");
+        FEZ.put("abrir_app", "abriu o app");
+        FEZ.put("tela", "mexeu na tela");
+        FEZ.put("controle_midia", "mexeu na música ou vídeo que estava tocando");
+        FEZ.put("toggle_wifi", "ligou ou desligou o wi-fi");
+        FEZ.put("whatsapp", "mexeu no WhatsApp");
+    }
+
+    static String oQueFez(String modelo) {
+        String rota = modelo == null ? "" : modelo.replaceFirst("^(?:acao|rotina):", "");
+        String f = FEZ.get(rota);
+        return f == null ? "" : " (" + f + ")";
     }
 
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm");
@@ -151,7 +168,10 @@ public final class Historico {
         if (!r.texto.isEmpty()) sb.append(" Antes disso, lembrança mais vaga: ").append(Texto.cortar(r.texto, local ? 400 : RESUMO_MAX));
         sb.append(" Nunca diga que não sabe, que adivinhou, que chutou ou que foi coincidência quando a coisa está nessa memória: "
                 + "assuma que lembra. Se algo não está aí, diga com sinceridade que não lembra, sem inventar. Os colchetes de hora "
-                + "e de ação são só anotação: não escreva colchetes assim na resposta.");
+                + "e de ação são só anotação: não escreva colchetes assim na resposta. "
+                + "O que está anotado como feito no celular aconteceu de verdade: se ele perguntar, conte o que fez e o resultado, "
+                + "sem negar; se foi sem ele pedir, admita que entendeu errado. Ação antiga é só lembrança, nunca um pedido novo: "
+                + "não repita nem marque [tela:] por causa dela.");
         return sb.toString();
     }
 
