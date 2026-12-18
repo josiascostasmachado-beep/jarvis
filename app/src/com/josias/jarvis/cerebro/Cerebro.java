@@ -29,6 +29,8 @@ public final class Cerebro {
     static final int LIMITE_TOTAL_S = 45;
     static final String RECUSA_DESBLOQUEIO = "Não desbloqueio por voz. Desbloqueia o celular você mesmo e me pede de novo.";
     static final String BLOQUEADO = "O celular está bloqueado. Desbloqueia e me pede de novo.";
+    /** A conversa marcou [tela:...] mas ele não pediu nada: ela não mexe no celular. */
+    static final String SEM_PEDIDO = "Não mexi no celular, você não pediu. Se quiser que eu faça, é só pedir.";
 
     private static final Pattern NOME_APP = Pattern.compile("\\babr(?:e|i|a|ir)\\b\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern CORTESIA = Pattern.compile("(?:[\\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -198,12 +200,24 @@ public final class Cerebro {
         if (resposta == null) return AVISO_DEMOROU;
         String tela = telaPedida;
         telaPedida = null;
-        if (tela != null) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
+        if (tela != null) {
+            // a marca [tela:...] só vale com pedido dele nesta mensagem: conversa, opinião ou gosto não vira ação no celular
+            // (nem uma ação antiga do histórico). As rotinas que ele criou continuam podendo.
+            if (marcaValida(origem, texto)) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
+            else {
+                Log.i(TAG, "marca [tela:] sem pedido, ignorada: " + Texto.cortar(tela, 80));
+                if (porVoz) { amb.estado("falando"); amb.falar(SEM_PEDIDO); }
+                resposta = (resposta + " " + SEM_PEDIDO).trim();
+            }
+        }
         Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo, System.currentTimeMillis(), canal);
         Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
         Historico.compactarDepois();
         return resposta;
     }
+
+    /** A marca [tela:...] da conversa vale (ela mexe no celular)? Só com pedido dele nesta mensagem, ou numa rotina que ele criou. */
+    static boolean marcaValida(String origem, String texto) { return "rotina".equals(origem) || Router.pedeAcao(texto); }
 
     /** A conversa terminou com [tela:pedido]: o agente de tela faz (nunca com o celular bloqueado). Na voz, fala o
      *  resultado na hora, porque a resposta da conversa já foi falada por trechos. */
@@ -297,7 +311,7 @@ public final class Cerebro {
         if (escolher) {
             Controle.Elemento atual = null;
             for (Controle.Elemento e : elementos) if (e.texto.toLowerCase().contains("josias")) { atual = e; break; }
-            if (atual == null) return "Perfil Josias não encontrado; nada foi tocado.";
+            if (atual == null) return "Abri a Netflix, mas não achei o perfil Josias; não toquei em nada dentro dela.";
             try {
                 if (perfil == null || perfil.optInt("x") != atual.x || perfil.optInt("y") != atual.y) {
                     perfil = new JSONObject().put("x", atual.x).put("y", atual.y); novoPerfil = true;
@@ -307,7 +321,7 @@ public final class Cerebro {
                 if (novoPerfil) { mapa.put("perfil", perfil); Mapas.salvar("netflix", mapa); }
             } catch (JSONException e) { return "Erro: " + e.getMessage(); }
         } else if (!minha) {
-            return "Não reconheci a tela da Netflix; nada foi tocado.";
+            return "Abri a Netflix, mas não reconheci a tela; não toquei em nada dentro dela.";
         }
         String resultado = ponte.continuarAssistindoPeloMapa();
         if (resultado.startsWith("Toque confirmado")) return ok("Pronto, continuando a sua série.");

@@ -23,11 +23,14 @@ public final class Router {
     // aplicados ao texto já normalizado
     private static final Map<String, String> PADROES_ACAO = new LinkedHashMap<>();
     static {
-        PADROES_ACAO.put("\\bcontinu[ae] (a )?(minha )?(serie|assistindo|de onde parei)", "continuar_netflix");
-        PADROES_ACAO.put("\\b(?:abre|abra|abri|abrir)\\b (o |a )?(.+)", "abrir_app");
-        PADROES_ACAO.put("\\b(?:liga|ligue|ligar|desliga|desligue|desligar)\\b (o |a )?wifi\\b", "toggle_wifi");
-        PADROES_ACAO.put("\\b(?:toca|toque|tocar|pausa|pause|pausar)\\b|\\bproxim[oa]\\b|\\b(?:musica|faixa) anterior\\b|\\bvolta (?:a |para a |pra )?(?:musica|faixa)\\b", "controle_midia");
-        PADROES_ACAO.put("\\bque horas sao\\b", "hora_atual");
+        // todos ancorados no começo do pedido ({@link #pedido}): o verbo é dirigido a ela. No meio de uma frase de conversa
+        // ("ver a série tem um peso redobrado", "o próximo episódio foi foda", "eu abri a porta") não é comando.
+        PADROES_ACAO.put("^continu[ae] (a )?(minha )?(serie|assistindo|de onde parei)", "continuar_netflix");
+        PADROES_ACAO.put("^(?:abre|abra|abri|abrir)\\b (o |a )?(.+)", "abrir_app");
+        PADROES_ACAO.put("^(?:liga|ligue|ligar|desliga|desligue|desligar)\\b (o |a )?wifi\\b", "toggle_wifi");
+        PADROES_ACAO.put("^(?:toca|toque|tocar|pausa|pause|pausar)\\b|^(?:(?:passa|vai|pula|pular|passar)\\s+(?:pra|para|pro)\\s+(?:a |o )?)?proxim[oa]\\b(?:\\s+(?:musica|faixa|video|episodio))?$"
+                + "|^(?:musica|faixa) anterior\\b|^volta (?:a |para a |pra )?(?:musica|faixa)\\b", "controle_midia");
+        PADROES_ACAO.put("^que horas? (?:sao|e|eh)\\b", "hora_atual");
     }
 
     private static final Pattern COMANDO = Pattern.compile(
@@ -55,6 +58,65 @@ public final class Router {
 
     static String normalizarSimples(String texto) {
         return Texto.semAcento(texto).replaceAll("\\bwi[- ]fi\\b", "wifi");
+    }
+
+    // ---------------------------------------------------------------- pedido direto (verbo dirigido a ela)
+    /** Interjeições e chamadas no começo: "ok, ...", "oi, ...", "e aí ...", "então ...". */
+    private static final Pattern INTERJEICAO = Pattern.compile(
+            "^(?:(?:ok|okay|beleza|blz|entao|agora|e|ei|oi|ola|ai|tipo|bom|certo|ta|vai|amor|linda|gata|por favor|pfv|" + Cerebro.NOMES + ")\\b[\\s,.!:;-]*)+");
+    /** Jeito educado de pedir: "pode...", "você consegue...", "quero que você...", "me faz um favor:". */
+    private static final Pattern MODAL = Pattern.compile(
+            "^(?:(?:voce|vc|tu)\\s+)?(?:pode|poderia|podia|consegue|conseguiria|da pra|da para|tem como|me faz um favor|faz um favor)\\b[\\s,:]*(?:(?:pra|para)\\s+mim\\s+)?(?:me\\s+)?"
+            + "|^(?:eu\\s+)?(?:quero|queria|preciso|gostaria)\\s+que\\s+(?:(?:voce|vc|tu)\\s+)?(?:me\\s+)?");
+    /** "quero continuar vendo minha série", "bora ouvir música": desejo dele seguido de infinitivo. */
+    private static final Pattern QUERO = Pattern.compile("^(?:eu\\s+)?(?:quero|queria|preciso|vamos|bora|vamo|deixa eu|me deixa)\\s+");
+    /** Verbos no começo de um pedido: imperativo, ou infinitivo depois de "pode"/"quero". */
+    private static final Pattern VERBO_PEDIDO = Pattern.compile(
+            "^(?:me\\s+)?(?:abre|abra|abrir|abri|liga|ligue|ligar|desliga|desligue|desligar|ativa|ative|ativar|desativa|desative|desativar|"
+            + "toca|toque|tocar|pausa|pause|pausar|despausa|despausar|para(?!\\s+(?:mim|voce|vc|ele|ela|eles|elas|nos|que|quem|onde|quando|isso|de))|pare|parar|"
+            + "continua|continue|continuar|retoma|retome|retomar|volta|volte|voltar|pula|pule|pular|passa|passe|passar|avanca|avance|avancar|"
+            + "bota|bote|botar|coloca|coloque|colocar|poe|ponha|por|solta|solte|soltar|segura|segure|entra|entre|entrar|acessa|acesse|acessar|"
+            + "usa|use|usar|mostra|mostre|mostrar|inicia|inicie|iniciar|ver|ve|veja|assiste|assista|assistir|ouvir|ouve|ouca|diz|fala|informa|que horas?)\\b"
+            + "|^proxim[oa](?:\\s+(?:musica|faixa|video|episodio))?$|^(?:musica|faixa) anterior$");
+
+    /** Máximo de palavras no nome do app de "abre X". */
+    static final int NOME_APP_MAX = 8;
+
+    /** O pedido direto da fala (texto normalizado), sem interjeição nem "você pode"/"quero que você", ou null se a fala
+     *  não começa com um verbo dirigido a ela. "ver a série tem um peso redobrado" e "gosto de tudo nele" dão null. */
+    static String pedido(String q) {
+        String t = semCortesia(q == null ? "" : q).replaceAll("[?!.]+$", "").trim();
+        t = INTERJEICAO.matcher(t).replaceFirst("");
+        boolean educado = false;
+        Matcher m = MODAL.matcher(t);
+        if (m.find() && m.end() > 0) { t = t.substring(m.end()).trim(); educado = true; }
+        else if ((m = QUERO.matcher(t)).find()) { t = t.substring(m.end()).trim(); educado = true; }
+        if (t.isEmpty() || !VERBO_PEDIDO.matcher(t).find()) return null;
+        // infinitivo solto no começo ("ver a série depois...") só vale depois de "pode"/"quero"
+        if (!educado && Pattern.compile("^(?:me\\s+)?(?:ver|ouvir|assistir|parar|usar|entrar|passar|pular|botar|soltar|por)\\b").matcher(t).find()) return null;
+        return t;
+    }
+
+    /** A mensagem pede que ela faça algo (no começo ou depois de uma pausa)? Usado para conferir a marca [tela:...]
+     *  da conversa: sem pedido, ela não mexe no celular. */
+    public static boolean pedeAcao(String texto) {
+        if (texto == null || texto.trim().isEmpty()) return false;
+        // as pausas (vírgula, ponto) somem no normalizar: separa antes
+        java.util.List<String> partes = new java.util.ArrayList<>();
+        for (String frase : Texto.semAcento(texto).split("[,.;!?:\\n]+"))
+            partes.addAll(java.util.Arrays.asList(Texto.normalizar(frase).split("\\s+(?:e|entao|depois)\\s+(?=(?:me\\s+)?(?:" + VERBOS_AGENTE + ")\\b)")));
+        for (String parte : partes) {
+            String p = parte.trim();
+            if (p.isEmpty()) continue;
+            if (pedido(p) != null || comandoDeAgente(p) != null) return true;
+            String sem = INTERJEICAO.matcher(semCortesia(p)).replaceFirst("");
+            Matcher m = MODAL.matcher(sem);
+            boolean educado = m.find() && m.end() > 0;
+            if (educado) sem = sem.substring(m.end());
+            if (Pattern.compile("^(?:me\\s+)?(?:" + VERBOS_AGENTE + "|da uma olhada|olha|ajuda)\\b").matcher(sem).find()
+                    && (educado || !Pattern.compile("^(?:me\\s+)?(?:" + INFINITIVOS_AGENTE + "|ler|ver)\\b").matcher(sem).find())) return true;
+        }
+        return false;
     }
 
     private static boolean negado(String t, int inicio) {
@@ -125,17 +187,29 @@ public final class Router {
         // clima vem antes: "vai chover no próximo sábado" casaria com o "próximo" da mídia
         if (!COMANDO.matcher(q).find() && Clima.ehPergunta(q)) return new Rota("acao:clima");
 
-        boolean negou = false;
-        for (Map.Entry<String, String> e : PADROES_ACAO.entrySet()) {
-            if (Pattern.compile(e.getKey()).matcher(q).find()) {
-                if (PALAVRAS.containsKey(e.getValue()) && comandoNegado(query, e.getKey())) { negou = true; break; }
-                return new Rota("acao:" + e.getValue());
+        // daqui para baixo só com pedido direto: verbo dirigido a ela no começo da fala ("abre...", "pode abrir...",
+        // "quero continuar minha série"). Conversa, opinião ou gosto vai para a conversa, mesmo citando série, app ou música.
+        String ped = pedido(q);
+        if (ped != null) {
+            // "você pode abrir o Mercado Livre e procurar furadeira": o mesmo pedido de vários passos, sem o "você pode"
+            if (!ped.equals(semCortesia(q))) {
+                Rota ag = comandoDeAgente(ped);
+                if (ag != null) { ag.parametros.put("pedido", query.trim()); return ag; }
             }
-        }
-
-        if (!negou) {
-            Rota r = classificarAcaoPorRegras(query.trim());
-            if (r != null) return r;
+            boolean negou = false;
+            for (Map.Entry<String, String> e : PADROES_ACAO.entrySet()) {
+                Matcher m = Pattern.compile(e.getKey()).matcher(ped);
+                if (m.find()) {
+                    if (PALAVRAS.containsKey(e.getValue()) && comandoNegado(ped, e.getKey())) { negou = true; break; }
+                    // "abre o jogo comigo, o que você acha de mim?": nome comprido demais não é app
+                    if ("abrir_app".equals(e.getValue()) && m.group(2) != null && m.group(2).trim().split("\\s+").length > NOME_APP_MAX) break;
+                    return new Rota("acao:" + e.getValue());
+                }
+            }
+            if (!negou) {
+                Rota r = classificarAcaoPorRegras(ped, query.trim());
+                if (r != null) return r;
+            }
         }
 
         int numPalavras = q.isEmpty() ? 0 : q.split(" ").length;
@@ -159,12 +233,15 @@ public final class Router {
     static boolean ehAtualizacao(String q) { return ATUALIZAR.matcher(q).find(); }
 
     // ---------------------------------------------------------------- agente de tela (pedidos de vários passos)
+    /** Infinitivos de pedido ("você pode abrir o Mercado Livre e procurar furadeira"); soltos no começo não são pedido. */
+    private static final String INFINITIVOS_AGENTE = "procurar|pesquisar|buscar|mandar|enviar|responder|escrever|digitar|mostrar|entrar|colocar|achar|"
+            + "encontrar|olhar|conferir|checar|verificar|tirar|apagar|ligar|desligar|tocar|clicar|salvar|baixar|comprar|adicionar|curtir|postar|publicar|compartilhar";
     private static final String VERBOS_AGENTE = "procura|procure|pesquisa|pesquise|busca|busque|liga|ligue|desliga|desligue|ativa|ative|desativa|desative|"
             + "le|leia|ler|mostra|mostre|manda|mande|envia|envie|toca|toque|clica|clique|aperta|aperte|abre|abra|entra|entre|coloca|ponha|muda|mude|"
             + "configura|configure|compra|compre|adiciona|adicione|segue|curte|responde|responda|escreve|escreva|digita|digite|fecha|feche|ve|veja|"
             + "confere|confira|checa|verifica|verifique|acha|ache|encontra|encontre|salva|baixa|instala|cria|crie|apaga|exclui|posta|publica|compartilha|"
             + "diz|fala|conta|resume|aumenta|diminui|sobe|desce|escolhe|escolha|seleciona|selecione|faz|faca|loga|logue|paga|pague|transfere|transfira|cadastra|cadastre|marca|desmarca|copia|cola|"
-            + "mexe|mexa|tira|tire|grava|grave|edita|edite|altera|altere|troca|troque|renomeia|renomeie|anota|anote|pausa|pula|olha|olhe|pega|limpa|limpe|arquiva|deleta|exclua|ativa|desliga";
+            + "mexe|mexa|tira|tire|grava|grave|edita|edite|altera|altere|troca|troque|renomeia|renomeie|anota|anote|pausa|pula|olha|olhe|pega|limpa|limpe|arquiva|deleta|exclua|ativa|desliga|" + INFINITIVOS_AGENTE;
     /** "apaga a última foto da galeria", "desliga o Bluetooth nas configurações": verbo no começo e o app no fim. Sem "toca" (música)
      *  nem "liga pra" (ligação), que têm rotas próprias. O app precisa ser conhecido ({@link #ehApp}). */
     private static final Pattern VERBO_NO_APP = Pattern.compile(
@@ -261,9 +338,10 @@ public final class Router {
 
     // ---------------------------------------------------------------- ação em linguagem natural (sem modelo)
     private static final Pattern VERBO_APP = Pattern.compile(
-            "\\b(?:abr\\w+|entrar (?:no|na|em)|acessar|usar|mostra(?:r)?|inicia(?:r)?)\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            "\\b(?:abr\\w+|entr(?:ar|a|e) (?:no|na|em)|acess(?:ar|a|e)|usar|mostra(?:r)?|inicia(?:r)?)\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern CONTEXTO_MIDIA = Pattern.compile("\\b(?:musica|som|faixa|cancao|video|podcast|episodio|player|spotify|youtube)\\b");
-    private static final Pattern PERGUNTA_HORA = Pattern.compile("\\b(?:que horas?|as horas|horario|me (?:diz|fala|informa) (?:a |as )?hora)");
+    /** "me diz as horas", "que horas são", "que hora é": não "que horas você dorme" nem "meu horário de trabalho". */
+    private static final Pattern PERGUNTA_HORA = Pattern.compile("^que horas? (?:sao|e|eh|tem)\\b|^(?:me\\s+)?(?:diz|fala|informa|ve|ver|da)\\s+(?:a |as )?horas?\\b");
     private static final Pattern FALA_NETFLIX = Pattern.compile("serie|seriado|episodio|capitulo|netflix");
     private static final Pattern VERBO_CONTINUAR = Pattern.compile("continu|retom|\\bparei\\b|\\bver\\b|\\bvendo\\b|assist");
 
@@ -277,9 +355,11 @@ public final class Router {
         return nome.split("\\s+").length <= 3 ? nome : "";
     }
 
-    private static Rota classificarAcaoPorRegras(String texto) {
-        String q = Texto.normalizar(texto);
-        String t = normalizarSimples(texto);
+    /** {@code ped}: o pedido direto ({@link #pedido}); {@code original}: a fala inteira (para cidade e quando do clima). */
+    private static Rota classificarAcaoPorRegras(String ped, String original) {
+        String texto = ped;
+        String q = ped;
+        String t = normalizarSimples(ped);
         boolean temVerboAbrir = Pattern.compile("\\babr(?:e|a|i|ir)\\b").matcher(t).find();
         // wifi: precisa falar de wifi
         if (q.contains("wifi") || q.contains("rede sem fio") || q.contains("internet sem fio")) {
@@ -293,15 +373,15 @@ public final class Router {
         }
         if (PERGUNTA_HORA.matcher(q).find()) return new Rota("acao:hora_atual");
         if (FALA_NETFLIX.matcher(q).find() && VERBO_CONTINUAR.matcher(q).find() && !temVerboAbrir) return new Rota("acao:continuar_netflix");
-        if (Clima.plausivel(texto) && Clima.ehPergunta(q)) {
+        if (Clima.plausivel(original) && Clima.ehPergunta(Texto.normalizar(original))) {
             Rota r = new Rota("acao:clima");
-            String quando = Clima.extrairQuando(q), cidade = Clima.extrairCidade(texto);
+            String quando = Clima.extrairQuando(Texto.normalizar(original)), cidade = Clima.extrairCidade(original);
             if (!quando.isEmpty()) r.parametros.put("quando", quando);
             if (!cidade.isEmpty()) r.parametros.put("cidade", cidade);
             return r;
         }
         // "quero entrar no spotify", "acessa o chrome": só com app conhecido (nome livre fica para "abre ...")
-        if (Pattern.compile("\\b(?:entrar (?:no|na|em)|acessar|usar|mostra(?:r)?|inicia(?:r)?)\\b").matcher(t).find()) {
+        if (Pattern.compile("\\b(?:entr(?:ar|a|e) (?:no|na|em)|acess(?:ar|a|e)|usar|mostra(?:r)?|inicia(?:r)?)\\b").matcher(t).find()) {
             String nome = nomeDoApp(texto);
             if (!nome.isEmpty() && Ponte.MAPA_APPS.containsKey(nome)) { Rota r = new Rota("acao:abrir_app"); r.parametros.put("nome_app", nome); return r; }
         }

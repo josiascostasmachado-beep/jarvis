@@ -51,6 +51,13 @@ O que **faltava**: encadear passos. Cada comando de tela era isolado, sem o mode
   - **app de banco/carteira** (pelo pacote: Nubank, Inter, Itaú, Bradesco, Caixa, BB, PicPay, Mercado Pago, PayPal…): Continuar, Confirmar, Concluir, Avançar, OK, Transferir, Enviar e o Enter.
   - Envio de mensagem continua aceitando o código de voz, como antes.
 
+## 2c. Só com pedido claro
+
+- O roteador (`Router.pedido`) só manda para abrir app, Netflix, mídia, wi-fi e hora quando a fala **começa** com um verbo dirigido à Safira ("abre…", "pode abrir…", "quero que você…", "quero continuar…"). No meio de uma frase de conversa ("ver a série tem um peso redobrado", "o próximo episódio foi foda", "eu abri a porta") não é comando.
+- A marca `[tela:…]` da conversa só roda o agente se a mensagem atual tiver um pedido (`Router.pedeAcao`); senão ela responde "Não mexi no celular, você não pediu". Rotinas criadas por ele continuam podendo.
+- O histórico diz o que cada comando fez ("abriu a Netflix para continuar a série"), e o prompt manda contar a verdade sobre o que fez e nunca repetir uma ação antiga como pedido novo.
+- Testes: `TesteIntencao` (no `teste_caixa.sh`).
+
 ## 3. O que testar no celular
 
 Pré-requisitos: acessibilidade do Jarvis ligada; provedor configurado; depuração sem fio pareada (só para tela sem texto).
