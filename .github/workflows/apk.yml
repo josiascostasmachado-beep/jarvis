@@ -155,6 +155,7 @@ jobs:
           name: jarvis-apk
           path: app/build/jarvis.apk
           if-no-files-found: error
+          retention-days: 1   # só passa o APK para o emulador; a Release guarda o APK de verdade (a cota de artefatos encheu)
 
   # instala o APK num emulador Android, abre a tela principal e falha se o app fechar sozinho nos primeiros segundos
   abrir:
@@ -201,6 +202,7 @@ jobs:
           name: emulador-log
           path: /tmp/emulador/
           if-no-files-found: ignore
+          retention-days: 3
 
   # só na main e só se o APK abriu: troca a Release "apk-mais-recente" pelo APK novo
   # (link fixo .../releases/latest/download/jarvis.apk)
