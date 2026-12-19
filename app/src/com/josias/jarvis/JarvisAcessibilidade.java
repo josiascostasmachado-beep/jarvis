@@ -203,6 +203,77 @@ public class JarvisAcessibilidade extends AccessibilityService {
         return campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
     }
 
+    // ------------------------------------------------------------------ resposta no chat do Claude (ordens do Claude)
+    private static final java.util.regex.Pattern ENVIAR = java.util.regex.Pattern.compile(
+            "^(send|send message|enviar|enviar mensagem|mandar|mandar mensagem)$|(^|[/_:])(send|enviar)([_ ]?(button|botao|message|mensagem))?$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Escreve {@code texto} no campo de mensagem do app {@code pacote} (que tem que estar na frente) e toca em enviar.
+     *  null se enviou; senão o motivo. Não mexe se o campo já tiver um rascunho (do Jorge) nem em campo de senha.
+     *  {@code semToque}: só ações nos nós do app (com um cartão de confirmação na tela, um toque poderia cair nele). */
+    String responderNoChat(String pacote, String texto, boolean semToque) {
+        AccessibilityNodeInfo r = raiz();
+        if (r == null) return "sem janela ativa";
+        if (r.getPackageName() == null || !pacote.equals(r.getPackageName().toString())) return "o app do Claude não está na frente";
+        AccessibilityNodeInfo campo = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (campo == null || !campo.isEditable()) campo = primeiroEditavel(r, 0);
+        if (campo == null) return "não achei o campo de mensagem";
+        if (campo.isPassword()) return "o campo é de senha";
+        CharSequence atual = campo.getText();
+        if (atual != null && atual.toString().trim().length() > 0 && !campo.isShowingHintText()) return "tinha um rascunho no campo; não mexi";
+        campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto);
+        if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "não consegui escrever no campo";
+        try { Thread.sleep(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        r = raiz();
+        if (r == null) return "a tela sumiu antes de enviar";
+        android.graphics.Rect onde = new android.graphics.Rect();
+        campo.refresh();
+        campo.getBoundsInScreen(onde);
+        AccessibilityNodeInfo botao = acharEnviar(r, onde, 0, new AccessibilityNodeInfo[1], new int[]{Integer.MAX_VALUE});
+        if (botao == null) return "escrevi, mas não achei o botão de enviar";
+        AccessibilityNodeInfo clicavel = botao;
+        for (int i = 0; i < 4 && clicavel != null && !clicavel.isClickable(); i++) clicavel = clicavel.getParent();
+        boolean ok = clicavel != null && clicavel.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (!ok && !semToque) {
+            android.graphics.Rect b = new android.graphics.Rect();
+            botao.getBoundsInScreen(b);
+            ok = tocar(b.centerX(), b.centerY());
+        }
+        if (!ok) return "escrevi, mas o toque em enviar falhou";
+        for (int i = 0; i < 8; i++) {  // enviada: o campo volta vazio
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            campo.refresh();
+            CharSequence t = campo.getText();
+            if (t == null || t.length() == 0 || campo.isShowingHintText() || !t.toString().contains(texto.substring(0, Math.min(20, texto.length())))) return null;
+        }
+        return "toquei em enviar, mas o texto continuou no campo";
+    }
+
+    /** O botão de enviar mais perto do campo (pelo nome, pela descrição ou pelo id). */
+    private AccessibilityNodeInfo acharEnviar(AccessibilityNodeInfo n, android.graphics.Rect campo, int prof, AccessibilityNodeInfo[] melhor, int[] dist) {
+        if (n == null || prof > 60) return melhor[0];
+        if (n.isVisibleToUser() && n.isEnabled()) {
+            String[] nomes = {n.getContentDescription() == null ? "" : n.getContentDescription().toString().trim(),
+                    n.getText() == null || n.isEditable() ? "" : n.getText().toString().trim(),
+                    n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName()};
+            for (String nome : nomes) {
+                if (nome.isEmpty() || !ENVIAR.matcher(chave(nome)).find()) continue;
+                android.graphics.Rect b = new android.graphics.Rect();
+                n.getBoundsInScreen(b);
+                int d = Math.abs(b.centerY() - campo.centerY()) + Math.abs(b.centerX() - campo.right) / 4;
+                if (d < dist[0]) { dist[0] = d; melhor[0] = n; }
+                break;
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) acharEnviar(n.getChild(i), campo, prof + 1, melhor, dist);
+        return melhor[0];
+    }
+
+    /** Trava a tela de novo (Android 9+), depois de cumprir uma ordem com o celular desbloqueado por ela. */
+    boolean travarTela() { return android.os.Build.VERSION.SDK_INT >= 28 && performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN); }
+
     private AccessibilityNodeInfo primeiroEditavel(AccessibilityNodeInfo n, int prof) {
         if (n == null || prof > 60) return null;
         if (n.isEditable()) return n;

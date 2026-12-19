@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testa fora do celular o leitor de notificações, a caixa, os comandos de tela por voz, o WhatsApp, os avisos sozinhos, a API de qualquer provedor, a personalidade (Safira), as lembranças dela, a influência dele nos gostos dela, o desbloqueio por voz, a atualização pela Release, o agente de tela, a palavra de chamada (Safira), os lembretes e alarmes por voz, o guia de configuração e o abrir app ou site (navegador) e o modelo do celular (sem Termux) e o chat por texto e o ajuste do reconhecedor de voz (sem censura, nome dela) e a Safira só agir com pedido claro e os caminhos aprendidos pelo agente de tela e o Jarvis original (sem a Safira) e a música que toca agora (e a permissão dele para mexer no celular).
+# Testa fora do celular o leitor de notificações, a caixa, os comandos de tela por voz, o WhatsApp, os avisos sozinhos, a API de qualquer provedor, a personalidade (Safira), as lembranças dela, a influência dele nos gostos dela, o desbloqueio por voz, a atualização pela Release, o agente de tela, a palavra de chamada (Safira), os lembretes e alarmes por voz, o guia de configuração e o abrir app ou site (navegador) e o modelo do celular (sem Termux) e o chat por texto e o ajuste do reconhecedor de voz (sem censura, nome dela) e a Safira só agir com pedido claro e os caminhos aprendidos pelo agente de tela e o Jarvis original (sem a Safira) e a música que toca agora (e a permissão dele para mexer no celular) e as ordens do Claude por notificação.
 # Uso: app/testes/teste_caixa.sh CAMINHO/android-all.jar CAMINHO/onnxruntime-classes.jar
 # android-all: https://repo1.maven.org/maven2/org/robolectric/android-all/14-robolectric-10818077/
 set -euo pipefail
@@ -35,3 +35,4 @@ java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteCaminhos
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteIdentidade
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteMusica
+java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteOrdens
