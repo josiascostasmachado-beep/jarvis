@@ -1172,8 +1172,10 @@ public class ConfiguracaoActivity extends Activity {
     private void montarDesbloqueio(LinearLayout raiz) {
         CofrePin.usar(this);
         LinearLayout c = cartao(raiz, "Desbloqueio por voz");
-        c.addView(texto("Com a tela bloqueada: \"" + Identidade.nome() + "\" (espere vibrar) e \"desbloquear\". Ele pede o código e você fala os 3 números. "
-                + "Só abre se o código e a sua voz baterem. O código muda a cada desbloqueio e aparece numa notificação "
+        c.addView(texto("Com a tela bloqueada: \"" + Identidade.nome() + "\" (espere vibrar) e \"desbloquear\", ou já o pedido (\"abre o WhatsApp\"): "
+                + "ela abre o celular e segue o pedido. Se a sua voz passar do valor de \"entrar direto\", abre só com a voz; "
+                + "senão ela pede o código e você fala os 3 números, e só abre se o código e a sua voz baterem. "
+                + "O código muda a cada desbloqueio e aparece numa notificação "
                 + "logo depois que o celular abre (nunca na tela de bloqueio). 3 erros travam até você desbloquear normal. "
                 + "O Jarvis digita o seu PIN pela acessibilidade, por isso o PIN fica guardado cifrado no celular. "
                 + "Depois de reiniciar, o primeiro desbloqueio é sempre o normal.", 13, SUAVE), cheio(dp(6)));
@@ -1197,6 +1199,10 @@ public class ConfiguracaoActivity extends Activity {
         EditText campoLimiar = campo(c, "Exigência da voz (0,2 a 0,95; maior = mais difícil de enganar, mas recusa mais você)",
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         campoLimiar.setText(String.format(java.util.Locale.ROOT, "%.2f", com.josias.jarvis.cerebro.Desbloqueio.limiar()));
+        EditText campoDireto = campo(c, "Entrar direto, sem código, com a voz acima de (0,5 a 1; 1 = sempre pedir o código). "
+                + "Sem o código fica mais fácil enganar com uma gravação da sua voz.",
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        campoDireto.setText(String.format(java.util.Locale.ROOT, "%.2f", com.josias.jarvis.cerebro.Desbloqueio.limiarDireto()));
         android.widget.CheckBox nuvem = new android.widget.CheckBox(this);
         nuvem.setText("Se o reconhecedor do celular não entender os números, mandar só o áudio do código para a API de áudio (Groq)");
         nuvem.setTextColor(TEXTO);
@@ -1210,8 +1216,10 @@ public class ConfiguracaoActivity extends Activity {
         Button salvarLimiar = botao("Salvar exigência", true);
         salvarLimiar.setOnClickListener(v -> {
             String erro;
-            try { erro = com.josias.jarvis.cerebro.Desbloqueio.definirLimiar(Float.parseFloat(campoLimiar.getText().toString().replace(',', '.'))); }
-            catch (NumberFormatException e) { erro = "Número inválido."; }
+            try {
+                erro = com.josias.jarvis.cerebro.Desbloqueio.definirLimiar(Float.parseFloat(campoLimiar.getText().toString().replace(',', '.')));
+                if (erro == null) erro = com.josias.jarvis.cerebro.Desbloqueio.definirLimiarDireto(Float.parseFloat(campoDireto.getText().toString().replace(',', '.')));
+            } catch (NumberFormatException e) { erro = "Número inválido."; }
             avisar(aviso, erro == null ? "Exigência salva." : erro, erro == null);
         });
         Button desligar = botao("Desligar e apagar", false);
@@ -1235,7 +1243,10 @@ public class ConfiguracaoActivity extends Activity {
         boolean pin = com.josias.jarvis.cerebro.Desbloqueio.temPin(), voz = com.josias.jarvis.cerebro.Desbloqueio.temVoz();
         if (com.josias.jarvis.cerebro.Desbloqueio.ativo()) {
             boolean trav = com.josias.jarvis.cerebro.Desbloqueio.travado();
-            statusDesb.setText(trav ? "● Travado depois de 3 erros (volta no próximo desbloqueio normal)" : "● Ligado");
+            statusDesb.setText(trav ? "● Travado depois de 3 erros (volta no próximo desbloqueio normal)"
+                    : com.josias.jarvis.cerebro.Desbloqueio.diretoLigado()
+                    ? String.format(java.util.Locale.ROOT, "● Ligado (voz acima de %.2f entra direto)", com.josias.jarvis.cerebro.Desbloqueio.limiarDireto())
+                    : "● Ligado (sempre com código)");
             statusDesb.setTextColor(trav ? AMBAR : VERDE);
         } else if (com.josias.jarvis.cerebro.Desbloqueio.pinFalhou()) {
             statusDesb.setText("● Desligado: o PIN guardado não abriu. Guarde o PIN de novo.");

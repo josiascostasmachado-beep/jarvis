@@ -27,7 +27,9 @@ public final class Cerebro {
     public static final String AVISO_DEMOROU = "Demorei demais, tenta de novo daqui a pouco.";
     static final int LIMITE_AVISO_S = 3;
     static final int LIMITE_TOTAL_S = 45;
-    static final String RECUSA_DESBLOQUEIO = "Não desbloqueio por voz. Desbloqueia o celular você mesmo e me pede de novo.";
+    static final String RECUSA_DESBLOQUEIO = "O desbloqueio por voz não está configurado. Desbloqueia o celular você mesmo e me pede de novo.";
+    static final String JA_ABERTO = "O celular já está aberto.";
+    static final String ABRI = "Pronto, abri.";
     static final String BLOQUEADO = "O celular está bloqueado. Desbloqueia e me pede de novo.";
     /** A conversa marcou [tela:...] mas ele não pediu nada: ela não mexe no celular. */
     static final String SEM_PEDIDO = "Não mexi no celular, você não pediu. Se quiser que eu faça, é só pedir.";
@@ -228,7 +230,8 @@ public final class Cerebro {
     private String mexerNoCelular(String pedido) {
         Boolean b = amb.bloqueado();
         String r;
-        if (!CANAL_TEXTO.equals(canal) && (b == null || b)) r = "Desbloqueia o celular que eu faço.";
+        if (!CANAL_TEXTO.equals(canal) && (b == null || b) && !Boolean.TRUE.equals(porVoz ? amb.desbloquearPorVoz() : null))
+            r = "Desbloqueia o celular que eu faço.";
         else {
             String feito = agente.executar(pedido);
             r = feito == null || feito.isEmpty() ? "Não consegui fazer no celular." : feito;
@@ -438,23 +441,42 @@ public final class Cerebro {
         }
     }
 
-    /** Comando dito depois de "Jarvis": voz nunca desbloqueia; bloqueado só vale o que dispensa a tela. */
+    /** Comando dito depois do nome. Bloqueado só vale o que dispensa a tela; o resto passa antes pelo desbloqueio por
+     *  voz (código e voz do Jorge, ver Desbloqueio) e segue o pedido se abrir. Sem ele configurado, pede para desbloquear. */
     String executarAtivacao(String texto) {
         if (PARAR_DE_OUVIR.matcher(texto).find()) {
             amb.pausarEscuta();
             return "Pronto, parei de ouvir. Para voltar, toque e segure a bolha.";
         }
-        if (DESBLOQUEAR.matcher(texto).find()) return RECUSA_DESBLOQUEIO;
         Boolean b = amb.bloqueado();
+        if (DESBLOQUEAR.matcher(texto).find() && soDesbloquear(texto)) {
+            if (b != null && !b) return JA_ABERTO;
+            Boolean abriu = porVoz ? amb.desbloquearPorVoz() : null;
+            if (abriu == null) return RECUSA_DESBLOQUEIO;
+            return abriu ? ABRI : null;  // não abriu: o motivo já foi falado
+        }
         if (b == null || b) {  // na dúvida, bloqueado
             Router.Rota r = Router.classificar(texto);
             // bloqueado dá para marcar lembrete/alarme (e responder a hora), mas não ouvir a lista nem apagar
             boolean lembrete = ("acao:lembrete".equals(r.nome) && "criar".equals(r.parametros.get("op")))
                     || Lembretes.respondeHora(texto, System.currentTimeMillis());
-            if (!lembrete && !PERMITIDAS_BLOQUEADO.contains(r.nome)) return BLOQUEADO;
+            if (!lembrete && !PERMITIDAS_BLOQUEADO.contains(r.nome)) {
+                Boolean abriu = porVoz ? amb.desbloquearPorVoz() : null;
+                if (abriu == null) return BLOQUEADO;
+                if (!abriu) return null;  // o motivo já foi falado
+            }
         }
         return processar(texto);
     }
+
+    /** "desbloqueia" sozinho (ou "abre o celular"), sem outro pedido junto ("desbloqueia e abre o WhatsApp" segue o pedido). */
+    static boolean soDesbloquear(String texto) {
+        String t = Texto.normalizar(texto).replaceAll("[^a-z0-9 ]", " ").trim();
+        t = DESBLOQUEAR_FRASE.matcher(t).replaceAll(" ").replaceAll("\\b(o|a|meu|minha|celular|telefone|aparelho|tela|por favor|pra mim|ai|e|ja|agora)\\b", " ").trim();
+        return t.isEmpty();
+    }
+
+    private static final Pattern DESBLOQUEAR_FRASE = Pattern.compile("\\b(desbloque\\w*|destranc\\w*|destrav\\w*|liber\\w*|abr\\w*)\\b");
 
     // ------------------------------------------------------------------ atendimento por texto (chat do app)
     /** Valor de {@link #canal} quando o pedido veio escrito no chat do app (vai para o histórico como "via"). */

@@ -30,6 +30,10 @@ public interface Ambiente {
     /** O agente de tela terminou (concluiu, parou, esperou confirmação ou desistiu): a bolha volta ao normal. */
     default void agenteTerminou() { }
 
+    /** Desbloqueio por voz (código e/ou voz do Jorge) antes de um pedido dele por voz com o celular bloqueado.
+     *  null: não está configurado (nem tentou); true: abriu; false: não abriu (o motivo já foi falado). */
+    default Boolean desbloquearPorVoz() { return null; }
+
     /** Pausa a escuta da palavra de ativação (como o toque longo). */
     void pausarEscuta();
 }
