@@ -1278,8 +1278,8 @@ public class ConfiguracaoActivity extends Activity {
     private void montarOrdens(LinearLayout raiz) {
         JarvisNotificacoes.prepararOrdens(this);
         LinearLayout c = cartao(raiz, "Ordens do Claude");
-        c.addView(texto("Para o Claude testar e ajustar " + Identidade.oNome() + " sem você no meio. Só vale notificação dos apps "
-                + "do Claude (Claude e Claude Duet) que começa com a marca abaixo, por exemplo \"#safira abre o YouTube e me diz o "
+        c.addView(texto("Para o Claude testar e ajustar " + Identidade.oNome() + " sem você no meio. Só vale mensagem dos apps "
+                + "do Claude (Claude e Claude Duet), pela notificação ou lida na tela com o chat aberto, que começa com a marca abaixo, por exemplo \"#safira abre o YouTube e me diz o "
                 + "que está tocando\". Notificação do Claude sem a marca, ou de qualquer outro app, continua sendo só aviso. "
                 + Identidade.ela().substring(0, 1).toUpperCase() + Identidade.ela().substring(1)
                 + " cumpre como se você escrevesse no chat (as confirmações de mandar, pagar, apagar, senha e banco continuam "

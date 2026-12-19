@@ -82,8 +82,8 @@ public class TesteOrdens {
         confere(OrdensClaude.definirMarca("[Safira]") != null && OrdensClaude.definirMarca("a b") != null && OrdensClaude.definirMarca("ab") != null,
                 "marca inválida recusada");
         confere(OrdensClaude.definirMarca("@jarvis") == null && OrdensClaude.marca().equals("@jarvis"), "marca nova");
-        r = OrdensClaude.conferir(claude, t("@jarvis abre o relógio", agora + 12), agora);
-        OrdensClaude.Resultado velha = OrdensClaude.conferir(claude, t("#safira abre o relógio", agora + 13), agora);
+        r = OrdensClaude.conferir(claude, t("@jarvis abre a calculadora", agora + 12), agora);
+        OrdensClaude.Resultado velha = OrdensClaude.conferir(claude, t("#safira abre a calculadora", agora + 13), agora);
         confere(r.situacao == OrdensClaude.Situacao.ORDEM && velha.situacao == OrdensClaude.Situacao.SEM_MARCA, "só a marca atual vale");
         confere(OrdensClaude.definirMarca("") == null && OrdensClaude.marca().equals("#safira"), "vazio volta ao padrão");
 
@@ -121,6 +121,58 @@ public class TesteOrdens {
         confere(enviado.contains("Numb") && enviado.contains("Linkin Park"), "a música que toca agora vai junto da ordem");
         confere(!enviado.contains("Últimas notificações coletadas"), "o contexto não puxa a caixa de mensagens");
         Conversa.leitorMidia = null;
+
+        // ---- ordem lida na tela (chat do Claude aberto, sem notificação)
+        OrdensClaude.zerar();
+        OrdensClaude.ligar(true);
+        long t0 = agora + 7_200_000L;  // outra hora (limite por hora zerado)
+        java.util.List<String> tela = new java.util.ArrayList<>(Arrays.asList("Claude", "#safira abre o relógio", "[Safira] Abri o relógio."));
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0) == null, "tela: o que já estava ao abrir não roda");
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 5000) == null, "tela: continua sem rodar");
+        tela.add("#safira qual música");                      // o Claude começa a escrever...
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 6000) == null && OrdensClaude.telaEsperando(), "tela: começo da ordem espera");
+        tela.set(tela.size() - 1, "#safira qual música está tocando?");  // ... e termina
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 7000) == null, "tela: texto mudou, espera de novo");
+        OrdensClaude.Resultado rt = OrdensClaude.conferirTela(claude, tela, false, t0 + 7000 + OrdensClaude.ESTAVEL_MS);
+        confere(rt != null && rt.situacao == OrdensClaude.Situacao.ORDEM && rt.ordem.equals("qual música está tocando?"), "tela: ordem parada roda: " + rt);
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 20_000) == null, "tela: não roda duas vezes");
+        tela.add("[Safira] Está tocando Numb.");
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 21_000) == null, "tela: a resposta dela não é ordem");
+
+        // a mesma ordem pela notificação, logo depois: não roda de novo
+        rt = OrdensClaude.conferir(claude, t("#safira qual música está tocando?", t0 + 6500), t0 + 22_000);
+        confere(rt.situacao == OrdensClaude.Situacao.REPETIDA, "notificação da ordem já cumprida pela tela: repetida");
+        // e o contrário: veio pela notificação, depois aparece na tela
+        rt = OrdensClaude.conferir(claude, t("#safira abre a câmera", t0 + 30_000), t0 + 30_000);
+        confere(rt.situacao == OrdensClaude.Situacao.ORDEM, "notificação nova roda");
+        tela.add("#safira abre a câmera");
+        OrdensClaude.conferirTela(claude, tela, false, t0 + 31_000);
+        rt = OrdensClaude.conferirTela(claude, tela, false, t0 + 31_000 + OrdensClaude.ESTAVEL_MS);
+        confere(rt != null && rt.situacao == OrdensClaude.Situacao.REPETIDA, "a mesma na tela depois: repetida");
+
+        // rolando para cima, ordens antigas voltam à vista: não rodam
+        tela.add(0, "#safira apaga as fotos");
+        confere(OrdensClaude.conferirTela(claude, tela, true, t0 + 40_000) == null, "rolagem: antiga que volta não roda");
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 40_000 + OrdensClaude.ESTAVEL_MS + 1) == null, "rolagem: nem depois de parar");
+        // nova mas não é a última da tela: só marca como vista
+        tela.add(0, "#safira liga o Wi-Fi");
+        rt = OrdensClaude.conferirTela(claude, tela, false, t0 + 50_000);
+        confere(rt != null && rt.situacao == OrdensClaude.Situacao.ANTIGA, "não é a mais nova: não roda");
+
+        // sair do app zera; voltar não roda o que já estava lá
+        OrdensClaude.conferirTela("com.whatsapp", new java.util.ArrayList<>(), false, t0 + 60_000);
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 61_000) == null
+                && OrdensClaude.conferirTela(claude, tela, false, t0 + 70_000) == null, "voltar ao app: nada antigo roda");
+        // outro app com a marca na tela: nada
+        confere(OrdensClaude.conferirTela("com.whatsapp", Arrays.asList("#safira abre o banco"), false, t0 + 80_000) == null, "tela de outro app: nada");
+        // desligado: nada
+        OrdensClaude.ligar(false);
+        tela.add("#safira abre o mapa");
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 90_000) == null
+                && OrdensClaude.conferirTela(claude, tela, false, t0 + 99_000) == null, "tela com as ordens desligadas: nada");
+        OrdensClaude.ligar(true);
+        confere(OrdensClaude.conferirTela(claude, tela, false, t0 + 100_000) == null
+                && OrdensClaude.conferirTela(claude, tela, false, t0 + 110_000) == null, "ligar de novo não roda o que já estava na tela");
 
         System.out.println(falhas == 0 ? "TesteOrdens: tudo certo" : "TesteOrdens: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
