@@ -15,6 +15,7 @@ import com.josias.jarvis.cerebro.Avisos;
 import com.josias.jarvis.cerebro.Caixa;
 import com.josias.jarvis.cerebro.MidiaWhatsApp;
 import com.josias.jarvis.cerebro.Notificacoes;
+import com.josias.jarvis.cerebro.OrdensClaude;
 
 import org.json.JSONObject;
 
@@ -36,6 +37,7 @@ public class JarvisNotificacoes extends NotificationListenerService {
     @Override public void onListenerConnected() {
         super.onListenerConnected();
         Armazem.iniciar(this);
+        prepararOrdens(this);
         Notificacoes.definir(this::atuais);
         Notificacoes.definirResposta(resposta);
         // o que chegou enquanto o leitor estava desligado e ainda está na barra
@@ -56,6 +58,7 @@ public class JarvisNotificacoes extends NotificationListenerService {
 
     @Override public void onNotificationPosted(StatusBarNotification s) {
         if (s == null) return;
+        try { ordemDoClaude(s); } catch (RuntimeException e) { Log.w("JarvisNotif", "ordem do Claude: " + e); }
         List<JSONObject> itens = extrair(s);
         if (!itens.isEmpty()) gravador.execute(() -> gravar(itens));
     }
@@ -73,6 +76,61 @@ public class JarvisNotificacoes extends NotificationListenerService {
             catch (RuntimeException e) { Log.w("JarvisNotif", "gravar: " + e); }
         }
         if (novos > 0) Log.i("JarvisNotif", novos + " novas na caixa");
+    }
+
+    // ------------------------------------------------------------------ ordens do Claude (cerebro/OrdensClaude.java)
+    /** Liga as ordens do Claude às preferências privadas "seguranca" (a marca e as chaves não são segredo). */
+    static void prepararOrdens(android.content.Context ctx) {
+        final android.content.SharedPreferences p = ctx.getSharedPreferences("seguranca", MODE_PRIVATE);
+        OrdensClaude.usar(new com.josias.jarvis.cerebro.CodigoVoz.Guarda() {
+            public String ler(String k) { return p.getString(k, null); }
+            public void gravar(String k, String v) { if (v == null) p.edit().remove(k).commit(); else p.edit().putString(k, v).commit(); }
+        });
+    }
+
+    /** Notificação de app do Claude que começa com a marca da Safira: ela cumpre (ver JarvisService.cumprirOrdemClaude).
+     *  Sem a marca, ou de qualquer outro app, segue só para a caixa e os avisos, como sempre. */
+    private void ordemDoClaude(StatusBarNotification s) {
+        Notification n = s.getNotification();
+        if (n == null || n.extras == null) return;
+        String pacote = s.getPackageName();
+        List<OrdensClaude.Trecho> trechos = trechos(n.extras, s.getPostTime());
+        boolean marca = false;
+        for (OrdensClaude.Trecho t : trechos) if (OrdensClaude.temMarca(t.texto)) { marca = true; break; }
+        if (!marca) return;
+        OrdensClaude.Resultado r = OrdensClaude.conferir(pacote, trechos, System.currentTimeMillis());
+        JarvisService j = JarvisService.instancia;
+        if (r.situacao == OrdensClaude.Situacao.ORDEM) {
+            if (j != null) { j.cumprirOrdemClaude(r.ordem, pacote, n.contentIntent); return; }
+            OrdensClaude.registrar(r.ordem + " → não cumpri: o Jarvis estava desligado", System.currentTimeMillis());
+            return;
+        }
+        if (r.situacao == OrdensClaude.Situacao.PROPRIA || r.situacao == OrdensClaude.Situacao.REPETIDA) return;
+        String linha = "ordem do Claude " + OrdensClaude.explicar(r.situacao)
+                + (r.situacao == OrdensClaude.Situacao.OUTRO_APP ? " (" + pacote + ")" : "");
+        Log.i("JarvisNotif", linha);
+        if (j != null) j.anotarDiag(linha);
+    }
+
+    /** Os textos da notificação com a hora de cada um: as mensagens da conversa, o texto expandido (BIG_TEXT, que não
+     *  vem cortado como o da prévia), o texto curto e as linhas da caixa. */
+    static List<OrdensClaude.Trecho> trechos(Bundle extras, long postada) {
+        List<OrdensClaude.Trecho> out = new ArrayList<>();
+        try {
+            android.os.Parcelable[] msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (msgs != null) for (android.os.Parcelable p : msgs) {
+                if (!(p instanceof Bundle)) continue;
+                Bundle m = (Bundle) p;
+                CharSequence t = m.getCharSequence("text");
+                if (t != null) out.add(new OrdensClaude.Trecho(t.toString(), m.getLong("time", postada)));
+            }
+        } catch (RuntimeException e) { Log.w("JarvisNotif", "mensagens: " + e); }
+        CharSequence big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT), txt = extras.getCharSequence(Notification.EXTRA_TEXT);
+        if (big != null) out.add(new OrdensClaude.Trecho(big.toString(), postada));
+        if (txt != null && (big == null || !big.toString().equals(txt.toString()))) out.add(new OrdensClaude.Trecho(txt.toString(), postada));
+        CharSequence[] linhas = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (linhas != null) for (CharSequence l : linhas) if (l != null) out.add(new OrdensClaude.Trecho(l.toString(), postada));
+        return out;
     }
 
     private List<JSONObject> extrair(StatusBarNotification s) {

@@ -297,6 +297,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
         CofrePin.usar(this);  // desbloqueio por voz: PIN cifrado + código da vez
+        JarvisNotificacoes.prepararOrdens(this);  // ordens do Claude por notificação (desligadas por padrão)
         new Thread(() -> com.josias.jarvis.cerebro.ModeloLocal.ligar(this), "liga-modelo").start();  // modelo do celular (se baixado e ligado)
         Atualizacao.ligar(this);  // "Jarvis, atualiza" e a verificação a cada 6 h (só avisa; instala só com o toque do Jorge)
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade(), new CapturaTela(this),
@@ -1426,6 +1427,83 @@ public class JarvisService extends Service {
             final String res = r;
             ui.post(() -> volta.accept(res));
         });
+    }
+
+    // ------------------------------------------------------------------ ordens do Claude por notificação (cerebro/OrdensClaude.java)
+    /** Uma notificação do Claude com a marca da Safira chegou (ver JarvisNotificacoes.ordemDoClaude): o cérebro cumpre
+     *  como se fosse escrito no chat (mesmas confirmações no cartão), e ela responde na mesma conversa do Claude com
+     *  "[Safira]" na frente. Com o celular bloqueado, só cumpre se o Jorge ligou "pode desbloquear" (PIN guardado, sem
+     *  voz) e trava de novo ao terminar. Tudo vai para o diagnóstico e para a lista do cartão. */
+    void cumprirOrdemClaude(String ordem, String pacote, android.app.PendingIntent conversa) {
+        if (cerebro == null) { registrarOrdem(ordem, "não cumpri: o cérebro ainda não carregou"); return; }
+        anotarDiag("ordem do Claude recebida: " + curto(ordem, 80));
+        cerebro.fila.execute(() -> {
+            boolean abri = false;
+            String fim;
+            try {
+                boolean travado = km.isKeyguardLocked();
+                boolean apagada = !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+                if (travado && !com.josias.jarvis.cerebro.OrdensClaude.podeDesbloquear()) {
+                    fim = "não cumpri: celular bloqueado e \"pode desbloquear\" está desligado";
+                    anotarDiag("ordem do Claude: " + fim);
+                    registrarOrdem(ordem, fim);
+                    return;
+                }
+                if (travado || apagada) {
+                    if (travado && (!com.josias.jarvis.cerebro.Desbloqueio.temPin() || com.josias.jarvis.cerebro.Desbloqueio.pinFalhou())) {
+                        fim = "não cumpri: celular bloqueado e sem PIN que funcione (cartão Desbloqueio por voz)";
+                        anotarDiag("ordem do Claude: " + fim);
+                        registrarOrdem(ordem, fim);
+                        return;
+                    }
+                    if (desbloqueando) { registrarOrdem(ordem, "não cumpri: outro desbloqueio em andamento"); return; }
+                    desbloqueando = true;
+                    try { abri = abrirComPin(); } finally { desbloqueando = false; }
+                    anotarDiag("ordem do Claude: " + (travado ? "desbloqueio com o PIN " : "acendi a tela ") + (abri ? "deu certo" : "falhou"));
+                    if (!abri) { registrarOrdem(ordem, "não cumpri: o desbloqueio falhou"); return; }
+                }
+                String r;
+                try { r = cerebro.atenderPorTexto(ordem); }
+                catch (Throwable t) { Log.w(TAG, "ordem do Claude: " + t, t); r = "Deu um erro ao executar o comando."; }
+                String envio = responderNoClaude(pacote, conversa, com.josias.jarvis.cerebro.OrdensClaude.resposta(r));
+                fim = curto(r == null ? "(sem resposta)" : r, 120) + (envio == null ? " · respondi no chat" : " · não respondi no chat: " + envio);
+                anotarDiag("ordem do Claude cumprida; " + (envio == null ? "respondi no chat" : "não respondi no chat: " + envio));
+                registrarOrdem(ordem, fim);
+            } finally {
+                if (abri) {
+                    JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
+                    boolean ok = a != null && a.travarTela();
+                    anotarDiag("ordem do Claude: " + (ok ? "travei a tela de novo" : "não consegui travar a tela de novo"));
+                }
+            }
+        });
+    }
+
+    private static void registrarOrdem(String ordem, String fim) {
+        com.josias.jarvis.cerebro.OrdensClaude.registrar(curto(ordem, 80) + " → " + fim, System.currentTimeMillis());
+    }
+
+    private static String curto(String s, int n) { String t = s == null ? "" : s.replaceAll("\\s+", " ").trim(); return t.length() > n ? t.substring(0, n) + "…" : t; }
+
+    /** Abre a conversa do Claude de onde veio a ordem (o toque da própria notificação) e escreve a resposta. null se enviou. */
+    private String responderNoClaude(String pacote, android.app.PendingIntent conversa, String texto) {
+        JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
+        if (a == null) return "acessibilidade desligada";
+        if (km.isKeyguardLocked()) return "celular bloqueado";
+        if (conversa == null) return "a notificação não abre a conversa";
+        try {
+            Bundle op = null;
+            if (Build.VERSION.SDK_INT >= 34)
+                op = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+            conversa.send(this, 0, null, null, null, null, op);
+        } catch (android.app.PendingIntent.CanceledException e) { return "a notificação já tinha saído; não abri a conversa"; }
+        for (int i = 0; i < 24 && !pacote.equals(a.pacoteEmFrente()); i++) SystemClock.sleep(250);
+        if (!pacote.equals(a.pacoteEmFrente())) return "o app do Claude não abriu na frente";
+        SystemClock.sleep(900);  // a conversa termina de carregar
+        // com uma confirmação esperando no cartão, só ações nos campos do app do Claude (nenhum toque na tela, que
+        // poderia cair no cartão)
+        return a.responderNoChat(pacote, texto, com.josias.jarvis.cerebro.Confirmacao.bloqueiaTela());
     }
 
     /** Fala sem cortar o que já está falando (o cérebro manda a resposta em trechos). */

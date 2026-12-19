@@ -205,6 +205,9 @@ public class ConfiguracaoActivity extends Activity {
         // ---- desbloqueio por voz
         montarDesbloqueio(raiz);
 
+        // ---- ordens do Claude por notificação
+        montarOrdens(raiz);
+
         // ---- áudios e fotos do WhatsApp
         LinearLayout zap = cartao(raiz, "Áudios e fotos do WhatsApp");
         zap.addView(texto("Para entender os áudios e as fotos que chegam, o Jarvis lê os arquivos que o WhatsApp baixou "
@@ -745,6 +748,7 @@ public class ConfiguracaoActivity extends Activity {
         inicioAutomatico = lerInicioAutomatico();   // volta da tela do HyperOS: confere de novo
         guiaAssinatura = "";
         mostrarDesbloqueio();
+        mostrarOrdens();
         ui.post(atualizar);
     }
 
@@ -1236,6 +1240,56 @@ public class ConfiguracaoActivity extends Activity {
         ultimaDesb = texto("", 12, SUAVE);
         c.addView(ultimaDesb, cheio(dp(6)));
         mostrarDesbloqueio();
+    }
+
+    // ------------------------------------------------------------------ ordens do Claude (cerebro/OrdensClaude.java)
+    private TextView ultimasOrdens;
+
+    private void montarOrdens(LinearLayout raiz) {
+        JarvisNotificacoes.prepararOrdens(this);
+        LinearLayout c = cartao(raiz, "Ordens do Claude");
+        c.addView(texto("Para o Claude testar e ajustar " + Identidade.oNome() + " sem você no meio. Só vale notificação dos apps "
+                + "do Claude (Claude e Claude Duet) que começa com a marca abaixo, por exemplo \"#safira abre o YouTube e me diz o "
+                + "que está tocando\". Notificação do Claude sem a marca, ou de qualquer outro app, continua sendo só aviso. "
+                + Identidade.ela().substring(0, 1).toUpperCase() + Identidade.ela().substring(1)
+                + " cumpre como se você escrevesse no chat (as confirmações de mandar, pagar, apagar, senha e banco continuam "
+                + "no cartão) e responde na mesma conversa com \"" + com.josias.jarvis.cerebro.OrdensClaude.MARCA_RESPOSTA
+                + "\" na frente. Precisa do acesso às notificações e da acessibilidade ligados.", 13, SUAVE), cheio(dp(6)));
+        Switch ligado = new Switch(this);
+        ligado.setText("Cumprir ordens do Claude");
+        ligado.setTextColor(TEXTO);
+        ligado.setTextSize(15);
+        ligado.setChecked(com.josias.jarvis.cerebro.OrdensClaude.ligado());
+        ligado.setOnCheckedChangeListener((b, sim) -> com.josias.jarvis.cerebro.OrdensClaude.ligar(sim));
+        c.addView(ligado, cheio(dp(10)));
+        Switch desb = new Switch(this);
+        desb.setText("Pode desbloquear o celular para cumprir (usa o PIN do cartão Desbloqueio por voz, sem voz, e trava de novo no fim)");
+        desb.setTextColor(TEXTO);
+        desb.setTextSize(15);
+        desb.setChecked(com.josias.jarvis.cerebro.OrdensClaude.podeDesbloquear());
+        desb.setOnCheckedChangeListener((b, sim) -> com.josias.jarvis.cerebro.OrdensClaude.permitirDesbloquear(sim));
+        c.addView(desb, cheio(dp(8)));
+        EditText marca = campo(c, "Marca no começo da mensagem (vazio volta para " + com.josias.jarvis.cerebro.OrdensClaude.MARCA_PADRAO + ")",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        marca.setText(com.josias.jarvis.cerebro.OrdensClaude.marca());
+        TextView aviso = texto("", 13, SUAVE);
+        Button salvar = botao("Salvar marca", true);
+        salvar.setOnClickListener(v -> {
+            String erro = com.josias.jarvis.cerebro.OrdensClaude.definirMarca(marca.getText().toString());
+            if (erro == null) marca.setText(com.josias.jarvis.cerebro.OrdensClaude.marca());
+            avisar(aviso, erro == null ? "Marca salva: " + com.josias.jarvis.cerebro.OrdensClaude.marca() : erro, erro == null);
+        });
+        c.addView(salvar, cheio(dp(10)));
+        c.addView(aviso, cheio(dp(8)));
+        ultimasOrdens = texto("", 12, SUAVE);
+        c.addView(ultimasOrdens, cheio(dp(6)));
+        mostrarOrdens();
+    }
+
+    private void mostrarOrdens() {
+        if (ultimasOrdens == null) return;
+        java.util.List<String> u = com.josias.jarvis.cerebro.OrdensClaude.ultimas(5);
+        ultimasOrdens.setText(u.isEmpty() ? "Nenhuma ordem desde que o Jarvis abriu." : "Últimas ordens:\n" + String.join("\n", u));
     }
 
     private void mostrarDesbloqueio() {
