@@ -51,6 +51,8 @@ public class TesteTela {
         public void aguardarFala(long limiteMs) { }
         public void executado(String mensagem) { }
         public void pausarEscuta() { }
+        Boolean desbloqueio = null; int pedidosDesbloqueio = 0;  // null = não configurado
+        public Boolean desbloquearPorVoz() { pedidosDesbloqueio++; if (Boolean.TRUE.equals(desbloqueio)) bloqueado = false; return desbloqueio; }
         Confirmacao.Pedido cartao;
         public void pedirConfirmacao(Confirmacao.Pedido p) { cartao = p; }
     }
@@ -158,7 +160,32 @@ public class TesteTela {
 
         amb.bloqueado = true; t.feito.clear();
         r = cb.processar("toca em configurações");
-        confere(r.contains("bloqueado") && t.feito.isEmpty(), "celular bloqueado: nada é tocado: " + r);
+        confere(r.contains("bloqueado") && t.feito.isEmpty() && amb.pedidosDesbloqueio == 0, "celular bloqueado: nada é tocado: " + r);
+
+        // pedido por voz com o celular bloqueado: passa pelo desbloqueio por voz e segue o pedido se abrir
+        Cerebro.Resultado rv = cb.atenderPorVoz("Safira, toca em configurações", false);
+        confere(Cerebro.BLOQUEADO.equals(rv.resposta) && t.feito.isEmpty() && amb.pedidosDesbloqueio == 1, "bloqueado sem desbloqueio configurado: pede para desbloquear: " + rv.resposta);
+        amb.desbloqueio = false;
+        rv = cb.atenderPorVoz("toca em configurações", false);
+        confere(rv.resposta == null && t.feito.isEmpty() && amb.pedidosDesbloqueio == 2, "voz/código não bateu: não faz o pedido");
+        amb.desbloqueio = true;
+        rv = cb.atenderPorVoz("toca em configurações", false);
+        confere(!t.feito.isEmpty() && !amb.bloqueado && amb.pedidosDesbloqueio == 3, "abriu pela voz: segue o pedido: " + rv.resposta + " " + t.feito);
+        t.feito.clear();
+        rv = cb.atenderPorVoz("que horas são", false);
+        confere(amb.pedidosDesbloqueio == 3, "desbloqueado: não pede desbloqueio de novo");
+        amb.bloqueado = true;
+        rv = cb.atenderPorVoz("que horas são", false);
+        confere(amb.pedidosDesbloqueio == 3 && rv.resposta != null && rv.resposta.startsWith("Agora são"), "hora bloqueado: responde sem desbloquear");
+        rv = cb.atenderPorVoz("Safira, desbloqueia o celular", false);
+        confere(Cerebro.ABRI.equals(rv.resposta) && amb.pedidosDesbloqueio == 4 && t.feito.isEmpty(), "\"desbloqueia\": abre e para");
+        rv = cb.atenderPorVoz("desbloqueia", false);
+        confere(Cerebro.JA_ABERTO.equals(rv.resposta) && amb.pedidosDesbloqueio == 4, "\"desbloqueia\" já aberto");
+        amb.bloqueado = true; amb.desbloqueio = null;
+        rv = cb.atenderPorVoz("destranca o celular", false);
+        confere(Cerebro.RECUSA_DESBLOQUEIO.equals(rv.resposta), "\"destranca\" sem configurar: explica");
+        confere(Cerebro.soDesbloquear("desbloqueia o celular por favor") && Cerebro.soDesbloquear("abre o celular")
+                && !Cerebro.soDesbloquear("desbloqueia e abre o WhatsApp") && !Cerebro.soDesbloquear("libera a tela e lê as mensagens"), "só desbloquear × desbloquear e pedir");
         System.out.println(falhas == 0 ? "TUDO OK (tela)" : falhas + " FALHA(S) (tela)");
         if (falhas > 0) System.exit(1);
     }

@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  * tentativas do bloqueio do celular.
  */
 public final class Desbloqueio {
-    public enum Resultado { CERTO, NAO_ENTENDI, VOZ_RECUSADA, CODIGO_ERRADO, TRAVADO, INDISPONIVEL }
+    /** PEDIR_CODIGO: a voz não deu para entrar direto, mas também não foi recusada; falta o código. */
+    public enum Resultado { CERTO, NAO_ENTENDI, VOZ_RECUSADA, CODIGO_ERRADO, TRAVADO, INDISPONIVEL, PEDIR_CODIGO }
 
     /** PIN do celular, cifrado. No celular é o Android Keystore; no teste, um mapa. */
     public interface Cofre {
@@ -35,11 +36,13 @@ public final class Desbloqueio {
 
     public static final int MAX_TENTATIVAS = 3;
     public static final float LIMIAR_PADRAO = 0.5f;
+    /** Voz com nota a partir disto entra sem código (o Jorge pediu 0,8). 1 = sempre pede o código. */
+    public static final float DIRETO_PADRAO = 0.8f;
     public static final int CADASTRO_FALAS = 5;
 
-    /** "desbloquear", "destrava o celular", "abre o celular", "libera a tela". */
+    /** "desbloquear", "destrava o celular", "destranca", "abre o celular", "libera a tela". */
     public static final Pattern PEDIDO = Pattern.compile(
-            "\\b(desbloque\\w*|destrav\\w*|(abr\\w*|liber\\w*) (o |a )?(celular|telefone|tela))\\b");
+            "\\b(desbloque\\w*|destrav\\w*|destranc\\w*|(abr\\w*|liber\\w*) (o |a )?(celular|telefone|tela|aparelho))\\b");
 
     private static CodigoVoz.Guarda guarda;
     private static Cofre cofre;
@@ -88,6 +91,19 @@ public final class Desbloqueio {
         return null;
     }
 
+    /** Nota da voz que entra direto, sem o código (1 = desligado: sempre pede o código). */
+    public static synchronized float limiarDireto() { return lerFloat("desb_direto", DIRETO_PADRAO); }
+
+    public static synchronized boolean diretoLigado() { return limiarDireto() < 1f; }
+
+    public static synchronized String definirLimiarDireto(float l) {
+        if (guarda == null) return "Não consegui guardar agora.";
+        if (!(l >= 0.5f && l <= 1f)) return "Use um valor entre 0,5 e 1 (1 = sempre pedir o código).";
+        if (l < 1f && l < limiar()) return "Para entrar direto, o valor não pode ser menor que a exigência da voz.";
+        guarda.gravar("desb_direto", String.valueOf(l));
+        return null;
+    }
+
     public static synchronized void desligar() {
         if (cofre != null) cofre.apagar();
         if (guarda == null) return;
@@ -111,7 +127,7 @@ public final class Desbloqueio {
         if (!temPin()) return "Falta guardar o PIN na tela do Jarvis.";
         if (!temVoz()) return "Falta cadastrar a sua voz na tela do Jarvis.";
         if (pinFalhou()) return "O PIN guardado não abriu o celular da última vez. Guarde o PIN de novo na tela do Jarvis.";
-        if (codigo() == null) return "Ainda não tenho código. Desbloqueie normal uma vez para eu gerar o primeiro.";
+        if (codigo() == null && !diretoLigado()) return "Ainda não tenho código. Desbloqueie normal uma vez para eu gerar o primeiro.";
         if (travado()) return "O desbloqueio por voz está travado depois de 3 erros. Desbloqueie normal.";
         return null;
     }
@@ -161,6 +177,35 @@ public final class Desbloqueio {
         guarda.gravar("desb_erros", String.valueOf(erros() + 1));
         if (travado()) return Resultado.TRAVADO;
         return vozOk ? Resultado.CODIGO_ERRADO : Resultado.VOZ_RECUSADA;
+    }
+
+    /**
+     * Primeiro passo com a entrada direta ligada: só a voz. Nota a partir do limite direto abre (CERTO); abaixo da
+     * exigência da voz conta como erro (VOZ_RECUSADA ou TRAVADO); no meio, ou voz não medida, PEDIR_CODIGO.
+     */
+    public static synchronized Resultado conferirVoz(float notaVoz) {
+        if (!ativo()) return Resultado.INDISPONIVEL;
+        if (travado()) return Resultado.TRAVADO;
+        boolean medida = !Float.isNaN(notaVoz);
+        float direto = Math.max(limiarDireto(), limiar());
+        if (medida && diretoLigado() && notaVoz >= direto) {
+            registrarDireto(notaVoz, "entrou direto");
+            guarda.gravar("desb_codigo", null);  // o próximo desbloqueio gera outro
+            guarda.gravar("desb_erros", "0");
+            return Resultado.CERTO;
+        }
+        if (medida && notaVoz < limiar()) {
+            registrarDireto(notaVoz, "recusada");
+            guarda.gravar("desb_erros", String.valueOf(erros() + 1));
+            return travado() ? Resultado.TRAVADO : Resultado.VOZ_RECUSADA;
+        }
+        registrarDireto(notaVoz, "pediu o código");
+        return Resultado.PEDIR_CODIGO;
+    }
+
+    private static void registrarDireto(float nota, String fim) {
+        String voz = Float.isNaN(nota) ? "voz não medida" : String.format(Locale.ROOT, "voz %.2f (direto %.2f)", nota, limiarDireto());
+        guarda.gravar("desb_ultima", new java.text.SimpleDateFormat("dd/MM HH:mm", Locale.ROOT).format(new java.util.Date()) + ": " + voz + ", " + fim);
     }
 
     /** O PIN, só para digitar depois de um CERTO. */
