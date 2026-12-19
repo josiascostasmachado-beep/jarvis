@@ -416,6 +416,7 @@ public final class Cerebro {
         gerador.start();
         long t0 = System.currentTimeMillis();
         List<String> partes = new ArrayList<>();
+        long[] quando = new long[2];  // primeira e última frase (ms desde o pedido)
         try {
             Object trecho = fila.poll(LIMITE_AVISO_S, TimeUnit.SECONDS);
             if (trecho == null) {
@@ -425,13 +426,28 @@ public final class Cerebro {
             }
             while (trecho != null && trecho != FIM) {
                 String s = (String) trecho;
+                long agora = System.currentTimeMillis() - t0;
+                if (partes.isEmpty()) quando[0] = agora;
+                quando[1] = agora;
                 partes.add(s);
                 if (porVoz) { falouConversa = true; amb.estado("falando"); amb.falar(s); }
                 trecho = fila.poll(LIMITE_TOTAL_S, TimeUnit.SECONDS);
             }
+            if (porVoz && !partes.isEmpty()) amb.diag(ritmoDaResposta(partes.size(), quando[0], quando[1], System.currentTimeMillis() - t0));
             if (trecho == null) return null;
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         return partes.isEmpty() ? null : String.join(" ", partes);
+    }
+
+    /** Diagnóstico: ela começou a falar antes da resposta inteira chegar? Se todas as frases chegaram juntas no fim, a
+     *  API mandou a resposta de uma vez (sem streaming) e ela só pode falar depois de tudo. */
+    static String ritmoDaResposta(int frases, long primeiraMs, long ultimaMs, long fimMs) {
+        String p = String.format(java.util.Locale.ROOT, "%.1f", primeiraMs / 1000.0).replace('.', ',');
+        String f = String.format(java.util.Locale.ROOT, "%.1f", fimMs / 1000.0).replace('.', ',');
+        if (frases == 1) return "resposta: 1 frase, chegou em " + p + " s";
+        if (ultimaMs - primeiraMs < 150)
+            return "resposta: " + frases + " frases chegaram juntas em " + p + " s (a API mandou tudo de uma vez, sem streaming)";
+        return "resposta: começou a falar em " + p + " s, enquanto o resto chegava (" + frases + " frases, fim em " + f + " s)";
     }
 
     // ------------------------------------------------------------------ atendimento por voz

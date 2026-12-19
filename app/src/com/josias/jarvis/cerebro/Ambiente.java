@@ -34,6 +34,9 @@ public interface Ambiente {
      *  null: não está configurado (nem tentou); true: abriu; false: não abriu (o motivo já foi falado). */
     default Boolean desbloquearPorVoz() { return null; }
 
+    /** Linha no diagnóstico do cartão Chamar a Safira. */
+    default void diag(String linha) { }
+
     /** Pausa a escuta da palavra de ativação (como o toque longo). */
     void pausarEscuta();
 }
