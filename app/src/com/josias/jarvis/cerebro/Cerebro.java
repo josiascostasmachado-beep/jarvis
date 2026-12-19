@@ -193,7 +193,7 @@ public final class Cerebro {
         if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
             String t = Texto.normalizar(texto);
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
-            if (SIM_POR_VOZ.matcher(t).find()) return CANAL_TEXTO.equals(canal) ? SO_NO_CARTAO_TEXTO : SO_NO_CARTAO;
+            if (SIM_POR_VOZ.matcher(t).find()) return porEscrito() ? SO_NO_CARTAO_TEXTO : SO_NO_CARTAO;
         }
         String doCaminho = comandoDeCaminho(texto);
         if (doCaminho != null) return lembrar(texto, "caminho", doCaminho);
@@ -232,7 +232,7 @@ public final class Cerebro {
     private String mexerNoCelular(String pedido) {
         Boolean b = amb.bloqueado();
         String r;
-        if (!CANAL_TEXTO.equals(canal) && (b == null || b) && !Boolean.TRUE.equals(porVoz ? amb.desbloquearPorVoz() : null))
+        if (!porEscrito() && (b == null || b) && !Boolean.TRUE.equals(porVoz ? amb.desbloquearPorVoz() : null))
             r = "Desbloqueia o celular que eu faço.";
         else {
             String feito = agente.executar(pedido);
@@ -405,7 +405,9 @@ public final class Cerebro {
         Thread gerador = new Thread(() -> {
             try {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
-                telaPedida = Conversa.stream(Conversa.mensagens(texto, complexa), complexa, f::add);
+                // ordem do Claude: ela sabe de quem é e que "aqui" é a conversa com o Claude, para onde a resposta vai
+                String pergunta = CANAL_CLAUDE.equals(canal) ? OrdensClaude.comContexto(texto) : texto;
+                telaPedida = Conversa.stream(Conversa.mensagens(pergunta, complexa), complexa, f::add);
                 f.fim();
             } catch (Throwable t) {
                 Log.w(TAG, "conversa: " + t);
@@ -500,8 +502,31 @@ public final class Cerebro {
     // ------------------------------------------------------------------ atendimento por texto (chat do app)
     /** Valor de {@link #canal} quando o pedido veio escrito no chat do app (vai para o histórico como "via"). */
     public static final String CANAL_TEXTO = "texto";
-    /** Por onde veio o pedido em andamento: {@link #CANAL_TEXTO} ou "" (voz). Só muda com {@link #ocupado}. */
+    /** Valor de {@link #canal} quando o pedido veio de uma ordem do Claude por notificação ({@link OrdensClaude}). */
+    public static final String CANAL_CLAUDE = "claude";
+    /** Por onde veio o pedido em andamento: {@link #CANAL_TEXTO}, {@link #CANAL_CLAUDE} ou "" (voz). Só muda com {@link #ocupado}. */
     private String canal = "";
+
+    /** Pedido escrito (chat do app ou ordem do Claude): resposta só escrita, a confirmação é só no cartão. */
+    private boolean porEscrito() { return CANAL_TEXTO.equals(canal) || CANAL_CLAUDE.equals(canal); }
+
+    /** Ordem do Claude por notificação (ver {@link OrdensClaude}): como o chat do app, mas sem o "responda aqui" do
+     *  começo (antes "responda" caía no responder do WhatsApp) e com o aviso de que quem pede é o Claude e que a
+     *  resposta volta para a conversa com ele. Chamar na thread de {@link #fila}. */
+    public String atenderOrdemClaude(String ordem) {
+        String texto = OrdensClaude.preparar(ordem);
+        if (texto.isEmpty()) return null;
+        ocupado.lock();
+        String antes = canal;
+        try {
+            canal = CANAL_CLAUDE;
+            String r = processarSemTrava(texto);
+            return r == null ? AVISO_DEMOROU : r;
+        } catch (Exception e) {
+            Log.w(TAG, "erro na ordem do Claude: " + e, e);
+            return "Deu um erro ao executar o comando.";
+        } finally { canal = antes; ocupado.unlock(); }
+    }
 
     /** Uma mensagem escrita no chat do app: o mesmo caminho da voz (ações, agente de tela, lembretes, conversa com a
      *  memória e a personalidade), mas a resposta só volta como texto, sem falar: ele escreve quando não pode falar.

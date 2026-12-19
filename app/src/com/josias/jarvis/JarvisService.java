@@ -1545,7 +1545,7 @@ public class JarvisService extends Service {
                     if (!abri) { registrarOrdem(ordem, "não cumpri: o desbloqueio falhou"); return; }
                 }
                 String r;
-                try { r = cerebro.atenderPorTexto(ordem); }
+                try { r = cerebro.atenderOrdemClaude(ordem); }
                 catch (Throwable t) { Log.w(TAG, "ordem do Claude: " + t, t); r = "Deu um erro ao executar o comando."; }
                 String envio = responderNoClaude(pacote, conversa, com.josias.jarvis.cerebro.OrdensClaude.resposta(r));
                 fim = curto(r == null ? "(sem resposta)" : r, 120) + (envio == null ? " · respondi no chat" : " · não respondi no chat: " + envio);
