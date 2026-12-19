@@ -74,9 +74,9 @@ public final class Chat {
             String h = quando > 0 ? hora(quando, fuso) : "";
             if (o[1] >= 0) {
                 Memoria.Troca t = visiveis.get((int) o[1]);
-                boolean porTexto = Cerebro.CANAL_TEXTO.equals(t.via);
+                boolean porTexto = Cerebro.CANAL_TEXTO.equals(t.via), claude = Cerebro.CANAL_CLAUDE.equals(t.via);
                 String pergunta = t.pergunta.startsWith(CODIGO_NO_HISTORICO) ? CODIGO_ESCONDIDO : t.pergunta;
-                itens.add(new Item(Tipo.ELE, pergunta, porTexto || h.isEmpty() ? h : h + " · por voz"));
+                itens.add(new Item(Tipo.ELE, pergunta, porTexto || h.isEmpty() ? h : h + (claude ? " · ordem do Claude" : " · por voz")));
                 itens.add(new Item(Tipo.ELA, t.resposta, t.acao() ? "fez no celular" : ""));
             } else {
                 Enviada e = enviadas.get((int) (-1 - o[1]));

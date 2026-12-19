@@ -156,6 +156,32 @@ public final class OrdensClaude {
         return r.length() > MAX_ORDEM ? r.substring(0, MAX_ORDEM).trim() : r;
     }
 
+    // ------------------------------------------------------------------ preparar a ordem para o cérebro
+    /** "Responda aqui dizendo que...", "me responde aqui com...", "diz aqui...": a resposta já volta para o chat do
+     *  Claude, então esse começo sai (antes "responda" caía no responder do WhatsApp e ela procurava um contato "aqui"). */
+    private static final Pattern RESPONDA_AQUI = Pattern.compile(
+            "^(?:por favor,?\\s+)?(?:me\\s+)?(?:responda|responde|responder|escreva|escreve|diga|diz|fala|fale|conte|conta)"
+            + "(?:(?:\\s+(?:aqui|no chat|neste chat|nesse chat|nesta conversa|nessa conversa|pra mim|para mim|a mim|de volta))+"
+            + "(?:\\s*[,:]\\s*|\\s+(?:dizendo|falando|contando|informando|com)\\s+|\\s+)"
+            + "|\\s*[,:]\\s*|\\s+(?:dizendo|falando|contando|informando)\\s+)(?:(?:se|que)\\s+)?",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** A ordem sem o "responda aqui" do começo (ver {@link #RESPONDA_AQUI}). */
+    public static String preparar(String ordem) {
+        String o = ordem == null ? "" : ordem.trim();
+        Matcher m = RESPONDA_AQUI.matcher(o);
+        if (m.find() && m.end() < o.length()) o = o.substring(m.end()).trim();
+        return o;
+    }
+
+    /** O que vai para a conversa: quem pede é o Claude e a resposta volta escrita para essa conversa. Sem as palavras
+     *  que puxam as mensagens coletadas (mensagem, notificação, nomes de apps), para não misturar com a caixa. */
+    public static String comContexto(String pergunta) {
+        return "(Pedido do Claude, o assistente de IA de " + Identidade.dono("quem usa o celular")
+                + ", escrito no app do Claude. Sua resposta volta escrita para essa conversa com o Claude: \"aqui\" é essa "
+                + "conversa. Responda direto, com o resultado, sem usar outro app para responder.)\n" + pergunta;
+    }
+
     /** O texto que vai de volta para o chat do Claude: sempre com a marca dela na frente, numa linha só por parágrafo. */
     public static String resposta(String texto) {
         String t = texto == null || texto.trim().isEmpty() ? "(sem resposta)" : texto.trim();

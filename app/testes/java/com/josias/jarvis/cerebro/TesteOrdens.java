@@ -101,6 +101,27 @@ public class TesteOrdens {
         OrdensClaude.registrar("abre o YouTube → abri", agora);
         confere(OrdensClaude.ultimas(5).size() == 1 && OrdensClaude.ultimas(5).get(0).endsWith("abre o YouTube → abri"), "registro para o cartão");
 
+        // "responda aqui" não é o WhatsApp: a resposta já volta para o chat do Claude (teste de 19/12 14:33)
+        String teste = "Responda aqui dizendo que recebeu esta ordem e qual música está tocando agora, se tiver alguma.";
+        String p = OrdensClaude.preparar(teste);
+        confere(p.equals("recebeu esta ordem e qual música está tocando agora, se tiver alguma."), "tira o \"responda aqui dizendo que\": " + p);
+        confere(!Router.classificar(p).nome.equals("acao:whatsapp"), "a ordem do teste não vai para o WhatsApp: " + Router.classificar(p).nome);
+        confere(Router.classificar(teste).nome.equals("acao:whatsapp"), "(sem preparar ia para o WhatsApp, como no teste)");
+        confere(OrdensClaude.preparar("me responde aqui: qual a bateria?").equals("qual a bateria?"), "me responde aqui:");
+        confere(OrdensClaude.preparar("Diga aqui se o Wi-Fi está ligado").equals("o Wi-Fi está ligado"), "diga aqui se");
+        confere(OrdensClaude.preparar("responda dizendo que horas são").equals("horas são"), "responda dizendo que");
+        confere(OrdensClaude.preparar("responde o João que eu chego às 8").equals("responde o João que eu chego às 8"),
+                "responder alguém no WhatsApp continua igual");
+        confere(OrdensClaude.preparar("abre o YouTube").equals("abre o YouTube") && OrdensClaude.preparar("responda aqui").equals("responda aqui"),
+                "o resto não muda");
+        String ctx = OrdensClaude.comContexto(p);
+        confere(ctx.contains("Claude") && ctx.contains("\"aqui\" é essa conversa") && ctx.endsWith(p), "contexto: quem pede e onde volta");
+        Conversa.leitorMidia = () -> Midia.descrever("Numb", "Linkin Park", "PLAYING", "YouTube Music");
+        String enviado = Conversa.mensagens("sistema", ctx, new java.util.ArrayList<>(), "").get(1).optString("content");
+        confere(enviado.contains("Numb") && enviado.contains("Linkin Park"), "a música que toca agora vai junto da ordem");
+        confere(!enviado.contains("Últimas notificações coletadas"), "o contexto não puxa a caixa de mensagens");
+        Conversa.leitorMidia = null;
+
         System.out.println(falhas == 0 ? "TesteOrdens: tudo certo" : "TesteOrdens: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
     }
