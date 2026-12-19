@@ -5,14 +5,18 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Ordens do Claude por notificação: o Claude (app Claude ou Claude Duet, da Anthropic) manda uma mensagem no chat do
- * Jorge que começa com a marca da Safira ({@code #safira abre o YouTube}); o leitor de notificações passa o texto aqui
+ * Jorge que começa com a marca da Safira ({@code #safira abre o YouTube}); o leitor de notificações (ou, com o chat
+ * aberto, a acessibilidade lendo a tela: {@link #conferirTela}) passa o texto aqui
  * e, se bater, a Safira cumpre a ordem pelo cérebro de sempre e responde no mesmo chat com {@link #MARCA_RESPOSTA} na
  * frente. Notificação do Claude sem a marca continua sendo só aviso, como sempre. A marca não é senha: só diz que a
  * mensagem é para ela (o Jorge escolhe no cartão; padrão {@link #MARCA_PADRAO}).
@@ -43,7 +47,7 @@ public final class OrdensClaude {
         return pacote != null && (pacote.equals("com.anthropic.claude") || pacote.startsWith("com.anthropic."));
     }
 
-    public enum Situacao { ORDEM, SEM_MARCA, OUTRO_APP, PROPRIA, DESLIGADO, VELHA, REPETIDA, LIMITE, VAZIA, CORTADA }
+    public enum Situacao { ORDEM, SEM_MARCA, OUTRO_APP, PROPRIA, DESLIGADO, VELHA, REPETIDA, LIMITE, VAZIA, CORTADA, ANTIGA }
 
     public static final class Resultado {
         public final Situacao situacao;
@@ -136,11 +140,83 @@ public final class OrdensClaude {
         if (vistas.contains(id)) return new Resultado(Situacao.REPETIDA, ordem, quando);
         lembrar(id);  // a mesma notificação volta atualizada: cumpre uma vez só
         if (quando > 0 && (agora - quando > VALIDADE_MS || quando - agora > VALIDADE_MS)) return new Resultado(Situacao.VELHA, ordem, quando);
+        return aceitar(ordem, quando, agora);
+    }
+
+    /** Última conferência, comum à notificação e à tela: a mesma ordem vista pelos dois caminhos roda uma vez só, e o
+     *  limite por hora vale para os dois. */
+    private static Resultado aceitar(String ordem, long quando, long agora) {
+        String n = normal(ordem);
+        for (Iterator<Map.Entry<String, Long>> it = porTexto.entrySet().iterator(); it.hasNext(); )
+            if (agora - it.next().getValue() > ENTRE_CAMINHOS_MS) it.remove();
+        if (porTexto.containsKey(n)) return new Resultado(Situacao.REPETIDA, ordem, quando);
         while (!cumpridas.isEmpty() && agora - cumpridas.peekFirst() > 3600_000L) cumpridas.pollFirst();
         if (cumpridas.size() >= MAX_POR_HORA) return new Resultado(Situacao.LIMITE, ordem, quando);
         cumpridas.addLast(agora);
+        porTexto.put(n, agora);
         return new Resultado(Situacao.ORDEM, ordem, quando);
     }
+
+    // ------------------------------------------------------------------ ordem lida na tela (chat do Claude aberto)
+    /** Com o chat do Claude aberto a notificação não vem: a acessibilidade lê a tela e passa os textos aqui. */
+    public static final long ESTAVEL_MS = 2500;
+    /** A mesma ordem pela notificação e pela tela, dentro deste tempo, roda uma vez só. */
+    public static final long ENTRE_CAMINHOS_MS = 3 * 60_000;
+    private static final Map<String, Long> porTexto = new HashMap<>();
+    private static String telaPacote;
+    private static final Map<String, Integer> telaBase = new HashMap<>();
+    private static final Map<String, long[]> telaEsperando = new HashMap<>();
+
+    /**
+     * Confere os textos da tela do app do Claude (de cima para baixo, sem o campo de digitar). Só vale mensagem que
+     * aparece depois que o app abriu: o que já estava na tela ao abrir, ou que surge logo depois de uma rolagem
+     * ({@code rolou}: mensagem antiga voltando à vista), entra como já visto. A ordem nova tem que ser a última com a
+     * marca na tela e ficar parada {@link #ESTAVEL_MS} (o Claude escreve aos poucos; o começo não vale). Devolve a
+     * ordem, o motivo de recusar, ou null quando não há nada novo (ou ainda está esperando parar: ver {@link #telaEsperando}).
+     */
+    public static synchronized Resultado conferirTela(String pacote, List<String> textos, boolean rolou, long agora) {
+        if (!doClaude(pacote) || !ligado()) { telaPacote = null; telaBase.clear(); telaEsperando.clear(); return null; }
+        Pattern forma = forma(marca());
+        Map<String, Integer> conta = new HashMap<>();
+        String ultima = null;
+        for (String t : textos) {
+            if (t == null) continue;
+            String s = t.trim();
+            if (s.regionMatches(true, 0, MARCA_RESPOSTA, 0, MARCA_RESPOSTA.length()) || !forma.matcher(s).find()) continue;
+            conta.merge(s, 1, Integer::sum);
+            ultima = s;
+        }
+        if (!pacote.equals(telaPacote)) {  // acabou de abrir: tudo que está na tela já é velho
+            telaPacote = pacote; telaBase.clear(); telaBase.putAll(conta); telaEsperando.clear();
+            return null;
+        }
+        telaEsperando.keySet().retainAll(conta.keySet());
+        Resultado aviso = null;
+        for (Map.Entry<String, Integer> e : conta.entrySet()) {
+            int base = telaBase.getOrDefault(e.getKey(), 0);
+            if (e.getValue() <= base) continue;
+            if (rolou || !e.getKey().equals(ultima)) {  // voltou à vista rolando, ou não é a mais nova: só marca como vista
+                telaBase.put(e.getKey(), e.getValue());
+                telaEsperando.remove(e.getKey());
+                if (!rolou) aviso = new Resultado(Situacao.ANTIGA, null, 0);
+                continue;
+            }
+            long[] esp = telaEsperando.get(e.getKey());
+            if (esp == null || esp[1] != e.getValue()) { telaEsperando.put(e.getKey(), new long[]{agora, e.getValue()}); continue; }
+            if (agora - esp[0] < ESTAVEL_MS) continue;
+            telaBase.put(e.getKey(), e.getValue());
+            telaEsperando.remove(e.getKey());
+            Matcher m = forma.matcher(e.getKey());
+            m.find();
+            String ordem = cortar(m.group(1));
+            if (ordem.isEmpty()) return new Resultado(Situacao.VAZIA, null, 0);
+            return aceitar(ordem, 0, agora);
+        }
+        return aviso;
+    }
+
+    /** Tem ordem na tela esperando parar de mudar? Aí a acessibilidade confere de novo daqui a pouco. */
+    public static synchronized boolean telaEsperando() { return !telaEsperando.isEmpty(); }
 
     private static String normal(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim(); }
 
@@ -215,11 +291,12 @@ public final class OrdensClaude {
             case LIMITE: return "recusada: limite de " + MAX_POR_HORA + " por hora";
             case SEM_MARCA: return "ignorada: a marca não está no começo da mensagem";
             case VAZIA: return "ignorada: sem ordem depois da marca";
+            case ANTIGA: return "ignorada: na tela, mas não é a mensagem mais nova";
             case CORTADA: return "ignorada: a notificação veio cortada (manda mais curta)";
             default: return "ignorada";
         }
     }
 
     /** Só para os testes. */
-    static synchronized void zerar() { vistas.clear(); cumpridas.clear(); registro.clear(); }
+    static synchronized void zerar() { vistas.clear(); cumpridas.clear(); registro.clear(); porTexto.clear(); telaPacote = null; telaBase.clear(); telaEsperando.clear(); }
 }

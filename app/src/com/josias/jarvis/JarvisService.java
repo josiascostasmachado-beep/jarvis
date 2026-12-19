@@ -1572,8 +1572,10 @@ public class JarvisService extends Service {
         JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
         if (a == null) return "acessibilidade desligada";
         if (km.isKeyguardLocked()) return "celular bloqueado";
-        if (conversa == null) return "a notificação não abre a conversa";
-        try {
+        if (conversa == null) {
+            // ordem lida na tela: a conversa é a que estava aberta; se ela saiu do app para cumprir, volta para ele
+            if (!pacote.equals(a.pacoteEmFrente()) && !abrirApp(pacote)) return "não consegui voltar para o app do Claude";
+        } else try {
             Bundle op = null;
             if (Build.VERSION.SDK_INT >= 34)
                 op = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(

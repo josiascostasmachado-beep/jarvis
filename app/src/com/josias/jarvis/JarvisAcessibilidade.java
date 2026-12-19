@@ -49,13 +49,87 @@ public class JarvisAcessibilidade extends AccessibilityService {
     @Override public void onInterrupt() { }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (e == null) return;
+        ordensNaTela(e);
+        if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = e.getPackageName(), cls = e.getClassName();
         if (pkg == null || pkg.toString().equals(getPackageName())) return;  // a bolha do próprio Jarvis não conta
         String c = cls == null ? "" : cls.toString();
         // janelas de popup/teclado/menu não são o "foco" do app: guarda só a classe de atividade/diálogo de verdade
         if (!c.startsWith("android.") && !c.startsWith("androidx.")) { focoPacote = pkg.toString(); focoClasse = c; }
         else if (!pkg.toString().equals(focoPacote)) { focoPacote = pkg.toString(); focoClasse = ""; }
+    }
+
+    // ------------------------------------------------------------------ ordens do Claude lidas na tela (cerebro/OrdensClaude.java)
+    private final android.os.Handler mao = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile long ultimaRolagem = 0;
+    private boolean claudeNaFrente = false;
+
+    /** Com o chat do Claude aberto a notificação da ordem não vem: a cada mudança na tela do app do Claude (só dele),
+     *  confere a tela um pouco depois. Sair do app zera o que já foi visto. Nada roda com as ordens desligadas. */
+    private void ordensNaTela(AccessibilityEvent e) {
+        CharSequence p = e.getPackageName();
+        String pkg = p == null ? "" : p.toString();
+        boolean claude = com.josias.jarvis.cerebro.OrdensClaude.doClaude(pkg);
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !claude && claudeNaFrente
+                && !pkg.equals(getPackageName()) && !pkg.equals("com.android.systemui") && !claudeAtivo()) {
+            claudeNaFrente = false;
+            mao.removeCallbacks(conferirTela);
+            com.josias.jarvis.cerebro.OrdensClaude.conferirTela(pkg, java.util.Collections.emptyList(), false, System.currentTimeMillis());
+            return;
+        }
+        if (!claude || !com.josias.jarvis.cerebro.OrdensClaude.ligado()) return;
+        claudeNaFrente = true;
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) ultimaRolagem = System.currentTimeMillis();
+        mao.removeCallbacks(conferirTela);
+        mao.postDelayed(conferirTela, 700);
+    }
+
+    /** A janela ativa ainda é do Claude (o teclado abrindo, por exemplo, não é sair do app)? */
+    private boolean claudeAtivo() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        return r != null && r.getPackageName() != null && com.josias.jarvis.cerebro.OrdensClaude.doClaude(r.getPackageName().toString());
+    }
+
+    private final Runnable conferirTela = new Runnable() {
+        public void run() {
+            try {
+                AccessibilityNodeInfo r = getRootInActiveWindow();
+                String pkg = r == null || r.getPackageName() == null ? "" : r.getPackageName().toString();
+                if (!com.josias.jarvis.cerebro.OrdensClaude.doClaude(pkg)) return;
+                List<Object[]> achados = new ArrayList<>();  // {texto, topo}
+                textosDoChat(r, achados, 0);
+                achados.sort((a, b) -> Integer.compare((Integer) a[1], (Integer) b[1]));
+                List<String> textos = new ArrayList<>();
+                for (Object[] a : achados) textos.add((String) a[0]);
+                long agora = System.currentTimeMillis();
+                com.josias.jarvis.cerebro.OrdensClaude.Resultado res =
+                        com.josias.jarvis.cerebro.OrdensClaude.conferirTela(pkg, textos, agora - ultimaRolagem < 1500, agora);
+                if (com.josias.jarvis.cerebro.OrdensClaude.telaEsperando()) mao.postDelayed(this, 1000);
+                if (res == null) return;
+                JarvisService j = JarvisService.instancia;
+                if (res.situacao == com.josias.jarvis.cerebro.OrdensClaude.Situacao.ORDEM) {
+                    if (j != null) j.cumprirOrdemClaude(res.ordem, pkg, null);
+                    else com.josias.jarvis.cerebro.OrdensClaude.registrar(res.ordem + " → não cumpri: o Jarvis estava desligado", agora);
+                } else if (j != null) {
+                    j.anotarDiag("ordem do Claude na tela " + com.josias.jarvis.cerebro.OrdensClaude.explicar(res.situacao));
+                }
+            } catch (RuntimeException ex) { Log.w(TAG, "ordens na tela: " + ex); }
+        }
+    };
+
+    /** Os textos visíveis do chat (sem campos de digitar nem de senha), com a altura de cada um. */
+    private void textosDoChat(AccessibilityNodeInfo n, List<Object[]> out, int prof) {
+        if (n == null || prof > 60) return;
+        if (n.isVisibleToUser() && !n.isEditable() && !n.isPassword() && n.getText() != null) {
+            String t = n.getText().toString().trim();
+            if (!t.isEmpty()) {
+                Rect b = new Rect();
+                n.getBoundsInScreen(b);
+                out.add(new Object[]{t, b.top});
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) textosDoChat(n.getChild(i), out, prof + 1);
     }
 
     // ------------------------------------------------------------------ leitura
