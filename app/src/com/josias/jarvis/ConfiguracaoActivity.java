@@ -849,6 +849,14 @@ public class ConfiguracaoActivity extends Activity {
         });
         c.addView(salvar, cheio(dp(8)));
         c.addView(avisoEspera, cheio(dp(4)));
+        Switch cortar = new Switch(this);
+        cortar.setText("Parar de falar quando eu digo \"" + Identidade.nome() + "\" no meio da fala");
+        cortar.setTextColor(TEXTO);
+        cortar.setTextSize(15);
+        cortar.setChecked(jp.getBoolean("cortar_com_nome", true));
+        cortar.setOnCheckedChangeListener((b, v) -> jp.edit().putBoolean("cortar_com_nome", v).apply());
+        c.addView(cortar, cheio(dp(10)));
+        c.addView(texto("Se " + Identidade.ela() + " parar sozinha no meio da fala, desligue e me mande o diagnóstico.", 12, SUAVE), cheio(dp(2)));
     }
 
     private void mostrarChamada(JarvisService s) {

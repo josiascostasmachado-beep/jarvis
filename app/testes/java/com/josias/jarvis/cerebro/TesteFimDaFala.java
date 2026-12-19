@@ -74,6 +74,13 @@ public class TesteFimDaFala {
         igual(Cerebro.ritmoDaResposta(4, 5000, 5020, 5030), "resposta: 4 frases chegaram juntas em 5,0 s (a API mandou tudo de uma vez, sem streaming)", "diagnóstico: tudo de uma vez");
         igual(Cerebro.ritmoDaResposta(1, 900, 900, 950), "resposta: 1 frase, chegou em 0,9 s", "diagnóstico: uma frase");
 
+        // cortar a fala dizendo o nome: se a fala dela tem o nome, o detector ouviria ela mesma
+        igual(FimDaFala.temNome("Oi, aqui é a Safira, prazer!", "Safira"), true, "fala dela com o nome");
+        igual(FimDaFala.temNome("O Jarvis original era mais sério.", "Safira"), true, "fala com Jarvis");
+        igual(FimDaFala.temNome("Tô ouvindo, Josiazinho.", "Safira"), false, "fala sem o nome");
+        igual(FimDaFala.temNome("Gosto de safiras azuis.", "Safira"), false, "\"safiras\" não é o nome");
+        igual(FimDaFala.temNome(null, "Safira"), false, "nada falado");
+
         System.out.println(falhas == 0 ? "TesteFimDaFala: tudo certo" : "TesteFimDaFala: " + falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
     }

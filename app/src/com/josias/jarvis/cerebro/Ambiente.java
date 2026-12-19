@@ -34,6 +34,9 @@ public interface Ambiente {
      *  null: não está configurado (nem tentou); true: abriu; false: não abriu (o motivo já foi falado). */
     default Boolean desbloquearPorVoz() { return null; }
 
+    /** Ele cortou a fala desta resposta dizendo o nome: o resto não é falado (a conversa pode parar de esperar). */
+    default boolean cortada() { return false; }
+
     /** Linha no diagnóstico do cartão Chamar a Safira. */
     default void diag(String linha) { }
 

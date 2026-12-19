@@ -1206,6 +1206,7 @@ public class JarvisService extends Service {
             escutarComando(prefs.getString("rec", "ondevice"));
             return;
         }
+        if ("falando".equals(estado) && palavra != null && palavra.duranteFala()) { cortarFala(); return; }
         if (aguardandoPython || escutaPausada || escutaSuspensa(estado)) {
             anotarDiag("chamada ignorada: " + (aguardandoPython ? "ainda atendendo a anterior" : escutaPausada ? "escuta pausada" : "ela está " + estado));
             return;
@@ -1319,6 +1320,8 @@ public class JarvisService extends Service {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     public void onStart(String id) {
                         ttsInicio.put(id, System.currentTimeMillis());
+                        String t = ttsTexto.get(id);
+                        ttsComNome = t != null && com.josias.jarvis.cerebro.FimDaFala.temNome(t, Identidade.nome());
                         enfileirar("{\"tipo\":\"inicio_fala\",\"id\":\"" + id + "\",\"t\":" + System.currentTimeMillis() + "}");
                     }
                     public void onDone(String id) { fimTts(id, 0); }
@@ -1335,6 +1338,7 @@ public class JarvisService extends Service {
     }
 
     private void fimTts(String id, int erro) {
+        if (id != null && ttsTexto.remove(id) != null) ttsComNome = false;
         if (id != null && id.startsWith("c")) {  // fala do cérebro
             if (ttsPendentes.decrementAndGet() <= 0) { ttsPendentes.set(0); synchronized (ttsMonitor) { ttsMonitor.notifyAll(); } }
         }
@@ -1363,8 +1367,15 @@ public class JarvisService extends Service {
         origemEstado = origem;
         ui.post(() -> {
             aplicarVisual();
-            if (palavra != null) palavra.ignorar("falando".equals(nome));  // não se ativa com a própria voz
-            if (escutaSuspensa(nome) && palavra != null) palavra.parar();  // pensando/falando: microfone solto, sem escuta da palavra
+            if ("falando".equals(nome) && podeCortarFala()) {  // ouve o nome dele para cortar a fala (ver cortarFala)
+                if (palavra.escutando() && !palavra.duranteFala()) palavra.parar();
+                palavra.ignorar(false);
+                if (!palavra.escutando() && !palavra.iniciarDuranteFala()) Log.i(TAG, "escuta durante a fala NÃO iniciou (microfone)");
+            } else {
+                if (palavra != null && palavra.duranteFala()) palavra.parar();  // saiu da fala: a escuta normal (com o filtro) volta depois
+                if (palavra != null) palavra.ignorar("falando".equals(nome));  // não se ativa com a própria voz
+                if (escutaSuspensa(nome) && palavra != null) palavra.parar();  // pensando/falando: microfone solto, sem escuta da palavra
+            }
             if (aguardandoPython) {
                 houveEstadoPython = true;
                 if ("espera".equals(nome)) {  // terminou: volta a escutar depois de 3 s
@@ -1413,8 +1424,10 @@ public class JarvisService extends Service {
     }
 
     private void falarAviso(String frase) {
+        final int gen;
         cerebro.ocupado.lock();
         try {
+            gen = novaFala();
             Log.i(TAG, "aviso: " + com.josias.jarvis.cerebro.Texto.paraLog(frase, false));  // pode ser mensagem de outra pessoa
             ui.post(() -> { vibrar(60); toast(frase); });
             aplicarEstado("falando", "aviso");
@@ -1423,6 +1436,7 @@ public class JarvisService extends Service {
         } finally { cerebro.ocupado.unlock(); }
         boolean ouvir = com.josias.jarvis.cerebro.Avisos.config().optBoolean("ouvir_depois", true);
         ui.post(() -> {
+            if (geracaoCortada == gen) return;  // ele cortou o aviso dizendo o nome: já está ouvindo
             if (ouvir && !bloqueado && !escutaPausada && !recAtivo) {  // "responde que já vou", "lê a conversa"...
                 seguindo = 1;
                 aplicarEstado("ouvindo", "aviso");
@@ -1446,6 +1460,7 @@ public class JarvisService extends Service {
         final boolean seg = seguindo > 0;
         final String limpo = texto.trim();
         cerebro.fila.execute(() -> {
+            final int gen = novaFala();
             com.josias.jarvis.cerebro.Cerebro.Resultado r = null;
             try {
                 java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(limpo);
@@ -1459,7 +1474,7 @@ public class JarvisService extends Service {
                 Log.w(TAG, "atender: " + t, t);
             }
             final com.josias.jarvis.cerebro.Cerebro.Resultado res = r;
-            ui.post(() -> depoisDoAtendimento(res));
+            ui.post(() -> { if (geracaoCortada != gen) depoisDoAtendimento(res); });  // cortada: a escuta do pedido novo já abriu
         });
     }
 
@@ -1573,13 +1588,53 @@ public class JarvisService extends Service {
         return a.responderNoChat(pacote, texto, com.josias.jarvis.cerebro.Confirmacao.bloqueiaTela());
     }
 
+    // ------------------------------------------------------------------ cortar a fala dela dizendo o nome
+    /** Cada resposta falada (atendimento por voz ou aviso) tem um número; o corte vale só para a que estava falando. */
+    private volatile int falaGeracao = 0, geracaoCortada = -1;
+    /** Texto de cada fala na fila do TTS e se a que toca agora tem o nome dela (aí "Safira" é ela mesma, não ele). */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> ttsTexto = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile boolean ttsComNome = false;
+
+    private int novaFala() { return ++falaGeracao; }
+
+    private boolean falaCortada() { return geracaoCortada == falaGeracao; }
+
+    /** Cartão Chamar a Safira: dizer o nome enquanto ela fala corta a fala (ligado por padrão). */
+    private boolean podeCortarFala() {
+        return palavra != null && prefs.getBoolean("cortar_com_nome", true) && !agenteAtivo && !escutaPausada
+                && !recAtivo && !desbloqueando && !gravandoChamada && palavra.numModelos() > 0;
+    }
+
+    /** Ele disse o nome no meio da fala dela: ela para de falar na hora (o resto da resposta é descartado) e já ouve
+     *  o pedido novo, como numa conversa seguida. */
+    private void cortarFala() {
+        if (ttsComNome) { anotarDiag("ouvi o nome, mas era ela falando o próprio nome: segui falando"); return; }
+        if (recAtivo) return;
+        geracaoCortada = falaGeracao;
+        try { if (tts != null) tts.stop(); } catch (Exception e) { }
+        ttsTexto.clear(); ttsComNome = false;
+        ttsPendentes.set(0);
+        synchronized (ttsMonitor) { ttsMonitor.notifyAll(); }
+        if (palavra != null) palavra.parar();
+        vibrar(40);
+        anotarDiag("você chamou no meio da fala: parei de falar e estou ouvindo");
+        Log.i(TAG, "fala cortada pelo nome");
+        aguardandoPython = true;
+        seguindo = 1;
+        estado = "ouvindo"; origemEstado = "app:corte";
+        aplicarVisual();
+        escutarComando(prefs.getString("rec", "ondevice"));
+    }
+
     /** Fala sem cortar o que já está falando (o cérebro manda a resposta em trechos). */
     private final java.util.concurrent.atomic.AtomicInteger ttsPendentes = new java.util.concurrent.atomic.AtomicInteger();
     private final Object ttsMonitor = new Object();
 
     private void falarFila(String texto) {
         if (!ttsPronto || tts == null || texto == null || texto.trim().isEmpty()) return;
+        if (falaCortada()) return;  // ele cortou: o resto desta resposta não é falado
         String id = "c" + ttsSeq.incrementAndGet();
+        ttsTexto.put(id, texto);
         Bundle p = new Bundle();
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
         ttsPendentes.incrementAndGet();
@@ -1587,6 +1642,7 @@ public class JarvisService extends Service {
     }
 
     private void aguardarFalaTerminar(long limiteMs) {
+        if (falaCortada()) return;
         long fim = SystemClock.elapsedRealtime() + limiteMs;
         synchronized (ttsMonitor) {
             while (ttsPendentes.get() > 0) {
@@ -1626,9 +1682,10 @@ public class JarvisService extends Service {
     private final com.josias.jarvis.cerebro.Ambiente ambiente = new com.josias.jarvis.cerebro.Ambiente() {
         public Context contexto() { return JarvisService.this; }
         public Boolean bloqueado() { return bloqueado; }
-        public void estado(String nome) { aplicarEstado(nome, "cerebro"); }
+        public void estado(String nome) { if (!falaCortada()) aplicarEstado(nome, "cerebro"); }
         public void falar(String texto) { falarFila(texto); }
         public void aguardarFala(long limiteMs) { aguardarFalaTerminar(limiteMs); }
+        public boolean cortada() { return falaCortada(); }
         public void executado(String mensagem) { ui.post(() -> toast(mensagem)); }
         public void pausarEscuta() { ui.post(() -> JarvisService.this.pausarEscuta(true)); }
         public void diag(String linha) { anotarDiag(linha); }

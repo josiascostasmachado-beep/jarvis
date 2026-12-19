@@ -65,6 +65,15 @@ public final class FimDaFala {
         } catch (NumberFormatException e) { return null; }
     }
 
+    /** A fala dela tem o nome de chamada (o dela, "Safira" ou "Jarvis")? Aí o detector ouviria ela mesma. */
+    public static boolean temNome(String fala, String nome) {
+        if (fala == null) return false;
+        String t = " " + norm(fala) + " ";
+        if (t.contains(" safira ") || t.contains(" jarvis ")) return true;
+        String n = nome == null ? "" : norm(nome);
+        return !n.isEmpty() && t.contains(" " + n + " ");
+    }
+
     /** Junta o trecho novo ao que ele já tinha falado, sem repetir o que o reconhecedor devolveu de novo. */
     public static String juntar(String antes, String novo) {
         String a = antes == null ? "" : antes.trim(), b = novo == null ? "" : novo.trim();

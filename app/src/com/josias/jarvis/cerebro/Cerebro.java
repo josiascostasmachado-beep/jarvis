@@ -431,6 +431,7 @@ public final class Cerebro {
                 quando[1] = agora;
                 partes.add(s);
                 if (porVoz) { falouConversa = true; amb.estado("falando"); amb.falar(s); }
+                if (porVoz && amb.cortada()) { amb.diag("resposta cortada por você: parei de esperar o resto"); return String.join(" ", partes); }
                 trecho = fila.poll(LIMITE_TOTAL_S, TimeUnit.SECONDS);
             }
             if (porVoz && !partes.isEmpty()) amb.diag(ritmoDaResposta(partes.size(), quando[0], quando[1], System.currentTimeMillis() - t0));
