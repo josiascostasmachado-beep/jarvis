@@ -61,6 +61,61 @@ public final class Midia {
         }
     }
 
+    // ------------------------------------------------------------------ o que toca agora (para a conversa)
+    /** Uma linha para a conversa com a música que toca agora, lida na hora em todas as sessões de mídia (a que está
+     *  tocando primeiro, não só a primeira da lista). Sem o acesso às notificações liberado devolve o aviso de que não
+     *  dá para ler. Nunca toca em nada. */
+    public static String agora(Context ctx) {
+        try {
+            MediaSessionManager m = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            List<MediaController> cs = m.getActiveSessions(new ComponentName(ctx, com.josias.jarvis.JarvisNotificacoes.class));
+            if (cs == null || cs.isEmpty()) return descrever(null, null, null, null);
+            MediaController escolhido = null;
+            for (MediaController c : cs) {
+                PlaybackState p = c.getPlaybackState();
+                if (p != null && p.getState() == PlaybackState.STATE_PLAYING && c.getMetadata() != null) { escolhido = c; break; }
+            }
+            if (escolhido == null) for (MediaController c : cs) if (c.getMetadata() != null) { escolhido = c; break; }
+            if (escolhido == null) return descrever(null, null, null, null);
+            MediaMetadata md = escolhido.getMetadata();
+            String titulo = primeiro(md, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+            String artista = primeiro(md, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
+                    MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
+            PlaybackState p = escolhido.getPlaybackState();
+            String app = escolhido.getPackageName();
+            try {
+                android.content.pm.PackageManager pm = ctx.getPackageManager();
+                app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(app, 0)));
+            } catch (Exception e) { /* fica o pacote */ }
+            return descrever(titulo, artista, p == null ? null : nomeEstado(p.getState()), app);
+        } catch (SecurityException e) {
+            return SEM_ACESSO;
+        } catch (RuntimeException e) {
+            return SEM_ACESSO;
+        }
+    }
+
+    private static String primeiro(MediaMetadata md, String... chaves) {
+        for (String k : chaves) {
+            CharSequence v = md.getText(k);
+            if (v != null && v.toString().trim().length() > 0 && !"null".equals(v.toString().trim())) return v.toString().trim();
+        }
+        return null;
+    }
+
+    static final String SEM_ACESSO = "(Música no celular: não consigo ler o que está tocando, o acesso às notificações do "
+            + "Jarvis está desligado. Se ele perguntar da música, diga isso com sinceridade, sem prometer conferir depois.)";
+
+    /** O texto da linha (separado para os testes). Sem título: nada tocando. */
+    static String descrever(String titulo, String artista, String estado, String app) {
+        if (titulo == null || titulo.isEmpty()) return "(Música no celular, lida agora: nada tocando.)";
+        String onde = app == null || app.isEmpty() ? "" : " no " + app;
+        String como = "PLAYING".equals(estado) || "BUFFERING".equals(estado) ? "tocando" + onde
+                : "PAUSED".equals(estado) ? "pausada" + onde : "parada" + onde;
+        return "(Música no celular, lida agora: \"" + titulo + "\"" + (artista == null || artista.isEmpty() ? "" : " de " + artista)
+                + ", " + como + ". É essa a faixa atual, mesmo que antes outra estivesse tocando.)";
+    }
+
     private static long posicaoAtual(Estado m) {
         long pos = m.posicao;
         if ("PLAYING".equals(m.estado) && m.agora > 0) pos += Math.max(0, m.agora - m.atualizado);

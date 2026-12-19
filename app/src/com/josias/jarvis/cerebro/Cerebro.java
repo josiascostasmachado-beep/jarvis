@@ -32,7 +32,7 @@ public final class Cerebro {
     static final String ABRI = "Pronto, abri.";
     static final String BLOQUEADO = "O celular está bloqueado. Desbloqueia e me pede de novo.";
     /** A conversa marcou [tela:...] mas ele não pediu nada: ela não mexe no celular. */
-    static final String SEM_PEDIDO = "Não mexi no celular, você não pediu. Se quiser que eu faça, é só pedir.";
+    static final String SEM_PEDIDO = "Não mexi no celular porque não entendi isso como pedido. Se quiser, é só pedir, ou dizer que eu posso mexer.";
 
     private static final Pattern NOME_APP = Pattern.compile("\\babr(?:e|i|a|ir)\\b\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern CORTESIA = Pattern.compile("(?:[\\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -223,7 +223,9 @@ public final class Cerebro {
     }
 
     /** A marca [tela:...] da conversa vale (ela mexe no celular)? Só com pedido dele nesta mensagem, ou numa rotina que ele criou. */
-    static boolean marcaValida(String origem, String texto) { return "rotina".equals(origem) || Router.pedeAcao(texto); }
+    static boolean marcaValida(String origem, String texto) {
+        return "rotina".equals(origem) || Router.pedeAcao(texto) || Permissao.autorizadoAgora(texto);
+    }
 
     /** A conversa terminou com [tela:pedido]: o agente de tela faz (nunca com o celular bloqueado). Na voz, fala o
      *  resultado na hora, porque a resposta da conversa já foi falada por trechos. */

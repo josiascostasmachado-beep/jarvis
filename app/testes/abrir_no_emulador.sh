@@ -111,7 +111,13 @@ conferir_telas() {
     "$ADB" shell am force-stop $PKG || true
     "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     sleep 8
-    tem_na_tela 'Mensagem para o Jarvis' || { echo "::error::o ícone não abriu o chat com o Jarvis original"; exit 1; }
+    tem_na_tela 'Mensagem para o Jarvis' || {
+      # o artefato nem sempre dá para baixar: mostra no log o que estava na tela
+      echo "----- tela (textos e descrições) -----"
+      grep -oE '(text|content-desc|package)="[^"]+"' "$OUT/ui.xml" 2>/dev/null | sort -u | head -60 || true
+      echo "----- atividade em primeiro plano -----"
+      "$ADB" shell dumpsys activity activities 2>/dev/null | grep -m3 -E 'mResumedActivity|topResumedActivity' || true
+      echo "::error::o ícone não abriu o chat com o Jarvis original"; exit 1; }
   fi
   echo "OK: o ícone abriu o chat"
   tocar_descricao "Configuração" || { echo "::error::não achei a engrenagem da configuração no chat"; exit 1; }
