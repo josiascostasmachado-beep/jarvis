@@ -108,9 +108,30 @@ public class PalavraAtivacao {
 
     public boolean escutando() { return rodando; }
 
+    /** Escuta aberta enquanto ela fala (para ele cortar a fala dizendo o nome): sem o filtro de duração (a voz dela
+     *  emenda com a dele), sem descanso depois de som comprido e com o cancelador de eco do celular, quando existe. */
+    private volatile boolean duranteFala = false;
+    private android.media.audiofx.AcousticEchoCanceler eco;
+
+    public boolean duranteFala() { return rodando && duranteFala; }
+
+    /** Abre o microfone para ouvir o nome enquanto ela fala (ver {@link #duranteFala}). */
+    public synchronized boolean iniciarDuranteFala() {
+        if (rodando) return duranteFala;
+        duranteFala = true;
+        boolean ok = abrir();
+        if (!ok) duranteFala = false;
+        return ok;
+    }
+
     /** Abre o microfone e começa a escutar. */
     public synchronized boolean iniciar() {
         if (rodando) return true;
+        duranteFala = false;
+        return abrir();
+    }
+
+    private boolean abrir() {
         if (mel == null) return false;
         int min = AudioRecord.getMinBufferSize(TAXA, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         try {
@@ -118,6 +139,10 @@ public class PalavraAtivacao {
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, QUADRO * 2 * 4));
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); rec = null; return false; }
             rec.startRecording();
+            if (duranteFala && android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                try { eco = android.media.audiofx.AcousticEchoCanceler.create(rec.getAudioSessionId()); if (eco != null) eco.setEnabled(true); }
+                catch (RuntimeException e) { eco = null; }
+            }
         } catch (Exception e) {
             Log.w(JarvisService.TAG, "AudioRecord: " + e);
             if (rec != null) { try { rec.release(); } catch (Exception ignorada) { } rec = null; }
@@ -133,6 +158,7 @@ public class PalavraAtivacao {
     /** Libera o microfone na hora. */
     public synchronized void parar() {
         rodando = false;
+        if (eco != null) { try { eco.release(); } catch (Exception e) { } eco = null; }
         if (rec != null) {
             try { rec.stop(); } catch (Exception e) { }
             try { rec.release(); } catch (Exception e) { }
@@ -243,7 +269,7 @@ public class PalavraAtivacao {
             }
             if (!ativo) {
                 acima = forte ? acima + 1 : 0;
-                if (acima >= 2 && agora >= descansoAte && gate && !cadastrando && !negativo) {
+                if (acima >= 2 && agora >= descansoAte && gate && !duranteFala && !cadastrando && !negativo) {
                     capt = true; ncap = 0; tch = 2; lastV = 2; silG = 0; zn = 0; zsum = 0;
                     for (int k = 0; k < pre.length; k++) cap[ncap++] = pre[(prePos + k) % pre.length];  // pré-rolo (≈1 s) como antes
                 } else if (acima >= 2 && agora >= descansoAte) {
@@ -276,7 +302,7 @@ public class PalavraAtivacao {
             if (silencio >= FIM_SIL || ativoChunks >= MAX_ATIVO) {
                 fimDoTrecho();
                 ativo = false; acima = 0;
-                if (ativoChunks >= MAX_ATIVO) descansoAte = agora + 2000;
+                if (ativoChunks >= MAX_ATIVO && !duranteFala) descansoAte = agora + 2000;
             }
         }
     }
@@ -429,7 +455,7 @@ public class PalavraAtivacao {
             }
         } else if (negativo && seq.size() >= 4) {
             negSeqs.add(seq.toArray(new float[0][]));
-        } else if (!negativo && !calibracao && !ignorar) {
+        } else if (!negativo && !calibracao && !ignorar && !duranteFala) {  // durante a fala dela, os trechos são a voz dela
             if (modelosT.isEmpty()) anotar("ouvi um som, mas a palavra não foi gravada: toque em Gravar \"" + Identidade.nome() + "\" no app");
             else if (minTrecho >= 9f) anotar("som curto demais para conferir");
             else if (minTrecho > limiar) anotar(String.format(java.util.Locale.ROOT, "não era a palavra: distância %.2f (precisa até %.2f)", minTrecho, limiar));
@@ -525,7 +551,7 @@ public class PalavraAtivacao {
             ultimoTrecho = c;
             ultimaDistancia = d; ultimaDeteccaoEm = System.currentTimeMillis();
             Log.i(JarvisService.TAG, "palavra: distância " + d + (calibracao ? " (calibração)" : ""));
-            anotar(String.format(java.util.Locale.ROOT, "ouvi a palavra (distância %.2f, até %.2f)", d, limiar) + (calibracao ? " [calibração]" : ""));
+            anotar(String.format(java.util.Locale.ROOT, "ouvi a palavra (distância %.2f, até %.2f)", d, limiar) + (calibracao ? " [calibração]" : duranteFala ? " enquanto ela falava" : ""));
             if (!calibracao) ouvinte.aoDetectar(1f - d);
         }
     }

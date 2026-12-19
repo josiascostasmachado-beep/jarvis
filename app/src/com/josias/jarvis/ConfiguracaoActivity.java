@@ -813,6 +813,7 @@ public class ConfiguracaoActivity extends Activity {
         c.addView(botaoGravar, cheio(dp(10)));
         avisoChamada = texto("", 14, TEXTO);
         c.addView(avisoChamada, cheio(dp(8)));
+        montarEsperaFala(c);
         c.addView(texto("O que ela ouviu (mais novo embaixo)", 13, SUAVE), cheio(dp(12)));
         diagChamada = texto("", 12, TEXTO);
         diagChamada.setTypeface(Typeface.MONOSPACE);
@@ -827,6 +828,35 @@ public class ConfiguracaoActivity extends Activity {
             android.widget.Toast.makeText(this, "Diagnóstico copiado. Cole na conversa com o Claude.", android.widget.Toast.LENGTH_SHORT).show();
         });
         c.addView(copiar, cheio(dp(8)));
+    }
+
+    /** Quanto ela espera você continuar depois de uma pausa (ver FimDaFala): sem isso o Google fecha a frase no meio. */
+    private void montarEsperaFala(LinearLayout c) {
+        SharedPreferences jp = getSharedPreferences("jarvis", MODE_PRIVATE);
+        EditText campoEspera = campo(c, "Esperar você continuar depois de uma pausa, em milissegundos (0 a "
+                + com.josias.jarvis.cerebro.FimDaFala.JANELA_MAX_MS + "; padrão " + com.josias.jarvis.cerebro.FimDaFala.JANELA_PADRAO_MS
+                + "; 0 desliga). Se ela ainda cortar sua fala, aumente; se demorar para responder, diminua. Frase que termina em "
+                + "\"e\", \"que\", \"porque\" ganha " + (com.josias.jarvis.cerebro.FimDaFala.EXTRA_INCOMPLETA_MS / 1000.0 + "").replace('.', ',') + " s a mais.",
+                android.text.InputType.TYPE_CLASS_NUMBER);
+        campoEspera.setText(String.valueOf(jp.getLong("espera_fala_ms", com.josias.jarvis.cerebro.FimDaFala.JANELA_PADRAO_MS)));
+        TextView avisoEspera = texto("", 13, TEXTO);
+        Button salvar = botao("Salvar espera", false);
+        salvar.setOnClickListener(v -> {
+            Long ms = com.josias.jarvis.cerebro.FimDaFala.lerEspera(campoEspera.getText().toString());
+            if (ms == null) { avisar(avisoEspera, "Use um número de 0 a " + com.josias.jarvis.cerebro.FimDaFala.JANELA_MAX_MS + ".", false); return; }
+            jp.edit().putLong("espera_fala_ms", ms).apply();
+            avisar(avisoEspera, ms == 0 ? "Espera desligada: ela responde assim que o Google fecha a frase." : "Salvo: ela espera " + ms + " ms você continuar.", true);
+        });
+        c.addView(salvar, cheio(dp(8)));
+        c.addView(avisoEspera, cheio(dp(4)));
+        Switch cortar = new Switch(this);
+        cortar.setText("Parar de falar quando eu digo \"" + Identidade.nome() + "\" no meio da fala");
+        cortar.setTextColor(TEXTO);
+        cortar.setTextSize(15);
+        cortar.setChecked(jp.getBoolean("cortar_com_nome", true));
+        cortar.setOnCheckedChangeListener((b, v) -> jp.edit().putBoolean("cortar_com_nome", v).apply());
+        c.addView(cortar, cheio(dp(10)));
+        c.addView(texto("Se " + Identidade.ela() + " parar sozinha no meio da fala, desligue e me mande o diagnóstico.", 12, SUAVE), cheio(dp(2)));
     }
 
     private void mostrarChamada(JarvisService s) {
