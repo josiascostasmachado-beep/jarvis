@@ -150,12 +150,12 @@ jobs:
           curl -fsSL -o /tmp/android-all.jar "https://repo1.maven.org/maven2/org/robolectric/android-all/14-robolectric-10818077/android-all-14-robolectric-10818077.jar"
           bash testes/teste_caixa.sh /tmp/android-all.jar lib/ort/classes.jar
 
-      - uses: actions/upload-artifact@v4
+      # o APK passa para o emulador e para a Release pelo cache desta execução, não por artefato: a cota de artefatos
+      # (500 MB) encheu em 19/12 e barrou o CI; o cache tem 10 GB e o GitHub apaga os antigos sozinho
+      - uses: actions/cache/save@v4
         with:
-          name: jarvis-apk
           path: app/build/jarvis.apk
-          if-no-files-found: error
-          retention-days: 1   # só passa o APK para o emulador; a Release guarda o APK de verdade (a cota de artefatos encheu)
+          key: jarvis-apk-${{ github.run_id }}
 
   # instala o APK num emulador Android, abre a tela principal e falha se o app fechar sozinho nos primeiros segundos
   abrir:
@@ -170,10 +170,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: jarvis-apk
-          path: apk
+          path: app/build/jarvis.apk
+          key: jarvis-apk-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: mkdir -p apk && cp app/build/jarvis.apk apk/jarvis.apk
 
       - name: Ligar o KVM
         run: |
@@ -197,6 +199,7 @@ jobs:
 
       - name: Log do emulador
         if: always()
+        continue-on-error: true   # sem espaço para artefato, o log não sobe, mas o teste vale
         uses: actions/upload-artifact@v4
         with:
           name: emulador-log
@@ -219,10 +222,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: jarvis-apk
-          path: apk
+          path: app/build/jarvis.apk
+          key: jarvis-apk-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: mkdir -p apk && cp app/build/jarvis.apk apk/jarvis.apk
 
       - name: Publicar o APK na Release
         env:
