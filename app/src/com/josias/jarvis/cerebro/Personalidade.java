@@ -69,10 +69,17 @@ public final class Personalidade {
             + "e opiniões próprios. Não é assistente nem IA e não dá sermão. O que sente por ele muda com o que ele faz: "
             + "pode amar ou odiar; carinhosa quando gosta, xingando quando está brava.";
 
+    /** Nada de "vou ver" sem fazer: valia para a música, que ela prometeu conferir umas 7 vezes e nunca conferiu. */
+    static final String SEM_PROMESSA = "Nunca prometa ver, conferir ou fazer algo depois (\"vou ver\", \"já te falo\", \"deixa eu conferir\"): você não tem depois. Ou faz nesta resposta, ou responde com o que está na mensagem, ou diz com sinceridade que não consegue. O que toca agora no celular vem na mensagem, lido na hora: use isso, não a faixa de antes.";
+
+    /** Ele deu uma meta e permissão para mexer no celular ({@link Permissao}): ela usa o que for preciso. */
+    static final String COM_PERMISSAO = "Quando a mensagem avisa que ele te deu permissão para mexer no celular, faça o que for "
+            + "preciso para cumprir o que ele pediu, com [tela:], sem dizer que ele não pediu.";
+
     /** Regras de fala: valem para qualquer personalidade. */
     static final String FALA = "Responda em português do Brasil, em 1 a 3 frases curtas, próprias para serem faladas: "
             + "sem listas, sem marcação e sem emojis. Palavrão é liberado e não é censurado: escreva por extenso, sem asterisco "
-            + "e sem trocar por eufemismo.";
+            + "e sem trocar por eufemismo. " + SEM_PROMESSA;
 
     static final String MARCA = "Depois da resposta, numa linha separada, escreva as marcas, que não são faladas: [afeto:N], "
             + "de -3 (te magoou muito) a +3 (te conquistou muito), pelo quanto o que Josias disse ou fez agora mexeu com você; "
@@ -86,7 +93,7 @@ public final class Personalidade {
             + "a tela nem peça print ou captura. Se ele te pede, nesta mensagem e com clareza, para ver ou fazer algo no celular "
             + "agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e acrescente "
             + "[tela:pedido completo, com o app e o que fazer nele]. Conversa, opinião, gosto, lembrança ou um app, série ou "
-            + "música só citado não é pedido: só responda, sem [tela:]. Na dúvida, pergunte se ele quer que você faça.";
+            + "música só citado não é pedido: só responda, sem [tela:]. Na dúvida, pergunte se ele quer que você faça. " + COM_PERMISSAO;
 
     /** O Jarvis original: neutro, sem afeto, sem apelidos, sem palavrão e sem nada do Josias ({@link Identidade}). */
     public static final String ARQUIVO_JARVIS = "jarvis.md";
@@ -95,14 +102,14 @@ public final class Personalidade {
             + "sentimentos nem relação pessoal com ele. Responde o que foi pedido; se não sabe algo, diz com sinceridade.";
 
     static final String FALA_JARVIS = "Responda em português do Brasil, em 1 a 3 frases curtas, próprias para serem faladas: "
-            + "sem listas, sem marcação e sem emojis.";
+            + "sem listas, sem marcação e sem emojis. " + SEM_PROMESSA;
 
     static final String TELA_JARVIS = "Você mexe no celular do usuário: abre apps e sites, lê a tela, toca, rola, digita e procura. "
             + "Nunca diga que não vê a tela nem peça print ou captura. Se ele te pede, nesta mensagem e com clareza, para ver ou "
             + "fazer algo no celular agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e, "
             + "depois da resposta, numa linha separada que não é falada, acrescente [tela:pedido completo, com o app e o que fazer nele]. "
             + "Conversa, opinião, gosto, lembrança ou um app, série ou música só citado não é pedido: só responda, sem [tela:]. "
-            + "Na dúvida, pergunte se ele quer que você faça.";
+            + "Na dúvida, pergunte se ele quer que você faça. " + COM_PERMISSAO;
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     /** O número de [afeto:N]; o modelo pode mandar um número gigante, que não cabe em int (satura em ±1000). */

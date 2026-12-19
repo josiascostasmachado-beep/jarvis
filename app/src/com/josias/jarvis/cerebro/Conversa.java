@@ -35,6 +35,21 @@ public final class Conversa {
     private static final Pattern FALA_DE_MENSAGENS = Pattern.compile(
             "\\b(?:whatsapp|zap|email|mensage\\w*|recado\\w*|notificac\\w*|me mandou|mandaram)\\b");
 
+    /** Falou de música: a faixa que toca agora vai junto, lida na hora (antes ela usava a faixa que ela mesma pôs minutos
+     *  antes, do histórico, e prometia conferir sem nunca conferir). */
+    static final Pattern FALA_DE_MUSICA = Pattern.compile(
+            "\\b(?:musica\\w*|faixa\\w*|cancao|cancoes|som|tocando|toca|tocou|ouvindo|escutando|cantor\\w*|banda|artista|playlist"
+            + "|album|refrao|batida|letra)\\b");
+
+    /** Quem lê a música agora (os testes trocam); null: {@link Midia#agora} no celular. */
+    static java.util.function.Supplier<String> leitorMidia;
+
+    static String musicaAgora() {
+        if (leitorMidia != null) return leitorMidia.get();
+        Context c = Armazem.contexto();
+        return c == null ? null : Midia.agora(c);
+    }
+
     public static List<JSONObject> mensagens(String pergunta) { return mensagens(pergunta, false); }
 
     /** Com as lembranças da Safira sobre o assunto (a pergunta e a anterior) no sistema; menos lembranças quando quem
@@ -51,7 +66,7 @@ public final class Conversa {
         int falaMax = local ? Historico.FALA_MAX_LOCAL : Historico.FALA_MAX_API;
         String perfil = Memoria.perfil();
         List<Memoria.Troca> recentes = Historico.recentes(todas, resumo, orcamento - perfil.length(), falaMax);
-        return mensagens(sistema, pergunta, recentes, perfil, agora, falaMax);
+        return mensagens(sistema, pergunta, recentes, perfil, agora, falaMax, Permissao.autorizado(todas, pergunta, agora));
     }
 
     /** Sistema (a personalidade Safira, o que ela sente e as regras de fala), depois as últimas trocas (até ~500 tokens), depois a
@@ -72,6 +87,13 @@ public final class Conversa {
     /** Monta a lista com as trocas já escolhidas; com {@code agora} > 0 cada pergunta passada leva a hora e, se foi
      *  comando, o que ela fez no celular. */
     static List<JSONObject> mensagens(String sistema, String pergunta, List<Memoria.Troca> trocas, String perfil, long agora, int falaMax) {
+        return mensagens(sistema, pergunta, trocas, perfil, agora, falaMax,
+                Permissao.autorizado(trocas, pergunta, agora > 0 ? agora : System.currentTimeMillis()));
+    }
+
+    /** {@code autorizado}: ele deu permissão há pouco para mexer no celular ({@link Permissao}). */
+    static List<JSONObject> mensagens(String sistema, String pergunta, List<Memoria.Troca> trocas, String perfil, long agora, int falaMax,
+                                      boolean autorizado) {
         List<JSONObject> historico = new ArrayList<>();
         for (Memoria.Troca t : trocas) {
             historico.add(msg("user", agora > 0 ? Historico.perguntaComHora(t, agora, falaMax) : t.pergunta));
@@ -82,6 +104,12 @@ public final class Conversa {
             String coletado = Tarefas.resumoColetas();
             if (!coletado.isEmpty()) atual = "(Últimas notificações coletadas: " + coletado + ")\n" + atual;
         }
+        String anterior = trocas.isEmpty() ? "" : trocas.get(trocas.size() - 1).pergunta;
+        if (FALA_DE_MUSICA.matcher(Texto.normalizar(pergunta + "\n" + anterior)).find()) {
+            String musica = musicaAgora();
+            if (musica != null && !musica.isEmpty()) atual = musica + "\n" + atual;
+        }
+        if (autorizado) atual = Permissao.AVISO + "\n" + atual;
         List<JSONObject> out = new ArrayList<>();
         out.add(msg("system", sistema));
         out.addAll(historico);
