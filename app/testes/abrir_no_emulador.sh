@@ -83,6 +83,27 @@ tem_na_tela() {
   return 1
 }
 
+# o emulador do GitHub às vezes mostra "System UI isn't responding" por cima do app (não é o Jarvis):
+# toca em "Wait" e fecha os avisos do sistema antes de olhar a tela de novo
+fechar_aviso_sistema() {
+  grep -q "isn't responding" "$OUT/ui.xml" 2>/dev/null || return 1
+  echo "::warning::aviso do sistema por cima do app (System UI isn't responding); tocando em Wait"
+  local xy
+  xy=$(python3 -I - "$OUT/ui.xml" <<'PY3'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m:
+    x1, y1, x2, y2 = map(int, m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+PY3
+)
+  [ -n "$xy" ] && "$ADB" shell input tap $xy
+  "$ADB" shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+  sleep 3
+  return 0
+}
+
 # toca no centro do elemento com essa descrição (content-desc)
 tocar_descricao() {
   local xy
@@ -111,7 +132,7 @@ conferir_telas() {
     "$ADB" shell am force-stop $PKG || true
     "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     sleep 8
-    tem_na_tela 'Mensagem para o Jarvis' || {
+    tem_na_tela 'Mensagem para o Jarvis' || { fechar_aviso_sistema && tem_na_tela 'Mensagem para o Jarvis'; } || {
       # o artefato nem sempre dá para baixar: mostra no log o que estava na tela
       echo "----- tela (textos e descrições) -----"
       grep -oE '(text|content-desc|package)="[^"]+"' "$OUT/ui.xml" 2>/dev/null | sort -u | head -60 || true
