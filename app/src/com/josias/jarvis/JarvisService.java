@@ -673,6 +673,10 @@ public class JarvisService extends Service {
     /** O que ele já falou nesta fala (trechos juntados) e quantas vezes o microfone reabriu esperando ele continuar. */
     private String recAcumulado = "";
     private int recContinuacoes = 0;
+    /** Já reabriu uma vez nesta fala porque o reconhecedor falhou antes de ouvir (ocupado, desconectou...). */
+    private boolean recRetentou = false;
+    /** Quando o reconhecedor local (no celular) travou por último; por 10 min a escuta usa o do Google online. */
+    private long localTravouEm = 0;
 
     /** Quanto esperar ele voltar a falar depois que o reconhecedor fecha a frase (cartão Chamar a Safira; 0 desliga). */
     private long esperaFalaMs() { return prefs.getLong("espera_fala_ms", com.josias.jarvis.cerebro.FimDaFala.JANELA_PADRAO_MS); }
@@ -683,7 +687,9 @@ public class JarvisService extends Service {
         recAtivo = true;
         recAcumulado = "";
         recContinuacoes = 0;
-        abrirReconhecedor(modo, 0);
+        recRetentou = false;
+        boolean localTravado = localTravouEm > 0 && SystemClock.elapsedRealtime() - localTravouEm < 10 * 60_000;
+        abrirReconhecedor(localTravado && !"padrao".equals(modo) ? "padrao" : modo, 0);  // o local travou há pouco: usa o do Google
     }
 
     /** Abre o reconhecedor. {@code janela} > 0: é a continuação de uma fala (ele parou um instante); se ele não voltar a
@@ -692,6 +698,9 @@ public class JarvisService extends Service {
         final boolean continuacao = janela > 0;
         final int minha = ++recSessao;
         final long t0 = SystemClock.elapsedRealtime();
+        // o microfone é de um só: com a escuta do nome aberta (por exemplo a do corte durante a fala), o reconhecedor
+        // do Google recebe silêncio e a fala some
+        if (palavra != null && palavra.escutando()) { Log.i(TAG, "rec: soltei a escuta do nome antes de ouvir o pedido"); palavra.parar(); }
         try {
             if (sr != null) { try { sr.destroy(); } catch (Exception e) { } sr = null; }
             // política: ondevice quando disponível; senão o reconhecedor padrão do Google (aceito pelo Josias)
@@ -764,17 +773,19 @@ public class JarvisService extends Service {
             it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
             sr.startListening(it);
             // fala comprida: antes cortava em 12 s no meio da frase; agora 30 s por trecho (e o trecho seguinte continua)
-            ui.postDelayed(() -> { if (recAtivo && recSessao == minha) { Log.i(TAG, "rec: tempo esgotado"); try { sr.stopListening(); } catch (Exception e) { } ui.postDelayed(() -> terminarRec(minha, recAcumulado, -1), 2500); } }, TRECHO_MAX_MS);
+            ui.postDelayed(() -> { if (recAtivo && recSessao == minha) { Log.i(TAG, "rec: tempo esgotado"); try { sr.stopListening(); } catch (Exception e) { } ui.postDelayed(() -> terminarRec(minha, recAcumulado, -1), 2500); } }, continuacao ? CONTINUACAO_MAX_MS : TRECHO_MAX_MS);
             // continuação que nem abriu o microfone a tempo: fica com o que ele já tinha falado
             if (continuacao) ui.postDelayed(() -> { if (recProntoSessao != minha) acabarFala(minha, "o microfone demorou a reabrir"); }, 2500);
         } catch (Throwable e) {
             Log.w(TAG, "rec falhou ao iniciar: " + e);
             anotarDiag("o reconhecedor de voz não abriu: " + e);
-            terminarRec(minha, recAcumulado, -2);
+            fimDoTrecho(minha, modo, "", -2, continuacao);
         }
     }
 
-    static final long TRECHO_MAX_MS = 30_000;
+    static final long TRECHO_MAX_MS = 20_000;
+    /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */
+    static final long CONTINUACAO_MAX_MS = 10_000;
 
     /** Última sessão do reconhecedor que abriu o microfone (onReadyForSpeech). */
     private int recProntoSessao = 0;
@@ -784,6 +795,18 @@ public class JarvisService extends Service {
     private void fimDoTrecho(int sessao, String modo, String texto, int erro, boolean continuacao) {
         if (!recAtivo || recSessao != sessao) return;
         String novo = texto == null ? "" : texto.trim();
+        if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && travou(erro)) {
+            // o reconhecedor falhou sem ouvir nada (fica "ocupado" depois de abrir e fechar seguido): abre de novo, e o
+            // do Google (online) no lugar do local se foi o local que travou; antes a chamada sumia calada
+            recRetentou = true;
+            if (!"padrao".equals(srEfetivo)) localTravouEm = SystemClock.elapsedRealtime();
+            String outro = "ondevice".equals(srEfetivo) || "aiai".equals(srEfetivo) ? "padrao" : modo;
+            anotarDiag("o reconhecedor falhou antes de ouvir (erro " + erro + ", " + erroRec(erro) + "): abri de novo" + ("padrao".equals(outro) && !"padrao".equals(srEfetivo) ? " com o do Google online" : ""));
+            try { if (sr != null) sr.destroy(); } catch (Exception e) { }
+            sr = null;
+            ui.postDelayed(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(outro, 0); }, 400);
+            return;
+        }
         String total = com.josias.jarvis.cerebro.FimDaFala.juntar(recAcumulado, novo);
         long janela = com.josias.jarvis.cerebro.FimDaFala.janela(total, esperaFalaMs());
         boolean errou = !(erro == 0 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
@@ -798,15 +821,22 @@ public class JarvisService extends Service {
         recContinuacoes++;
         try { if (sr != null) sr.destroy(); } catch (Exception e) { }
         sr = null;
-        ui.post(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(modo, janela); });
+        // um instante para o serviço de voz soltar o microfone (abrir colado deixava o reconhecedor "ocupado")
+        ui.postDelayed(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(modo, janela); }, 150);
+    }
+
+    /** Erros em que o reconhecedor nem chegou a ouvir: vale abrir de novo. */
+    static boolean travou(int erro) {
+        return erro == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || erro == SpeechRecognizer.ERROR_CLIENT
+                || erro == 10 /* muitos pedidos */ || erro == 11 /* servidor desconectou */ || erro == SpeechRecognizer.ERROR_AUDIO
+                || erro == -2 /* não abriu */;
     }
 
     /** Ele não voltou a falar na janela: a fala acaba com o que já tinha. */
     private void acabarFala(int sessao, String porque) {
         if (!recAtivo || recSessao != sessao) return;
         Log.i(TAG, "rec: fim da fala (" + porque + ")");
-        try { if (sr != null) sr.cancel(); } catch (Exception e) { }
-        terminarRec(sessao, recAcumulado, 0);
+        terminarRec(sessao, recAcumulado, 0);  // terminarRec fecha com destroy (sem cancel antes: podia deixar o serviço ocupado)
     }
 
     /** Android 13+: pede ao reconhecedor para não mascarar palavrão (EXTRA_MASK_OFFENSIVE_WORDS) e puxar para os nomes
@@ -843,6 +873,13 @@ public class JarvisService extends Service {
         if (AUTONOMO) {
             boolean vazio = texto == null || texto.trim().isEmpty();
             if (vazio && seguindo == 0 && tIniFala == 0) {  // ninguém falou depois do nome: alarme falso ou desistiu
+                if (travou(erro)) {  // não foi silêncio: o reconhecedor falhou duas vezes; avisa em vez de sumir calada
+                    vibrarDuplo();
+                    toast("Não consegui te ouvir: o reconhecimento de voz falhou. Chama de novo.");
+                    anotarDiag("o reconhecedor falhou de novo (erro " + erro + "): não ouvi o pedido");
+                    voltarAEscutarJa();
+                    return;
+                }
                 anotarDiag("ninguém falou depois do nome: voltei a escutar (se o celular estava parado, foi alarme falso)");
                 voltarAEscutarJa();
                 return;
