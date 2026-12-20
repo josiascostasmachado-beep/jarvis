@@ -136,6 +136,22 @@ public class JarvisService extends Service {
         String l = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + linha;
         synchronized (diag) { diag.addLast(l); while (diag.size() > 40) diag.pollFirst(); }
     }
+    /** O que aconteceu depois de chamar (reconhecedor do pedido), à parte: a escuta do nome enche o diagnóstico normal. */
+    private final ArrayDeque<String> diagPedido = new ArrayDeque<>();
+
+    void anotarPedido(String linha) {
+        anotarDiag(linha);
+        String l = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + linha;
+        synchronized (diagPedido) { diagPedido.addLast(l); while (diagPedido.size() > 40) diagPedido.pollFirst(); }
+    }
+
+    /** Para copiar: o que aconteceu depois das últimas chamadas e, embaixo, a escuta do nome. */
+    String diagnosticoCompleto() {
+        StringBuilder sb = new StringBuilder("— depois de chamar (reconhecimento do pedido) —");
+        synchronized (diagPedido) { if (diagPedido.isEmpty()) sb.append("\n(nada ainda)"); for (String l : diagPedido) sb.append('\n').append(l); }
+        return sb.append("\n— escuta do nome —\n").append(diagnostico(40)).toString();
+    }
+
     /** As últimas linhas do diagnóstico, a mais nova embaixo. */
     String diagnostico(int n) {
         synchronized (diag) {
@@ -675,8 +691,9 @@ public class JarvisService extends Service {
     private int recContinuacoes = 0;
     /** Já reabriu uma vez nesta fala porque o reconhecedor falhou antes de ouvir (ocupado, desconectou...). */
     private boolean recRetentou = false;
-    /** Quando o reconhecedor local (no celular) travou por último; por 10 min a escuta usa o do Google online. */
+    /** Quando o reconhecedor local (no celular) travou por último; por 2 h a escuta usa o do Google online. */
     private long localTravouEm = 0;
+    static final long LOCAL_PAUSA_MS = 2 * 60 * 60_000;  // 2 h
 
     /** Quanto esperar ele voltar a falar depois que o reconhecedor fecha a frase (cartão Chamar a Safira; 0 desliga). */
     private long esperaFalaMs() { return prefs.getLong("espera_fala_ms", com.josias.jarvis.cerebro.FimDaFala.JANELA_PADRAO_MS); }
@@ -688,7 +705,7 @@ public class JarvisService extends Service {
         recAcumulado = "";
         recContinuacoes = 0;
         recRetentou = false;
-        boolean localTravado = localTravouEm > 0 && SystemClock.elapsedRealtime() - localTravouEm < 10 * 60_000;
+        boolean localTravado = localTravouEm > 0 && SystemClock.elapsedRealtime() - localTravouEm < LOCAL_PAUSA_MS;
         abrirReconhecedor(localTravado && !"padrao".equals(modo) ? "padrao" : modo, 0);  // o local travou há pouco: usa o do Google
     }
 
@@ -717,8 +734,10 @@ public class JarvisService extends Service {
                 srEfetivo = "padrao";
             }
             srModo = modo;
+            recParcial = ""; recParciais = 0;
             if (!continuacao) { srFimFalaMs = 0; tPronto = tIniFala = tFimFala = 0; tIniRec = System.currentTimeMillis(); }
             Log.i(TAG, "rec: pedido=" + modo + " efetivo=" + srEfetivo + " ondevice_disponivel=" + srOndeviceDisp);
+            if (!continuacao) anotarPedido("abri o reconhecedor " + nomeMotor(srEfetivo) + (srOndeviceDisp ? "" : " (o do celular não está disponível)"));
             if (!SpeechRecognizer.isRecognitionAvailable(this) && !srOndeviceDisp) anotarDiag("o celular não tem reconhecedor de voz (instale/ative o app Google)");
             sr.setRecognitionListener(new RecognitionListener() {
                 String parcial = "";
@@ -727,19 +746,24 @@ public class JarvisService extends Service {
                     recProntoSessao = minha;
                     if (!continuacao) tPronto = System.currentTimeMillis();
                     Log.i(TAG, "rec(" + modo + (continuacao ? ", continuação" : "") + ") pronto +" + (SystemClock.elapsedRealtime() - t0) + " ms");
+                    if (!continuacao) anotarPedido("microfone do pedido aberto em " + (SystemClock.elapsedRealtime() - t0) + " ms");
                     if (continuacao) ui.postDelayed(() -> { if (!falou) acabarFala(minha, "parou de falar"); }, janela);
                 }
                 public void onBeginningOfSpeech() {
                     falou = true;
-                    if (!continuacao) tIniFala = System.currentTimeMillis();
+                    recFalouSessao = minha;
+                    if (!continuacao) { tIniFala = System.currentTimeMillis(); anotarPedido("ouvi você começar a falar"); }
                     Log.i(TAG, continuacao ? "rec: ele voltou a falar" : "rec fala começou");
                 }
                 public void onRmsChanged(float v) { }
                 public void onBufferReceived(byte[] b) { }
-                public void onEndOfSpeech() { srFimFalaMs = System.currentTimeMillis(); Log.i(TAG, "rec fim da fala"); }
+                public void onEndOfSpeech() {
+                    srFimFalaMs = System.currentTimeMillis(); Log.i(TAG, "rec fim da fala");
+                    if (!continuacao) anotarPedido("fim da fala (" + recParciais + (recParciais == 1 ? " pedaço de texto" : " pedaços de texto") + " até aqui)");
+                }
                 public void onPartialResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) { parcial = r.get(0); Log.i(TAG, "rec parcial: " + com.josias.jarvis.cerebro.Texto.paraLog(parcial, true)); }
+                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) { parcial = r.get(0); recParcial = parcial; recParciais++; Log.i(TAG, "rec parcial: " + com.josias.jarvis.cerebro.Texto.paraLog(parcial, true)); }
                 }
                 public void onResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -748,7 +772,7 @@ public class JarvisService extends Service {
                     if (t == null || t.isEmpty()) t = com.josias.jarvis.cerebro.Transcricao.corrigir(parcial);
                     Log.i(TAG, "rec resultado (" + (SystemClock.elapsedRealtime() - t0) + " ms): " + com.josias.jarvis.cerebro.Texto.paraLog(t, true));
                     if (!continuacao)  // na continuação, o diagnóstico sai em fimDoTrecho (com os trechos juntos)
-                        anotarDiag(t == null || t.trim().isEmpty() ? "pedido: não entendi nada"
+                        anotarPedido(t == null || t.trim().isEmpty() ? "pedido: o reconhecedor devolveu vazio"
                                 : com.josias.jarvis.cerebro.Texto.sensivel(t) ? "pedido entendido (tem código ou senha: escondido aqui)"
                                 : "pedido entendido: \"" + t + "\"");
                     fimDoTrecho(minha, modo, t, 0, continuacao);
@@ -757,7 +781,7 @@ public class JarvisService extends Service {
                     Log.i(TAG, "rec erro " + e + " (" + (SystemClock.elapsedRealtime() - t0) + " ms), parcial=" + com.josias.jarvis.cerebro.Texto.paraLog(parcial, true));
                     boolean semNovidade = continuacao && parcial.isEmpty() && (e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || e == SpeechRecognizer.ERROR_NO_MATCH);
                     if (!semNovidade)  // na continuação, "não ouvi fala" só quer dizer que ele já tinha terminado
-                        anotarDiag("pedido: erro " + e + " do reconhecedor (" + erroRec(e) + ")" + (parcial.isEmpty() || com.josias.jarvis.cerebro.Texto.sensivel(parcial) ? "" : ", parcial \"" + parcial + "\""));
+                        anotarPedido("pedido: erro " + e + " do reconhecedor (" + erroRec(e) + ")" + (parcial.isEmpty() || com.josias.jarvis.cerebro.Texto.sensivel(parcial) ? "" : ", parcial \"" + parcial + "\""));
                     fimDoTrecho(minha, modo, com.josias.jarvis.cerebro.Transcricao.corrigir(parcial), e, continuacao);
                 }
                 public void onEvent(int t, Bundle b) { }
@@ -773,7 +797,11 @@ public class JarvisService extends Service {
             it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
             sr.startListening(it);
             // fala comprida: antes cortava em 12 s no meio da frase; agora 30 s por trecho (e o trecho seguinte continua)
-            ui.postDelayed(() -> { if (recAtivo && recSessao == minha) { Log.i(TAG, "rec: tempo esgotado"); try { sr.stopListening(); } catch (Exception e) { } ui.postDelayed(() -> terminarRec(minha, recAcumulado, -1), 2500); } }, continuacao ? CONTINUACAO_MAX_MS : TRECHO_MAX_MS);
+            ui.postDelayed(() -> { if (recAtivo && recSessao == minha) {
+                Log.i(TAG, "rec: tempo esgotado");
+                if (!continuacao) anotarPedido("o reconhecedor não terminou em " + (TRECHO_MAX_MS / 1000) + " s (" + recParciais + " pedaços de texto): fechei");
+                try { sr.stopListening(); } catch (Exception e) { }
+                ui.postDelayed(() -> fimDoTrecho(minha, modo, com.josias.jarvis.cerebro.Transcricao.corrigir(recParcial), -1, continuacao), 2500); } }, continuacao ? CONTINUACAO_MAX_MS : TRECHO_MAX_MS);
             // continuação que nem abriu o microfone a tempo: fica com o que ele já tinha falado
             if (continuacao) ui.postDelayed(() -> { if (recProntoSessao != minha) acabarFala(minha, "o microfone demorou a reabrir"); }, 2500);
         } catch (Throwable e) {
@@ -787,21 +815,43 @@ public class JarvisService extends Service {
     /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */
     static final long CONTINUACAO_MAX_MS = 10_000;
 
-    /** Última sessão do reconhecedor que abriu o microfone (onReadyForSpeech). */
-    private int recProntoSessao = 0;
+    /** Última sessão do reconhecedor que abriu o microfone (onReadyForSpeech) / que ouviu ele começar a falar. */
+    private int recProntoSessao = 0, recFalouSessao = 0;
+    /** Último texto parcial da sessão aberta e quantos chegaram (para o diagnóstico e o tempo esgotado). */
+    private String recParcial = "";
+    private int recParciais = 0;
+
+    static String nomeMotor(String efetivo) {
+        return "padrao".equals(efetivo) ? "do Google (online)" : "aiai".equals(efetivo) ? "do sistema (AiAi)" : "do celular (offline)";
+    }
 
     /** Um trecho acabou (a frase fechou, ou deu erro): se ele pode estar no meio da fala, reabre o microfone um instante
      *  para ouvir o resto; se não, a fala inteira (todos os trechos juntos) vai para o cérebro. */
     private void fimDoTrecho(int sessao, String modo, String texto, int erro, boolean continuacao) {
         if (!recAtivo || recSessao != sessao) return;
         String novo = texto == null ? "" : texto.trim();
-        if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && travou(erro)) {
+        boolean ouviuSemTexto = recFalouSessao == sessao && (erro == 0 || erro == -1 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
+        if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && ouviuSemTexto) {
+            // ele falou (o reconhecedor ouviu) e não voltou texto nenhum: antes virava "Não entendi, pode repetir?"
+            // calado de causa. Troca de reconhecedor (o do celular pelo do Google online, ou o contrário) e pede de novo
+            recRetentou = true;
+            if (!"padrao".equals(srEfetivo)) localTravouEm = SystemClock.elapsedRealtime();
+            String outro = !"padrao".equals(srEfetivo) ? "padrao" : srOndeviceDisp ? "ondevice" : "padrao";
+            anotarPedido("ouvi você falar, mas o reconhecedor " + nomeMotor(srEfetivo) + " não devolveu texto (erro " + erro + "): troquei pelo " + nomeMotor(outro) + " e pedi para repetir");
+            try { if (sr != null) sr.destroy(); } catch (Exception e) { }
+            sr = null;
+            vibrarDuplo();
+            toast("Não peguei. Fala de novo.");
+            ui.postDelayed(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(outro, 0); }, 400);
+            return;
+        }
+        if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && (travou(erro) || erro == -1)) {
             // o reconhecedor falhou sem ouvir nada (fica "ocupado" depois de abrir e fechar seguido): abre de novo, e o
             // do Google (online) no lugar do local se foi o local que travou; antes a chamada sumia calada
             recRetentou = true;
             if (!"padrao".equals(srEfetivo)) localTravouEm = SystemClock.elapsedRealtime();
             String outro = "ondevice".equals(srEfetivo) || "aiai".equals(srEfetivo) ? "padrao" : modo;
-            anotarDiag("o reconhecedor falhou antes de ouvir (erro " + erro + ", " + erroRec(erro) + "): abri de novo" + ("padrao".equals(outro) && !"padrao".equals(srEfetivo) ? " com o do Google online" : ""));
+            anotarPedido("o reconhecedor falhou antes de ouvir (erro " + erro + ", " + erroRec(erro) + "): abri de novo" + ("padrao".equals(outro) && !"padrao".equals(srEfetivo) ? " com o do Google online" : ""));
             try { if (sr != null) sr.destroy(); } catch (Exception e) { }
             sr = null;
             ui.postDelayed(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(outro, 0); }, 400);
@@ -876,7 +926,7 @@ public class JarvisService extends Service {
                 if (travou(erro)) {  // não foi silêncio: o reconhecedor falhou duas vezes; avisa em vez de sumir calada
                     vibrarDuplo();
                     toast("Não consegui te ouvir: o reconhecimento de voz falhou. Chama de novo.");
-                    anotarDiag("o reconhecedor falhou de novo (erro " + erro + "): não ouvi o pedido");
+                    anotarPedido("o reconhecedor falhou de novo (erro " + erro + "): não ouvi o pedido");
                     voltarAEscutarJa();
                     return;
                 }

@@ -822,7 +822,7 @@ public class ConfiguracaoActivity extends Activity {
         Button copiar = botao("Copiar diagnóstico", false);
         copiar.setOnClickListener(v -> {
             JarvisService s = JarvisService.instancia;
-            String t = (s == null ? "serviço desligado" : s.estadoChamada() + "\n" + s.diagnostico(40));
+            String t = (s == null ? "serviço desligado" : s.estadoChamada() + "\n" + s.diagnosticoCompleto());
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico d" + Identidade.oNome(), t));
             android.widget.Toast.makeText(this, "Diagnóstico copiado. Cole na conversa com o Claude.", android.widget.Toast.LENGTH_SHORT).show();
@@ -849,6 +849,13 @@ public class ConfiguracaoActivity extends Activity {
         });
         c.addView(salvar, cheio(dp(8)));
         c.addView(avisoEspera, cheio(dp(4)));
+        Switch online = new Switch(this);
+        online.setText("Entender o pedido pelo Google online (em vez do reconhecimento do celular)");
+        online.setTextColor(TEXTO);
+        online.setTextSize(15);
+        online.setChecked("padrao".equals(jp.getString("rec", "ondevice")));
+        online.setOnCheckedChangeListener((b, v) -> jp.edit().putString("rec", v ? "padrao" : "ondevice").apply());
+        c.addView(online, cheio(dp(10)));
         Switch cortar = new Switch(this);
         cortar.setText("Parar de falar quando eu digo \"" + Identidade.nome() + "\" no meio da fala");
         cortar.setTextColor(TEXTO);
