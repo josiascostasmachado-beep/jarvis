@@ -194,7 +194,10 @@ public class PalavraAtivacao {
     public volatile long cpuNs = 0;
     public volatile float menorDist = 9f;
 
-    private volatile float pisoSalvo = 0;  // ruído de fundo da última escuta (a escuta desliga e religa a cada pedido)
+    private volatile float pisoSalvo = 0;
+    private long ultimoLongo = 0;
+    private float capRms = 0;
+    private int capRmsN = 0;  // ruído de fundo da última escuta (a escuta desliga e religa a cada pedido)
 
     private void laco() {
         short[] c = new short[CHUNK];
@@ -236,7 +239,7 @@ public class PalavraAtivacao {
                 if (ncap + CHUNK <= cap.length) { System.arraycopy(c, 0, cap, ncap, CHUNK); ncap += CHUNK; }
                 tch++;
                 if (forte) {
-                    lastV = tch; silG = 0;
+                    lastV = tch; silG = 0; capRms += rms; capRmsN++;
                     int cz = 0; for (int i = 1; i < CHUNK; i++) if ((c[i] >= 0) != (c[i - 1] >= 0)) cz++;
                     zsum += cz / (double) (CHUNK - 1); zn++;
                 } else silG++;
@@ -246,10 +249,22 @@ public class PalavraAtivacao {
                     float dur = lastV * 0.02f, z = zn > 0 ? (float) (zsum / zn) : 0f;
                     ultDur = dur; ultZcr = z;
                     boolean okDur = dur >= durMin && dur <= durMax, okEsp = z >= zcrMin && z <= zcrMax;
-                    if (!okDur || !okEsp) anotar(String.format(java.util.Locale.ROOT, "som de %.1f s (timbre %.2f): ignorado, %s", dur, z,
+                    // som comprido: ou ele falou "Safira, abre..." sem pausa, ou tem barulho/música constante. Confere o
+                    // começo (o nome vem primeiro) em vez de descartar; antes toda chamada com música no fundo sumia
+                    boolean confereComeco = longo && okEsp;
+                    if (longo) {
+                        if (agora - ultimoLongo < 15_000 && capRmsN > 0) {  // dois seguidos: é o ambiente, sobe o piso até ele
+                            float novo = (capRms / capRmsN) / vadFator * 1.15f;
+                            if (novo > piso) { piso = novo; pisoSalvo = piso; anotar("barulho constante no fundo: subi o volume mínimo para ouvir o nome"); }
+                        }
+                        ultimoLongo = agora;
+                    }
+                    capRms = 0; capRmsN = 0;
+                    if ((!okDur || !okEsp) && !confereComeco) anotar(String.format(java.util.Locale.ROOT, "som de %.1f s (timbre %.2f): ignorado, %s", dur, z,
                             !okDur ? (dur < durMin ? "curto demais" : "longo demais (diga só o nome e espere vibrar)") : "timbre fora da faixa"));
-                    if (okDur && okEsp) {
+                    if (okDur && okEsp || confereComeco) {
                         passouGate++;
+                        if (confereComeco) { rejeitando = true; silG = 0; }  // o resto do som não é chamada nova
                         long t0 = System.nanoTime();
                         resetarPipeline(); seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
                         short[] blk = new short[QUADRO];

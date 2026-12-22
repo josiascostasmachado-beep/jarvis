@@ -692,6 +692,8 @@ public class JarvisService extends Service {
     private int recContinuacoes = 0;
     /** Já reabriu uma vez nesta fala porque o reconhecedor falhou antes de ouvir (ocupado, desconectou...). */
     private boolean recRetentou = false;
+    /** Na conversa seguida, já reabriu uma vez esperando ele começar a responder. */
+    private boolean recEsperouMais = false;
     /** Quando o reconhecedor local (no celular) travou por último; por 2 h a escuta usa o do Google online. */
     private long localTravouEm = 0;
     static final long LOCAL_PAUSA_MS = 2 * 60 * 60_000;  // 2 h
@@ -715,6 +717,7 @@ public class JarvisService extends Service {
         recAcumulado = "";
         recContinuacoes = 0;
         recRetentou = false;
+        recEsperouMais = false;
         abaixarMidia(true);
         boolean localTravado = localTravouEm > 0 && SystemClock.elapsedRealtime() - localTravouEm < LOCAL_PAUSA_MS;
         abrirReconhecedor(localTravado && !"padrao".equals(modo) ? "padrao" : modo, 0);  // o local travou há pouco: usa o do Google
@@ -774,7 +777,16 @@ public class JarvisService extends Service {
                     // som que não vira nenhuma palavra (barulho, música, a própria voz dela): o reconhecedor segurava
                     // até 8 s; fala de verdade dá o primeiro pedaço de texto em menos de 1 s
                     ui.postDelayed(() -> {
-                        if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
+                        // com voz contínua (ele está falando e a primeira palavra só atrasou) espera até o dobro
+                        if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha && med.temMedida() && med.falou()) {
+                            ui.postDelayed(() -> {
+                                if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
+                                    fechouCedo = true;
+                                    anotarPedido("ouvi voz, mas nenhuma palavra em " + (2 * SOM_SEM_PALAVRA_MS / 1000) + " s: fechei");
+                                    try { if (sr != null) sr.stopListening(); } catch (Exception e) { }
+                                }
+                            }, SOM_SEM_PALAVRA_MS);
+                        } else if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
                             fechouCedo = true;
                             anotarPedido("ouvi som, mas nenhuma palavra em " + (SOM_SEM_PALAVRA_MS / 1000) + " s: fechei");
                             try { if (sr != null) sr.stopListening(); } catch (Exception e) { }
@@ -872,6 +884,8 @@ public class JarvisService extends Service {
     static final long TRECHO_MAX_MS = 20_000;
     /** Começou a "ouvir fala" e nenhuma palavra veio nesse tempo: é barulho, fecha. */
     static final long SOM_SEM_PALAVRA_MS = 3_000;
+    /** Depois de ela terminar, quanto até a escuta do nome voltar (eram 3 s: chamadas nesse meio se perdiam). */
+    static final long VOLTA_A_ESCUTAR_MS = 600;
     /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */
     static final long CONTINUACAO_MAX_MS = 10_000;
 
@@ -894,6 +908,16 @@ public class JarvisService extends Service {
         String novo = texto == null ? "" : texto.trim();
         // só depois de ele chamar pelo nome: na conversa seguida (ela acabou de falar), som sem palavra é barulho
         // e a conversa termina calada, sem "Não peguei"
+        if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && seguindo > 0 && !recEsperouMais
+                && erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT && recFalouSessao != sessao) {
+            // conversa seguida e ele ainda não começou a responder (o Google desiste em ~5 s): espera mais uma vez
+            recEsperouMais = true;
+            anotarPedido("conversa seguida: você ainda não tinha falado; continuei ouvindo");
+            try { if (sr != null) sr.destroy(); } catch (Exception e) { }
+            sr = null;
+            ui.postDelayed(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(modo, 0); }, 150);
+            return;
+        }
         boolean ouviuSemTexto = seguindo == 0 && recFalouSessao == sessao && (erro == 0 || erro == -1 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
         if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && ouviuSemTexto) {
             // ele falou (o reconhecedor ouviu) e não voltou texto nenhum: antes virava "Não entendi, pode repetir?"
@@ -1740,9 +1764,9 @@ public class JarvisService extends Service {
             }
             if (aguardandoPython) {
                 houveEstadoPython = true;
-                if ("espera".equals(nome)) {  // terminou: volta a escutar depois de 3 s
+                if ("espera".equals(nome)) {  // terminou: volta a escutar o nome logo (a fala dela já acabou)
                     aguardandoPython = false;
-                    ui.postDelayed(this::tentarEscuta, 3000);
+                    ui.postDelayed(this::tentarEscuta, VOLTA_A_ESCUTAR_MS);
                 }
             } else if ("espera".equals(nome)) {  // sem ativação em curso: volta já
                 ui.post(this::tentarEscuta);
