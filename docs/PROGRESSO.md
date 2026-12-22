@@ -9,7 +9,7 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 ### Início do serviço e crashes
 - [ ] R1 `JarvisService.onCreate`: chamar `startForeground` antes do trabalho pesado (risco de `ForegroundServiceDidNotStartInTimeException`) e proteger o fallback SPECIAL_USE (hoje pode lançar de dentro do catch); só gravar `ligado=true` se o foreground subiu.
 - [ ] R2 Thread "carregar-modelos" e `tentarEscuta` sem checar se o serviço ainda existe (microfone aberto em serviço morto); `palavra` sem `volatile`; `onDestroy` sem `sr.destroy()` nem soltar foco de áudio.
-- [ ] R3 `JarvisNotificacoes`: `RejectedExecutionException` após `shutdown`, sem `requestRebind` quando o listener cai (HyperOS), `commit()` na thread principal.
+- [x] R3 `JarvisNotificacoes`: `RejectedExecutionException` após `shutdown`, sem `requestRebind` quando o listener cai (HyperOS), `commit()` na thread principal.
 - [ ] R4 `ChatActivity`: o laço `olhar` volta depois do `onPause` (bateria); limpar o Handler no `onDestroy`.
 - [ ] R5 `JarvisAcessibilidade`: `conferirTela` na thread principal sem limite de nós; limpar Handler em `onUnbind`/`onDestroy`.
 

@@ -42,16 +42,21 @@ public class JarvisNotificacoes extends NotificationListenerService {
         Notificacoes.definirResposta(resposta);
         // o que chegou enquanto o leitor estava desligado e ainda está na barra
         List<JSONObject> pendentes = atuais();
-        gravador.execute(() -> gravar(pendentes));
+        executar(() -> gravar(pendentes));
     }
 
     @Override public void onListenerDisconnected() {
         Notificacoes.definir(null);
         Notificacoes.definirResposta(null);
         super.onListenerDisconnected();
+        // o HyperOS derruba o leitor com frequência: pede ao Android para reconectar (vale se o acesso ainda está ligado)
+        try { requestRebind(new android.content.ComponentName(this, JarvisNotificacoes.class)); }
+        catch (RuntimeException e) { Log.w("JarvisNotif", "religar o leitor: " + e); }
     }
 
     @Override public void onDestroy() {
+        Notificacoes.definir(null);
+        Notificacoes.definirResposta(null);
         gravador.shutdown();
         super.onDestroy();
     }
@@ -60,7 +65,12 @@ public class JarvisNotificacoes extends NotificationListenerService {
         if (s == null) return;
         try { ordemDoClaude(s); } catch (RuntimeException e) { Log.w("JarvisNotif", "ordem do Claude: " + e); }
         List<JSONObject> itens = extrair(s);
-        if (!itens.isEmpty()) gravador.execute(() -> gravar(itens));
+        if (!itens.isEmpty()) executar(() -> gravar(itens));
+    }
+
+    /** Agenda a gravação; depois do onDestroy o executor está fechado e um aviso atrasado não pode derrubar o app. */
+    private void executar(Runnable r) {
+        try { gravador.execute(r); } catch (java.util.concurrent.RejectedExecutionException e) { Log.w("JarvisNotif", "leitor já fechado, aviso descartado"); }
     }
 
     private static void gravar(List<JSONObject> itens) {
