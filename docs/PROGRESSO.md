@@ -43,7 +43,7 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 
 ## 2. Segurança
 - [~] S1 Chave da API cifrada no Keystore: PR 69 (`claude/chave-api-cifrada`), cobre a chave ativa e os perfis.
-- [ ] S2 `Provedor`: `setInstanceFollowRedirects(false)` (chave em cabeçalho/URL num redirecionamento); remover a chave das mensagens de erro (SSLException/UnknownHost chegam ao chat).
+- [x] S2 `Provedor`: `setInstanceFollowRedirects(false)` (chave em cabeçalho/URL num redirecionamento); remover a chave das mensagens de erro (SSLException/UnknownHost chegam ao chat).
 - [ ] S3 `Armazem.importarZip` sem limite de tamanho (zip bomb derruba o app).
 - [ ] S4 Rota `/api` devolve a chave em claro (depende do S1; remover o campo se o Python legado não usar).
 - [ ] S5 `Tarefas.java:216` grava o texto do passo no log; `Cerebro` e `registrarErro` gravam exceções completas.
