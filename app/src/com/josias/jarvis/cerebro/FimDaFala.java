@@ -14,9 +14,9 @@ public final class FimDaFala {
     private FimDaFala() { }
 
     /** Espera padrão depois que o reconhecedor fecha a frase (ms). 0 desliga (volta ao jeito antigo). */
-    public static final long JANELA_PADRAO_MS = 1000;
+    public static final long JANELA_PADRAO_MS = 700;
     /** Tempo a mais quando a frase parece cortada no meio. */
-    public static final long EXTRA_INCOMPLETA_MS = 1500;
+    public static final long EXTRA_INCOMPLETA_MS = 1200;
     /** Limites do valor que ele escreve no cartão. */
     public static final long JANELA_MAX_MS = 5000;
     /** Quantas vezes seguidas o microfone reabre numa mesma fala (trava para não ficar ouvindo para sempre). */
@@ -63,6 +63,44 @@ public final class FimDaFala {
             long v = Long.parseLong(t);
             return v < 0 || v > JANELA_MAX_MS ? null : v;
         } catch (NumberFormatException e) { return null; }
+    }
+
+    /** Mede, pelo volume que o reconhecedor informa (onRmsChanged, em dB), se ele está falando e há quanto tempo
+     *  calou. Serve para fechar o pedido assim que ele para (o reconhecedor do Google online às vezes segura vários
+     *  segundos) e para não contar barulho curto como "voltou a falar". Sem eventos de volume, não decide nada. */
+    public static final class Medidor {
+        /** Silêncio depois da fala que fecha o pedido; mais se a frase parece cortada no meio. */
+        public static final long SILENCIO_FIM_MS = 900, SILENCIO_FIM_INCOMPLETA_MS = 1800;
+        /** Voz contínua mínima para contar como fala (e não estalo ou barulho). */
+        public static final long VOZ_MIN_MS = 250;
+        private float piso = Float.NaN;
+        private int n = 0;
+        private long ultimaVoz = -1, inicioVoz = -1;
+        private boolean falou = false;
+
+        public void rms(float db, long agora) {
+            n++;
+            if (Float.isNaN(piso) || db < piso) piso = db;
+            else piso = Math.min(piso + 0.02f, db);  // sobe devagar: barulho de fundo constante vira o novo piso
+            boolean voz = db >= Math.max(piso + 3f, 1.5f);
+            if (voz) {
+                if (inicioVoz < 0) inicioVoz = agora;
+                ultimaVoz = agora;
+                if (agora - inicioVoz >= VOZ_MIN_MS) falou = true;
+            } else if (ultimaVoz < 0 || agora - ultimaVoz > 300) inicioVoz = -1;
+        }
+
+        /** Houve voz contínua (não só um estalo). */
+        public boolean falou() { return falou; }
+
+        /** Já chegaram eventos de volume suficientes para decidir. */
+        public boolean temMedida() { return n >= 5; }
+
+        /** Ele falou, já tem texto e está calado há tempo bastante: pode fechar o pedido. */
+        public boolean acabou(long agora, String parcial) {
+            if (!falou || !temMedida() || ultimaVoz < 0 || parcial == null || parcial.trim().isEmpty()) return false;
+            return agora - ultimaVoz >= (pareceIncompleta(parcial) ? SILENCIO_FIM_INCOMPLETA_MS : SILENCIO_FIM_MS);
+        }
     }
 
     /** A fala dela tem o nome de chamada (o dela, "Safira" ou "Jarvis")? Aí o detector ouviria ela mesma. */
