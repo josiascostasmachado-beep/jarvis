@@ -80,7 +80,8 @@ public final class Cerebro {
 
     /** "Jarvis, para": a fala é só um pedido para parar (e não outro comando)? */
     private static final Pattern PARAR_AGENTE = Pattern.compile(
-            "^(?:" + NOMES + "\\s+)?(?:para|pare|parar|chega|cancela|cancele|stop|interrompe|interrompa|aborta|pode parar)(?:\\s+(?:tudo|isso|agora|ai|ja|por favor))*$");
+            "^(?:" + NOMES + "\\s+)?(?:(?:nao|ei|opa|ja|chega)\\s+)?(?:" + NOMES + "\\s+)?(?:para|pare|parar|chega|cancela|cancele|cancelar|stop|interrompe|interrompa|aborta|pode parar|deixa|deixa pra la|esquece)"
+            + "(?:\\s+(?:tudo|isso|agora|ai|ja|por favor|com isso|de mexer|de fazer isso|" + NOMES + "))*$");
 
     public static boolean ehParar(String fala) { return PARAR_AGENTE.matcher(Texto.normalizar(fala == null ? "" : fala)).find(); }
 
