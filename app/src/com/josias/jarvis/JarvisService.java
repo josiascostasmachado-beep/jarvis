@@ -2135,11 +2135,14 @@ public class JarvisService extends Service {
     private final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(MAX_CONEXOES);
 
     /** Lê uma linha com teto de tamanho e prazo total de leitura (contra linhas enormes e conexões que pingam devagar). */
-    private static String lerLinha(BufferedReader in, int max, long prazo) throws IOException {
+    /** Relógio dos prazos de leitura (o teste troca, porque o SystemClock não roda fora do celular). */
+    static java.util.function.LongSupplier relogio = SystemClock::elapsedRealtime;
+
+    static String lerLinha(BufferedReader in, int max, long prazo) throws IOException {
         StringBuilder sb = new StringBuilder();
         int c;
         while ((c = in.read()) != -1) {
-            if (SystemClock.elapsedRealtime() > prazo) throw new java.net.SocketTimeoutException("leitura lenta");
+            if (relogio.getAsLong() > prazo) throw new java.net.SocketTimeoutException("leitura lenta");
             if (c == '\n') { int n = sb.length(); if (n > 0 && sb.charAt(n - 1) == '\r') sb.setLength(n - 1); return sb.toString(); }
             if (sb.length() >= max) throw new IOException("linha maior que " + max);
             sb.append((char) c);
@@ -2173,10 +2176,12 @@ public class JarvisService extends Service {
         try { return URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
     }
 
-    private boolean tokenOk(String dado) {
-        String t = token;
-        if (t == null || t.length() < 16 || dado == null) return false;
-        return MessageDigest.isEqual(t.getBytes(StandardCharsets.UTF_8), dado.getBytes(StandardCharsets.UTF_8));
+    private boolean tokenOk(String dado) { return tokenConfere(token, dado); }
+
+    /** O token do cliente local bate com o do serviço? Token curto (menos de 16) ou ausente nunca vale; comparação em tempo constante. */
+    static boolean tokenConfere(String esperado, String dado) {
+        if (esperado == null || esperado.length() < 16 || dado == null) return false;
+        return MessageDigest.isEqual(esperado.getBytes(StandardCharsets.UTF_8), dado.getBytes(StandardCharsets.UTF_8));
     }
 
     private final ThreadLocal<BufferedReader> leitorAtual = new ThreadLocal<>();
