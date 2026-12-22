@@ -55,7 +55,24 @@ public final class Conversa {
     /** Com as lembranças da Safira sobre o assunto (a pergunta e a anterior) no sistema; menos lembranças quando quem
      *  vai responder é o modelo do celular. O histórico recente vai inteiro, com a hora, e o mais antigo vai como resumo
      *  ({@link Historico}): é a memória dela da conversa. */
-    public static List<JSONObject> mensagens(String pergunta, boolean complexa) {
+    public static List<JSONObject> mensagens(String pergunta, boolean complexa) { return mensagens(pergunta, complexa, null); }
+
+    /** {@code aviso}: nota do app que vai antes da mensagem atual (por exemplo, se ela pode mexer no celular agora). */
+    public static List<JSONObject> mensagens(String pergunta, boolean complexa, String aviso) {
+        List<JSONObject> out = mensagensSemAviso(pergunta, complexa);
+        return comAviso(out, aviso);
+    }
+
+    /** Põe o aviso antes do conteúdo da última mensagem (a dele). */
+    static List<JSONObject> comAviso(List<JSONObject> out, String aviso) {
+        if (aviso == null || aviso.isEmpty() || out.isEmpty()) return out;
+        JSONObject ultima = out.get(out.size() - 1);
+        try { ultima.put("content", aviso + "\n" + ultima.optString("content")); }
+        catch (org.json.JSONException e) { throw new IllegalStateException(e); }
+        return out;
+    }
+
+    private static List<JSONObject> mensagensSemAviso(String pergunta, boolean complexa) {
         long agora = System.currentTimeMillis();
         List<Memoria.Troca> todas = Memoria.trocas(Historico.LER_MAX);
         String assunto = pergunta + (todas.isEmpty() ? "" : "\n" + todas.get(todas.size() - 1).pergunta);

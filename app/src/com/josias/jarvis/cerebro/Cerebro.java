@@ -32,7 +32,7 @@ public final class Cerebro {
     static final String ABRI = "Pronto, abri.";
     static final String BLOQUEADO = "O celular está bloqueado. Desbloqueia e me pede de novo.";
     /** A conversa marcou [tela:...] mas ele não pediu nada: ela não mexe no celular. */
-    static final String SEM_PEDIDO = "Não mexi no celular porque não entendi isso como pedido. Se quiser, é só pedir, ou dizer que eu posso mexer.";
+    static final String SEM_PEDIDO = "Quer que eu faça isso agora no celular? É só dizer \"pode\".";
 
     private static final Pattern NOME_APP = Pattern.compile("\\babr(?:e|i|a|ir)\\b\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern CORTESIA = Pattern.compile("(?:[\\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -202,16 +202,25 @@ public final class Cerebro {
         if (doLembrete != null) return lembrar(texto, "lembrete", lembreteFeito(doLembrete));
         Router.Rota rota = Router.classificar(texto);
         if (rota.nome.startsWith("acao:")) return lembrar(texto, rota.nome, executarAcao(rota, texto));
-        String resposta = conversar(texto, rota.complexa);
+        long agora = System.currentTimeMillis();
+        boolean podeAgir = marcaValida(origem, texto);
+        // o "pode" dele logo depois da oferta dela: vale a ação oferecida, mesmo se a conversa não marcar de novo
+        String oferecida = Oferta.ehConfirmacao(texto) ? Oferta.pendente(agora) : null;
+        String resposta = conversar(texto, rota.complexa, podeAgir ? Oferta.AVISO_COM_ACAO : Oferta.AVISO_SEM_ACAO);
         if (resposta == null) return AVISO_DEMOROU;
         String tela = telaPedida;
         telaPedida = null;
+        if (tela == null && oferecida != null) tela = oferecida;
+        if (tela != null && podeAgir) Oferta.limpar();
+        else if (!Oferta.ehConfirmacao(texto)) Oferta.limpar();
         if (tela != null) {
             // a marca [tela:...] só vale com pedido dele nesta mensagem: conversa, opinião ou gosto não vira ação no celular
             // (nem uma ação antiga do histórico). As rotinas que ele criou continuam podendo.
-            if (marcaValida(origem, texto)) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
+            if (podeAgir) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
             else {
-                Log.i(TAG, "marca [tela:] sem pedido, ignorada: " + Texto.cortar(tela, 80));
+                // não faz sem pedido, mas pergunta (nunca "vou abrir" e depois nada): o "pode" dele faz esta ação
+                Log.i(TAG, "marca [tela:] sem pedido, vira pergunta: " + Texto.cortar(tela, 80));
+                Oferta.guardar(tela, agora);
                 if (porVoz) { amb.estado("falando"); amb.falar(SEM_PEDIDO); }
                 resposta = (resposta + " " + SEM_PEDIDO).trim();
             }
@@ -224,7 +233,7 @@ public final class Cerebro {
 
     /** A marca [tela:...] da conversa vale (ela mexe no celular)? Só com pedido dele nesta mensagem, ou numa rotina que ele criou. */
     static boolean marcaValida(String origem, String texto) {
-        return "rotina".equals(origem) || Router.pedeAcao(texto) || Permissao.autorizadoAgora(texto);
+        return "rotina".equals(origem) || Router.pedeAcao(texto) || Permissao.autorizadoAgora(texto) || Oferta.confirmaAgora(texto);
     }
 
     /** A conversa terminou com [tela:pedido]: o agente de tela faz (nunca com o celular bloqueado). Na voz, fala o
@@ -399,7 +408,10 @@ public final class Cerebro {
     /** O pedido da marca [tela:...] da última conversa: ela disse que ia mexer no celular. */
     private volatile String telaPedida;
 
-    private String conversar(String texto, boolean complexa) {
+    private String conversar(String texto, boolean complexa) { return conversar(texto, complexa, null); }
+
+    /** {@code aviso}: diz a ela se esta mensagem pode virar ação no celular (vai junto da mensagem, não fica no histórico). */
+    private String conversar(String texto, boolean complexa, String aviso) {
         telaPedida = null;
         BlockingQueue<Object> fila = new LinkedBlockingQueue<>();
         Thread gerador = new Thread(() -> {
@@ -407,7 +419,7 @@ public final class Cerebro {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
                 // ordem do Claude: ela sabe de quem é e que "aqui" é a conversa com o Claude, para onde a resposta vai
                 String pergunta = CANAL_CLAUDE.equals(canal) ? OrdensClaude.comContexto(texto) : texto;
-                telaPedida = Conversa.stream(Conversa.mensagens(pergunta, complexa), complexa, f::add);
+                telaPedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
                 f.fim();
             } catch (Throwable t) {
                 Log.w(TAG, "conversa: " + t);

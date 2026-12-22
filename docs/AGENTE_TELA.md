@@ -56,6 +56,7 @@ O que **faltava**: encadear passos. Cada comando de tela era isolado, sem o mode
 - O roteador (`Router.pedido`) só manda para abrir app, Netflix, mídia, wi-fi e hora quando a fala **começa** com um verbo dirigido à Safira ("abre…", "pode abrir…", "quero que você…", "quero continuar…"). No meio de uma frase de conversa ("ver a série tem um peso redobrado", "o próximo episódio foi foda", "eu abri a porta") não é comando.
 - A marca `[tela:…]` da conversa só roda o agente se a mensagem atual tiver um pedido (`Router.pedeAcao`); senão ela responde "Não mexi no celular, você não pediu". Rotinas criadas por ele continuam podendo.
 - O histórico diz o que cada comando fez ("abriu a Netflix para continuar a série"), e o prompt manda contar a verdade sobre o que fez e nunca repetir uma ação antiga como pedido novo.
+- Oferta e "pode" (`Oferta.java`): quando ela quer agir sem pedido, pergunta ("Quer que eu faça isso agora no celular?") em vez de dizer "vou abrir" e não fazer. Um sim curto logo depois ("por favor pode fazer isso", "sim, faz", "pode") conta como pedido daquela ação por até 10 min. Antes de cada resposta o app avisa se esta mensagem pode virar ação, para ela não prometer o que não vai fazer nem dizer que não consegue mexer.
 - Testes: `TesteIntencao` (no `teste_caixa.sh`).
 
 ## 2d. Caminhos aprendidos (aprende com a primeira vez)

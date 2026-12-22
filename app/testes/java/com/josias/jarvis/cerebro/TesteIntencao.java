@@ -10,6 +10,49 @@ public class TesteIntencao {
 
     static final String CONVERSA = "modelo:1_5b";
 
+    /** Caso real (22/12): ela ofereceu abrir a playlist e "por favor pode fazer isso" não contava como pedido; e dizia
+     *  "Vou abrir..." e logo depois "Não mexi no celular". */
+    static void oferta() {
+        String[] sim = {"por favor pode fazer isso", "sim, faz", "pode", "Safira, pode sim", "bora", "faz isso por favor", "pode abrir",
+                "isso, pode colocar", "claro", "ok, manda"};
+        for (String t : sim) confere(Oferta.ehConfirmacao(t), "sim curto: " + t);
+        String[] nao = {"perfeito Muito obrigado", "não, deixa", "pode esperar", "isso é verdade", "minha playlist de rock",
+                "pode ser que eu goste mais da série", "depois você faz", "gosto de tudo nele"};
+        for (String t : nao) confere(!Oferta.ehConfirmacao(t), "não é sim curto: " + t);
+
+        long agora = 1_800_000_000_000L, min = 60_000L;
+        java.util.List<Memoria.Troca> h = new java.util.ArrayList<>();
+        h.add(new Memoria.Troca("minha playlist de rock", "Adoro! " + Cerebro.SEM_PEDIDO, agora - min, "api:Luna"));
+        confere(Oferta.confirma("por favor pode fazer isso", h, agora), "\"pode fazer isso\" depois da pergunta dela vale como pedido");
+        confere(!Oferta.confirma("perfeito Muito obrigado", h, agora), "agradecer não é pedido");
+        java.util.List<Memoria.Troca> oferece = new java.util.ArrayList<>();
+        oferece.add(new Memoria.Troca("minha playlist de rock", "Quer que eu coloque tua playlist de rock no YouTube Music?", agora - min, "api:Luna"));
+        confere(Oferta.confirma("sim, faz", oferece, agora), "sim depois de \"quer que eu coloque\"");
+        java.util.List<Memoria.Troca> velha = new java.util.ArrayList<>();
+        velha.add(new Memoria.Troca("minha playlist de rock", "Quer que eu coloque tua playlist?", agora - 20 * min, "api:Luna"));
+        confere(!Oferta.confirma("pode", velha, agora), "oferta de 20 min atrás não vale");
+        java.util.List<Memoria.Troca> conversa = new java.util.ArrayList<>();
+        conversa.add(new Memoria.Troca("gosto de tudo nele", "Evangelion é isso: gente quebrada tentando salvar algo.", agora - min, "api:Luna"));
+        confere(!Oferta.confirma("pode", conversa, agora), "\"pode\" sem oferta dela não vira ação");
+
+        Oferta.guardar("abrir o YouTube Music no Brave e tocar a playlist de rock", agora);
+        confere(Oferta.confirma("por favor pode fazer isso", null, agora + min), "oferta guardada vale para o sim seguinte");
+        confere(Oferta.pendente(agora + 11 * min) == null, "oferta guardada expira em 10 min");
+        Oferta.limpar();
+        confere(Oferta.pendente(agora) == null, "limpar tira a oferta");
+
+        confere(Cerebro.SEM_PEDIDO.trim().endsWith("\"pode\".") && Cerebro.SEM_PEDIDO.startsWith("Quer que eu")
+                && !Cerebro.SEM_PEDIDO.contains("Não mexi"), "sem pedido ela pergunta, não diz que não mexeu: " + Cerebro.SEM_PEDIDO);
+        confere(Oferta.falaDeAcao(Cerebro.SEM_PEDIDO), "a pergunta dela conta como oferta");
+        confere(Oferta.AVISO_SEM_ACAO.contains("não diga que vai") && Oferta.AVISO_COM_ACAO.contains("não diga que não consegue"),
+                "o aviso do app diz se ela pode agir agora");
+        java.util.List<org.json.JSONObject> ms = new java.util.ArrayList<>();
+        ms.add(Conversa.msg("system", "s"));
+        ms.add(Conversa.msg("user", "minha playlist de rock"));
+        Conversa.comAviso(ms, Oferta.AVISO_SEM_ACAO);
+        confere(ms.get(1).optString("content").equals(Oferta.AVISO_SEM_ACAO + "\nminha playlist de rock"), "o aviso vai antes da mensagem dele");
+    }
+
     public static void main(String[] a) {
         String[][] casos = {
                 // a conversa do print: nenhuma vira ação
@@ -92,6 +135,8 @@ public class TesteIntencao {
         confere(instr.contains("aconteceu de verdade") && instr.contains("nunca um pedido novo"), "não nega o que fez nem repete ação antiga");
         confere(Personalidade.MARCA.contains("só citado não é pedido") && Personalidade.MARCA.contains("Na dúvida, pergunte"),
                 "o prompt só pede [tela:] com pedido claro");
+
+        oferta();
 
         System.out.println(falhas == 0 ? "TesteIntencao: tudo certo" : "TesteIntencao: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
