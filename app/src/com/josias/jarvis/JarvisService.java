@@ -741,13 +741,21 @@ public class JarvisService extends Service {
             if (!SpeechRecognizer.isRecognitionAvailable(this) && !srOndeviceDisp) anotarDiag("o celular não tem reconhecedor de voz (instale/ative o app Google)");
             sr.setRecognitionListener(new RecognitionListener() {
                 String parcial = "";
-                boolean falou = false;
+                boolean falou = false, fechouCedo = false;
+                final com.josias.jarvis.cerebro.FimDaFala.Medidor med = new com.josias.jarvis.cerebro.FimDaFala.Medidor();
+                /** Voltou a falar de verdade: texto novo, ou voz contínua pelo volume (só o "começou" do reconhecedor
+                 *  dispara com barulho e segurava a escuta até o tempo esgotar). Sem medida de volume, vale o "começou". */
+                boolean voltou() { return !parcial.isEmpty() || (med.temMedida() ? med.falou() : falou); }
                 public void onReadyForSpeech(Bundle b) {
                     recProntoSessao = minha;
                     if (!continuacao) tPronto = System.currentTimeMillis();
                     Log.i(TAG, "rec(" + modo + (continuacao ? ", continuação" : "") + ") pronto +" + (SystemClock.elapsedRealtime() - t0) + " ms");
                     if (!continuacao) anotarPedido("microfone do pedido aberto em " + (SystemClock.elapsedRealtime() - t0) + " ms");
-                    if (continuacao) ui.postDelayed(() -> { if (!falou) acabarFala(minha, "parou de falar"); }, janela);
+                    if (continuacao) {
+                        ui.postDelayed(() -> { if (!voltou()) acabarFala(minha, "parou de falar"); }, janela);
+                        // barulho segurando a continuação sem virar texto: não espera o tempo esgotar
+                        ui.postDelayed(() -> { if (parcial.isEmpty()) acabarFala(minha, "só barulho depois da pausa"); }, janela + 2000);
+                    }
                 }
                 public void onBeginningOfSpeech() {
                     falou = true;
@@ -755,7 +763,18 @@ public class JarvisService extends Service {
                     if (!continuacao) { tIniFala = System.currentTimeMillis(); anotarPedido("ouvi você começar a falar"); }
                     Log.i(TAG, continuacao ? "rec: ele voltou a falar" : "rec fala começou");
                 }
-                public void onRmsChanged(float v) { }
+                public void onRmsChanged(float v) {
+                    long agora = SystemClock.elapsedRealtime();
+                    med.rms(v, agora);
+                    // ele calou e o texto já veio: fecha agora, sem esperar o silêncio longo do reconhecedor
+                    if (!fechouCedo && recAtivo && recSessao == minha && med.acabou(agora, parcial)) {
+                        fechouCedo = true;
+                        recFechouCedoSessao = minha;
+                        Log.i(TAG, "rec: silêncio depois da fala, fechei o pedido");
+                        anotarPedido("você parou de falar (silêncio pelo volume): fechei o pedido sem esperar o reconhecedor");
+                        try { if (sr != null) sr.stopListening(); } catch (Exception e) { }
+                    }
+                }
                 public void onBufferReceived(byte[] b) { }
                 public void onEndOfSpeech() {
                     srFimFalaMs = System.currentTimeMillis(); Log.i(TAG, "rec fim da fala");
@@ -817,6 +836,8 @@ public class JarvisService extends Service {
 
     /** Última sessão do reconhecedor que abriu o microfone (onReadyForSpeech) / que ouviu ele começar a falar. */
     private int recProntoSessao = 0, recFalouSessao = 0;
+    /** Sessão que o app fechou por ter medido o silêncio depois da fala: aí não reabre para esperar mais. */
+    private int recFechouCedoSessao = 0;
     /** Último texto parcial da sessão aberta e quantos chegaram (para o diagnóstico e o tempo esgotado). */
     private String recParcial = "";
     private int recParciais = 0;
@@ -861,6 +882,7 @@ public class JarvisService extends Service {
         long janela = com.josias.jarvis.cerebro.FimDaFala.janela(total, esperaFalaMs());
         boolean errou = !(erro == 0 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
         boolean continuar = !novo.isEmpty() && janela > 0 && !errou && !agenteAtivo && !escutaDeParada
+                && recFechouCedoSessao != sessao  // o silêncio já foi medido: ele terminou
                 && recContinuacoes < com.josias.jarvis.cerebro.FimDaFala.MAX_CONTINUACOES;
         if (continuacao && !novo.isEmpty()) {
             Log.i(TAG, "rec: juntei o trecho; até agora: " + com.josias.jarvis.cerebro.Texto.paraLog(total, true));

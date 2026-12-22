@@ -30,8 +30,8 @@ public class TesteFimDaFala {
         igual(FimDaFala.pareceIncompleta(""), false, "vazio");
         igual(FimDaFala.pareceIncompleta(null), false, "nulo");
 
-        igual(FimDaFala.janela("abre o WhatsApp", 1000), 1000L, "janela normal");
-        igual(FimDaFala.janela("abre o WhatsApp e", 1000), 2500L, "janela maior com frase cortada");
+        igual(FimDaFala.janela("abre o WhatsApp", 700), 700L, "janela normal");
+        igual(FimDaFala.janela("abre o WhatsApp e", 700), 1900L, "janela maior com frase cortada");
         igual(FimDaFala.janela("abre o WhatsApp e", 0), 0L, "0 desliga a espera");
         igual(FimDaFala.janela("oi", 99999), 5000L, "valor alto fica no máximo");
 
@@ -80,6 +80,25 @@ public class TesteFimDaFala {
         igual(FimDaFala.temNome("Tô ouvindo, Josiazinho.", "Safira"), false, "fala sem o nome");
         igual(FimDaFala.temNome("Gosto de safiras azuis.", "Safira"), false, "\"safiras\" não é o nome");
         igual(FimDaFala.temNome(null, "Safira"), false, "nada falado");
+
+        // medidor de volume: fecha o pedido logo que ele cala, sem cortar no meio
+        FimDaFala.Medidor md = new FimDaFala.Medidor();
+        long t = 0;
+        for (int i = 0; i < 10; i++, t += 50) md.rms(-2f, t);          // silêncio
+        igual(md.falou(), false, "volume: silêncio não é fala");
+        md.rms(8f, t); t += 50; md.rms(-2f, t); t += 50;                // estalo curto
+        igual(md.falou(), false, "volume: estalo não é fala");
+        for (int i = 0; i < 30; i++, t += 50) md.rms(i % 4 == 0 ? 2f : 7f, t);  // fala (com sílabas mais baixas)
+        igual(md.falou(), true, "volume: fala contínua");
+        long fimFala = t - 50;
+        igual(md.acabou(fimFala + 500, "abre o YouTube"), false, "pausa curta não fecha");
+        for (int i = 0; i < 20; i++, t += 50) md.rms(-2f, t);
+        igual(md.acabou(fimFala + 950, "abre o YouTube"), true, "0,9 s calado fecha o pedido");
+        igual(md.acabou(fimFala + 950, "abre o YouTube e"), false, "frase cortada espera mais");
+        igual(md.acabou(fimFala + 1850, "abre o YouTube e"), true, "frase cortada fecha com 1,8 s");
+        igual(md.acabou(fimFala + 950, ""), false, "sem texto não fecha (o reconhecedor ainda não entendeu)");
+        FimDaFala.Medidor sem = new FimDaFala.Medidor();
+        igual(sem.acabou(5000, "abre o YouTube"), false, "sem eventos de volume não decide");
 
         System.out.println(falhas == 0 ? "TesteFimDaFala: tudo certo" : "TesteFimDaFala: " + falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
