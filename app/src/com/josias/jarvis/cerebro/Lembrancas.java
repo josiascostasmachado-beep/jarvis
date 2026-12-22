@@ -178,9 +178,7 @@ public final class Lembrancas {
             aviso("não consegui abrir as lembranças: " + e);
             // guarda o arquivo ilegível: a próxima gravação sobrescreveria o caderno cifrado sem volta
             try {
-                File ruim = new File(f.getPath() + ".ilegivel");
-                if (ruim.exists()) ruim.delete();
-                f.renameTo(ruim);
+                f.renameTo(new File(f.getPath() + ".ilegivel-" + System.currentTimeMillis() / 1000));  // nunca apaga o backup anterior
             } catch (Exception ignorada) { }
             return new Caderno();
         }
