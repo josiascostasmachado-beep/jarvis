@@ -61,6 +61,29 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 Alta: `Atualizacao.conferir`, `DepuracaoSemFio` (montagem dos comandos), rota HTTP/`tokenOk`/`intentUrl` do `JarvisService`, `ApiMidia`, `Clima` (JSON), `Armazem.importarZip` malicioso.
 Média: `JarvisNotificacoes`, `ControleAcessibilidade`, `Aprendizado`, `Mapas`, `Despertador`, receivers.
 
+## 6. Segunda revisão (cérebro, adb, telas) e o que ainda está aberto
+
+Feito (PR aberto): perda de dados em falha de leitura (PR 90), modelo local preso em "Baixando", aviso de versão nova mudo, instalação dupla e id de notificação repetido (PR 91), restauração da depuração na thread principal e segundo alarme na tela (PR 92).
+
+Aberto, por impacto:
+- [ ] Q1 `Cerebro.conversar`: a thread abandonada (45 s ou fala cortada) ainda grava `telaPedida` e pode disparar a ação do pedido anterior no novo; falta cancelar o stream (`LlmLocal` sem cancelamento) e dar um token por conversa.
+- [ ] Q2 `AgenteTela` TOCAR_XY: o `alvo` que o modelo escreve decide se pede confirmação; num app de dinheiro (Pix) uma imagem maliciosa pode levar a um toque sem cartão. Exigir confirmação por toque sempre que o app for de dinheiro/segurança.
+- [ ] Q3 `Desbloqueio`: com a abertura direta por voz (0,7) a falha de voz não conta erro e não há limite por hora; `aprenderVoz` mistura 15% da fala atual no perfil depois de cada acerto (quem sabe o código pode puxar o perfil). Decisão do Jorge (abaixo).
+- [ ] Q4 `ModeloLocal`: o pid do llama-server só é salvo no SDK 33+ (servidor órfão ocupa a porta 8081); servidor vivo mas travado nunca é reiniciado; HTTP 416 no download não retoma.
+- [ ] Q5 `Armazem.gravar` sem `fsync` e com tmp fixo; retorno ignorado em `Tarefas.salvar`, `Lembretes.salvar`, `Avisos.salvarConfig`, `Historico.guardarResumo`.
+- [ ] Q6 `Memoria.trocas` lê o `historico.jsonl` inteiro a cada pergunta e o arquivo nunca é aparado (lentidão e OOM em meses de uso).
+- [ ] Q7 `DepuracaoSemFio.conectar` segura a trava durante rede (até 20 s); o retry de `shell` repete comando com efeito colateral (Enter duas vezes); `ConexaoAdb` sem prazo total nem teto de memória; qualquer SSLException vira "revogado".
+- [ ] Q8 `Tarefas.checarAgora`: a rotina roda sem tempo limite com a trava `ocupado` presa (voz e texto esperam).
+- [ ] Q9 `MidiaWhatsApp.entender` segura a trava global durante a chamada de rede; `Midia.ler` usa a primeira sessão de mídia, não a que toca.
+- [ ] Q10 `Caixa.registrar` marca a notificação como vista antes de gravar (se a gravação falha, some do resumo).
+- [ ] Q11 `VozDono` não fecha a sessão ONNX anterior ao recarregar; `BolhaView` não recicla os bitmaps de brilho; `ShizukuReserva` sem `destroy` do processo remoto.
+- [ ] Q12 Código da vez do desbloqueio em texto puro nas preferências (guardar hash) e notificação heads-up com o código visível.
+- [ ] Q13 `Pattern.compile` dentro dos métodos de `Router`/`Cerebro` (CPU por fala): passar para constantes.
+- [ ] Q14 `Atualizacao.conferir` sem teste (precisa de PackageManager); `PareamentoSemFio` aceita porta acima de 65535.
+- [ ] Q15 `ConexaoAdb`: TLS confia em qualquer certificado em 127.0.0.1 (fixar o certificado do adbd no pareamento).
+
+Escuta da palavra ainda aberta: E5 (lock do `calibrar`), E7 (nome e pedido na mesma frase), E9 (silêncio de 0,9 s fecha o pedido), E11 (palavras de ligação), E12 (custo do `melhorDistancia`). Segurança: S4 (rota `/api` devolve a chave; o Python legado ainda usa) e S7 (token trocável por qualquer `start`; o Python reenvia a cada partida).
+
 ## Precisa do Jorge (só testável no Redmi Note 14 4G ou depende de decisão)
 - R1: ligar o Jarvis logo depois de reiniciar, com o celular sob carga; ver no logcat se aparece `ForegroundServiceDidNotStartInTimeException`.
 - P2/P3: negar notificações, reiniciar e ver se o aviso "toque para ligar" aparece; silenciar o canal "alarmes" e ver se o alarme ainda toca.
@@ -68,4 +91,8 @@ Média: `JarvisNotificacoes`, `ControleAcessibilidade`, `Aprendizado`, `Mapas`, 
 - E-tudo: dizer "Safira" sozinha e "Safira, que horas são", com tela apagada, com TV ligada; ver se ouve e se não corta o pedido no meio.
 - P5: decidir se o shell precisa seguir abrindo a Configuração por `am start` com `ligar`/`atualizar`.
 - Aprovar e testar os PRs 69 (voltar a APK antigo deixa a chave ilegível) e 70.
-- Etapa 6 do plano: decidir quando apagar o Python/Termux.
+- Etapa 6 do plano: decidir quando apagar o Python/Termux (isso também libera S4 e S7).
+- Q3: manter ou não a abertura direta do celular só pela voz a 0,7 (sem digitar o código)?
+- E7: "Safira, que horas são" na mesma frase hoje é rejeitado como "longo demais"; dizer só "Safira" e esperar vibrar funciona. Quer que o nome valha dentro de frase? (aumenta falso disparo com TV)
+- E9: se a escuta ainda corta o pedido numa pausa de 1 s, subir o silêncio de fim (hoje 0,9 s).
+- Alarme (PR 92): disparar um alarme com outro na tela.
