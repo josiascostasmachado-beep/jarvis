@@ -701,6 +701,7 @@ public class JarvisService extends Service {
     /** modo: "ondevice" (reconhecedor local do Google), "aiai" (Android System Intelligence explícito), "padrao" (serviço do sistema). */
     private void escutarComando(String modo) {
         if (recAtivo) return;
+        if (pedidoBloqueadoComVozPropria()) return;  // celular bloqueado: ela mesma grava, para medir a voz do pedido
         recAtivo = true;
         recAcumulado = "";
         recContinuacoes = 0;
@@ -1021,13 +1022,70 @@ public class JarvisService extends Service {
         }
     }
 
-    /** Nota da voz contra o cadastro (NaN sem cadastro ou se o modelo não carregou). */
-    private float notaDaVoz(short[] pcm) {
+    /** A voz da fala (embedding), ou null sem cadastro ou se o modelo não carregou. */
+    private float[] vozDaFala(short[] pcm) {
+        if (pcm == null || com.josias.jarvis.cerebro.Desbloqueio.voz() == null || com.josias.jarvis.cerebro.VozDono.garantir(this) != null) return null;
+        try { return com.josias.jarvis.cerebro.VozDono.embedding(pcm); }
+        catch (Exception e) { Log.w(TAG, "desbloqueio: voz não medida: " + e); return null; }
+    }
+
+    /** Nota da voz contra o cadastro (NaN sem medida). */
+    private static float nota(float[] fala) {
         float[] voz = com.josias.jarvis.cerebro.Desbloqueio.voz();
-        if (voz == null || com.josias.jarvis.cerebro.VozDono.garantir(this) != null) return Float.NaN;
-        try {
-            return com.josias.jarvis.cerebro.VozDono.cosseno(com.josias.jarvis.cerebro.VozDono.embedding(pcm), voz);
-        } catch (Exception e) { Log.w(TAG, "desbloqueio: voz não medida: " + e); return Float.NaN; }
+        return fala == null || voz == null ? Float.NaN : com.josias.jarvis.cerebro.VozDono.cosseno(fala, voz);
+    }
+
+    // a voz do último pedido gravado com o celular bloqueado (ver pedidoBloqueadoComVozPropria)
+    private volatile float[] vozPedido;
+    private volatile long vozPedidoEm;
+
+    /**
+     * Celular bloqueado e desbloqueio por voz pronto: em vez do reconhecedor do Google (que não entrega o áudio), ela
+     * mesma grava o pedido, mede a voz dele e manda o mesmo áudio para virar texto. Assim a voz é conferida no próprio
+     * pedido, sem frase extra. Devolve false para seguir pelo reconhecedor normal.
+     */
+    private boolean pedidoBloqueadoComVozPropria() {
+        if (!bloqueado || km == null || !km.isKeyguardLocked()) return false;
+        if (!com.josias.jarvis.cerebro.Desbloqueio.ativo() || !com.josias.jarvis.cerebro.Desbloqueio.diretoLigado()) return false;
+        boolean nuvem = getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("desb_nuvem", true);
+        if (Build.VERSION.SDK_INT < 33 && !nuvem) return false;  // sem como transcrever o áudio gravado
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
+        recAtivo = true;
+        final int minha = ++recSessao;
+        if (palavra != null && palavra.escutando()) palavra.parar();
+        tIniRec = System.currentTimeMillis(); tIniFala = 0;
+        anotarPedido("celular bloqueado: eu mesma gravei o pedido para medir sua voz");
+        new Thread(() -> {
+            String texto = "";
+            try {
+                short[] pcm = Gravador.gravarFala(10000, 1000, 300);
+                if (pcm != null) {
+                    tIniFala = System.currentTimeMillis();  // houve fala: texto vazio vira "não entendi", não alarme falso
+                    float[] v = vozDaFala(pcm);
+                    vozPedido = v; vozPedidoEm = SystemClock.elapsedRealtime();
+                    String t = transcreverPedido(pcm);
+                    texto = t == null ? "" : com.josias.jarvis.cerebro.Transcricao.corrigir(t);
+                    anotarDiag(String.format(java.util.Locale.ROOT, "pedido com o celular bloqueado: voz %.2f, %s", nota(v),
+                            texto.isEmpty() ? "não virou texto" : "virou texto"));
+                } else anotarDiag("pedido com o celular bloqueado: não ouvi fala");
+            } catch (Throwable t) { Log.w(TAG, "pedido bloqueado: " + t, t); }
+            final String f = texto;
+            ui.post(() -> terminarRec(minha, f, f.isEmpty() ? 7 : -1));
+        }, "pedido-bloqueado").start();
+        return true;
+    }
+
+    /** O texto do pedido gravado: Google (online primeiro), depois o do aparelho, e a API de áudio se permitido. */
+    private String transcreverPedido(short[] pcm) {
+        String t = Build.VERSION.SDK_INT >= 33 ? reconhecerPcm(pcm, true) : null;
+        if (t == null || t.trim().isEmpty()) t = Build.VERSION.SDK_INT >= 33 ? reconhecerPcm(pcm, false) : null;
+        if ((t == null || t.trim().isEmpty()) && getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("desb_nuvem", true)) {
+            java.io.File wav = new java.io.File(getCacheDir(), "pedido.wav");
+            try { Gravador.escreverWav(pcm, wav); t = com.josias.jarvis.cerebro.Desbloqueio.transcreverNaNuvem(wav); }
+            catch (Exception e) { Log.w(TAG, "pedido bloqueado: transcrição pela API falhou: " + e); }
+            finally { wav.delete(); }
+        }
+        return t;
     }
 
     /** O rosto (ou outro desbloqueio do próprio Android, como o Smart Lock) já liberou: a tela de bloqueio ainda está
@@ -1056,8 +1114,14 @@ public class JarvisService extends Service {
      *  "exigir a voz"). true se o celular ficou aberto. */
     private boolean abrirPorVoz() {
         if (!km.isKeyguardLocked()) return abrirComPin();  // só a tela apagada (sem bloqueio ainda): basta acender
+        float[] doPedido = SystemClock.elapsedRealtime() - vozPedidoEm < 60_000 ? vozPedido : null;
+        vozPedido = null;  // vale para um desbloqueio só
         if (rostoLiberou(1800)) {
             anotarDiag("desbloqueio: o rosto já tinha liberado, abri sem código");
+            return abrirComPin();
+        }
+        if (doPedido != null && com.josias.jarvis.cerebro.Desbloqueio.vozDoPedidoAbre(nota(doPedido))) {
+            anotarDiag(String.format(java.util.Locale.ROOT, "desbloqueio: a voz do pedido (%.2f) abriu sem código", nota(doPedido)));
             return abrirComPin();
         }
         String fora = com.josias.jarvis.cerebro.Desbloqueio.motivoIndisponivel();
@@ -1076,9 +1140,14 @@ public class JarvisService extends Service {
         }
         if (pcm == null) { falarEsperar("Não ouvi o código. Desbloqueie normal ou tente de novo."); return false; }
         aplicarEstado("pensando", "desbloqueio");
-        float nota = notaDaVoz(pcm);
+        float[] vozCodigo = vozDaFala(pcm);
+        float nota = nota(vozCodigo);
         String texto = transcreverCodigo(pcm);
         com.josias.jarvis.cerebro.Desbloqueio.Resultado r = com.josias.jarvis.cerebro.Desbloqueio.conferir(texto, nota);
+        if (r == com.josias.jarvis.cerebro.Desbloqueio.Resultado.CERTO) {  // o código provou que é ele: a voz aprende
+            com.josias.jarvis.cerebro.Desbloqueio.aprenderVoz(vozCodigo);
+            com.josias.jarvis.cerebro.Desbloqueio.aprenderVoz(doPedido);
+        }
         Log.i(TAG, "desbloqueio por voz: " + r + " (nota da voz " + nota + ")");  // nem o código nem o texto vão para o log
         anotarDiag("desbloqueio por voz: " + r + String.format(java.util.Locale.ROOT, " (voz %.2f%s)", nota,
                 com.josias.jarvis.cerebro.Desbloqueio.exigeVoz() ? "" : ", não exigida"));
@@ -1171,7 +1240,10 @@ public class JarvisService extends Service {
     }
 
     /** SpeechRecognizer lendo o PCM gravado (EXTRA_AUDIO_SOURCE, Android 13+). Espera até 8 s. */
-    private String reconhecerPcm(short[] pcm) {
+    private String reconhecerPcm(short[] pcm) { return reconhecerPcm(pcm, false); }
+
+    /** {@code online}: o reconhecedor padrão do Google primeiro (no Jorge o do aparelho às vezes não transcreve). */
+    private String reconhecerPcm(short[] pcm, boolean online) {
         final String[] out = {null};
         final java.util.concurrent.CountDownLatch fim = new java.util.concurrent.CountDownLatch(1);
         final SpeechRecognizer[] rec = {null};
@@ -1180,7 +1252,7 @@ public class JarvisService extends Service {
         final android.os.ParcelFileDescriptor leitura = cano[0], escrita = cano[1];
         ui.post(() -> {
             try {
-                rec[0] = SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+                rec[0] = !online && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
                         ? SpeechRecognizer.createOnDeviceSpeechRecognizer(this) : SpeechRecognizer.createSpeechRecognizer(this);
                 rec[0].setRecognitionListener(new RecognitionListener() {
                     public void onReadyForSpeech(Bundle b) { }
@@ -1202,6 +1274,7 @@ public class JarvisService extends Service {
                 it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
                 it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
                 it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                semCensuraComVocabulario(it);
                 it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, leitura);
                 it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
                 it.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT);

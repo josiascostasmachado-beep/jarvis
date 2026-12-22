@@ -95,6 +95,49 @@ public final class Desbloqueio {
 
     public static synchronized void definirExigeVoz(boolean sim) { if (guarda != null) guarda.gravar("desb_exige_voz", sim ? "1" : null); }
 
+    /** A voz do próprio pedido ("Safira, abre o WhatsApp", gravado com o celular bloqueado) com nota a partir disto
+     *  abre sem código. O Jorge pediu 0,7 (2026-12-22). 1 = desligado: sempre o código (ou o rosto). */
+    public static final float DIRETO_PADRAO = 0.7f;
+
+    public static synchronized float limiarDireto() { return lerFloat("desb_direto", DIRETO_PADRAO); }
+
+    /** Precisa da voz cadastrada; sem ela, só o código. */
+    public static synchronized boolean diretoLigado() { return limiarDireto() < 1f && temVoz(); }
+
+    public static synchronized String definirLimiarDireto(float l) {
+        if (guarda == null) return "Não consegui guardar agora.";
+        if (!(l >= 0.5f && l <= 1f)) return "Use um valor entre 0,5 e 1 (1 = sempre pedir o código).";
+        guarda.gravar("desb_direto", String.valueOf(l));
+        return null;
+    }
+
+    /**
+     * A voz do pedido abre sem código? Sim se a nota (cosseno contra o cadastro) chegar ao limite direto. Não conta
+     * erro quando não chega: aí ela pede o código. Anota a nota no resumo, para o Jorge ver quanto a voz dele dá.
+     */
+    public static synchronized boolean vozDoPedidoAbre(float nota) {
+        if (!ativo() || travado() || !diretoLigado() || Float.isNaN(nota)) return false;
+        boolean abre = nota >= limiarDireto();
+        guarda.gravar("desb_ultima", new java.text.SimpleDateFormat("dd/MM HH:mm", Locale.ROOT).format(new java.util.Date())
+                + String.format(Locale.ROOT, ": voz do pedido %.2f (abre a partir de %.2f), ", nota, limiarDireto())
+                + (abre ? "abriu sem código" : "pediu o código"));
+        if (abre) {
+            guarda.gravar("desb_codigo", null);  // o próximo desbloqueio gera outro
+            guarda.gravar("desb_erros", "0");
+        }
+        return abre;
+    }
+
+    /** Depois de um código certo (é ele): puxa o cadastro um pouco para a voz de agora, para a nota subir com o uso
+     *  (outro lugar, outra distância do celular). Peso pequeno: uma fala não muda o cadastro de vez. */
+    public static synchronized void aprenderVoz(float[] fala) {
+        float[] v = voz();
+        if (guarda == null || v == null || fala == null || fala.length != v.length) return;
+        float[] m = new float[v.length];
+        for (int i = 0; i < v.length; i++) m[i] = 0.85f * v[i] + 0.15f * fala[i];
+        guarda.gravar("desb_voz", VozDono.codificar(VozDono.normalizar(m)));
+    }
+
     public static synchronized void desligar() {
         if (cofre != null) cofre.apagar();
         if (guarda == null) return;

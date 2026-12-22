@@ -110,6 +110,28 @@ public class TesteDesbloqueio {
         confere(Desbloqueio.codigo() == null && Desbloqueio.conferir(falado, vozDono) == Desbloqueio.Resultado.INDISPONIVEL, "código vale uma vez só");
         confere("482916".equals(Desbloqueio.pin()), "PIN sai do cofre depois do certo");
 
+        // ---- a voz do próprio pedido abre sem código (padrão 0,7)
+        Desbloqueio.definirExigeVoz(false);
+        c = Desbloqueio.novoCodigo();
+        confere(Desbloqueio.diretoLigado() && Desbloqueio.limiarDireto() == 0.7f, "voz do pedido: ligada em 0,7");
+        confere(!Desbloqueio.vozDoPedidoAbre(0.65f) && c.equals(Desbloqueio.codigo()) && Desbloqueio.restantes() == 3, "0,65: não abre, código continua, sem gastar tentativa");
+        String ultP = Desbloqueio.ultimaTentativa();
+        confere(ultP.contains("0.65") && ultP.contains("pediu o código"), "resumo mostra a nota do pedido: " + ultP);
+        confere(!Desbloqueio.vozDoPedidoAbre(Float.NaN), "voz não medida: não abre");
+        confere(Desbloqueio.vozDoPedidoAbre(0.72f) && Desbloqueio.codigo() == null, "0,72: abre e gasta o código");
+        c = Desbloqueio.novoCodigo();
+        confere(Desbloqueio.definirLimiarDireto(0.4f) != null && Desbloqueio.definirLimiarDireto(0.8f) == null
+                && !Desbloqueio.vozDoPedidoAbre(0.75f) && Desbloqueio.vozDoPedidoAbre(0.85f), "limite ajustável (0,8)");
+        confere(Desbloqueio.definirLimiarDireto(1f) == null && !Desbloqueio.diretoLigado() && !Desbloqueio.vozDoPedidoAbre(0.99f), "1 desliga: só código");
+        Desbloqueio.definirLimiarDireto(0.7f);
+        float antes = VozDono.cosseno(perto(dono, 300, 1.2f), Desbloqueio.voz());
+        float[] longe = perto(dono, 300, 1.2f);
+        for (int i = 0; i < 5; i++) Desbloqueio.aprenderVoz(longe);
+        float depois = VozDono.cosseno(longe, Desbloqueio.voz());
+        confere(depois > antes && VozDono.cosseno(vetor(2), Desbloqueio.voz()) < 0.5f, "código certo ensina a voz: " + antes + " -> " + depois);
+        Desbloqueio.aprenderVoz(null);
+        Desbloqueio.novoCodigo();
+
         // ---- só o código (padrão): a voz não barra, só vai para o resumo
         Desbloqueio.definirExigeVoz(false);
         c = Desbloqueio.novoCodigo();
