@@ -436,7 +436,10 @@ public final class Cerebro {
                 if (porVoz && amb.cortada()) { amb.diag("resposta cortada por você: parei de esperar o resto"); return String.join(" ", partes); }
                 trecho = fila.poll(LIMITE_TOTAL_S, TimeUnit.SECONDS);
             }
-            if (porVoz && !partes.isEmpty()) amb.diag(ritmoDaResposta(partes.size(), quando[0], quando[1], System.currentTimeMillis() - t0));
+            if (porVoz && !partes.isEmpty()) {
+                String f = Conversa.ultimo != null && Conversa.ultimo.startsWith("api:") ? Provedor.ultimoFormato : "";
+                amb.diag(ritmoDaResposta(partes.size(), quando[0], quando[1], System.currentTimeMillis() - t0) + (f.isEmpty() ? "" : " · " + f));
+            }
             if (trecho == null) return null;
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         return partes.isEmpty() ? null : String.join(" ", partes);
