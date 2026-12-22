@@ -35,11 +35,11 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 
 ### Permissões
 - [ ] P1 `ConfiguracaoActivity`: sem `onRequestPermissionsResult` (depois de conceder, o serviço não liga); microfone e sobreposição pedidos ao mesmo tempo.
-- [ ] P2 Aviso "toque para ligar" depois do boot engolido sem `POST_NOTIFICATIONS`; avisar na tela.
+- [x] P2 Aviso "toque para ligar" depois do boot engolido sem `POST_NOTIFICATIONS`; avisar na tela.
 - [ ] P3 Alarme depende só da notificação (canal silenciado, sem permissão, sem tela cheia = não toca); tocar som por `Ringtone` USAGE_ALARM de reserva.
 - [ ] P4 `InicioReceiver` com `exported="true"` desnecessário.
 - [ ] P5 `ConfiguracaoActivity` exportada aceita extras `ligar` e `atualizar` de qualquer app.
-- [ ] P6 `VigiaJob`/`ReconexaoJob`: aviso falso quando a restauração ainda roda; sem retentativa.
+- [x] P6 `VigiaJob`/`ReconexaoJob`: aviso falso quando a restauração ainda roda; sem retentativa.
 
 ## 2. Segurança
 - [~] S1 Chave da API cifrada no Keystore: PR 69 (`claude/chave-api-cifrada`), cobre a chave ativa e os perfis.
