@@ -17,6 +17,14 @@ import com.josias.jarvis.cerebro.Lembretes;
  *  alarme ({@link Despertador#tocarAlarme}); qualquer botão tira a notificação e para o som. Desligar o alarme pela tela
  *  não desbloqueia o celular. */
 public class AlarmeActivity extends Activity {
+    /** Segundo alarme com a tela do primeiro aberta (singleInstance): refaz a tela com o id e o título do novo,
+     *  senão "Desligar" apagaria a notificação errada e o alarme novo continuaria tocando. */
+    @Override protected void onNewIntent(android.content.Intent it) {
+        super.onNewIntent(it);
+        setIntent(it);
+        recreate();
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
