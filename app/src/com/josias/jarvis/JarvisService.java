@@ -472,8 +472,11 @@ public class JarvisService extends Service {
     // ------------------------------------------------------------------ ciclo de 1 s: contexto
     private final Runnable ciclo = new Runnable() {
         @Override public void run() {
+            long proximo = 1000;
             try {
-                bloqueado = km.isKeyguardLocked() || !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+                boolean interativo = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+                bloqueado = km.isKeyguardLocked() || !interativo;
+                proximo = periodoDoCiclo(interativo);
                 reconciliar();
                 if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
                     avisouPalavra = true;
@@ -483,9 +486,13 @@ public class JarvisService extends Service {
             } catch (Exception e) {
                 Log.w(TAG, "ciclo: " + e);
             }
-            ui.postDelayed(this, 1000);
+            ui.postDelayed(this, proximo);
         }
     };
+
+    /** Tela acesa: a cada 1 s. Tela apagada: a cada 5 s (o receiver da tela já reconcilia na hora quando ela acende), para o
+     *  processo não acordar a CPU toda hora. */
+    static long periodoDoCiclo(boolean telaInterativa) { return telaInterativa ? 1000 : 5000; }
 
     private void consultarPrimeiroPlano() {
         long agora = System.currentTimeMillis();
@@ -561,8 +568,19 @@ public class JarvisService extends Service {
         reconciliar();
     }
 
+    private boolean semSobreposicaoAvisada = false;
+
     private void mostrarJanela() {
         if (visivel || raiz == null) return;
+        if (!android.provider.Settings.canDrawOverlays(this)) {  // sem a permissão o addView lança a cada tentativa (1 por segundo)
+            if (!semSobreposicaoAvisada) {
+                semSobreposicaoAvisada = true;
+                Log.w(TAG, "sem permissão de sobreposição: a bolha não aparece");
+                anotarDiag("a bolha não aparece: falta a permissão \"aparecer sobre outros apps\" (tela do app)");
+            }
+            return;
+        }
+        semSobreposicaoAvisada = false;
         try {
             int[] p = new int[2];
             alvoPosicao(modoAtual, p);

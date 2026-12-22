@@ -30,8 +30,8 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 
 ### Bateria
 - [ ] B1 `acessibilidade.xml` assina `typeWindowContentChanged` de todos os apps; restringir (só com as ordens do Claude ligadas) e subir o timeout.
-- [ ] B2 Ciclo de 1 s roda com a tela apagada; pausar no `SCREEN_OFF`.
-- [ ] B3 `mostrarJanela` repete `addView` com exceção a cada 1 s sem permissão de sobreposição.
+- [x] B2 Ciclo de 1 s roda com a tela apagada; pausar no `SCREEN_OFF`.
+- [x] B3 `mostrarJanela` repete `addView` com exceção a cada 1 s sem permissão de sobreposição.
 
 ### Permissões
 - [ ] P1 `ConfiguracaoActivity`: sem `onRequestPermissionsResult` (depois de conceder, o serviço não liga); microfone e sobreposição pedidos ao mesmo tempo.

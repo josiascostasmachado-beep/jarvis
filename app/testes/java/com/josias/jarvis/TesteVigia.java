@@ -12,6 +12,7 @@ public class TesteVigia {
         confere(VigiaJob.decidir(true, true, true) == VigiaJob.Acao.NADA, "ligado e vivo: nada");
         confere(VigiaJob.decidir(true, false, true) == VigiaJob.Acao.SHELL, "ligado, morto e pareado: religa pelo shell");
         confere(VigiaJob.decidir(true, false, false) == VigiaJob.Acao.AVISAR, "ligado, morto e sem pareamento: avisa para tocar");
+        confere(JarvisService.periodoDoCiclo(true) == 1000 && JarvisService.periodoDoCiclo(false) == 5000, "ciclo do serviço: 1 s com a tela acesa, 5 s apagada");
         confere(VigiaJob.A_CADA_MS == 15 * 60 * 1000L, "a cada 15 min (o mínimo do Android)");
         long h = 60 * 60 * 1000L, agora = 100 * h;
         confere(VigiaJob.avisarDeNovo(false, 0, agora), "primeiro aviso: avisa");
