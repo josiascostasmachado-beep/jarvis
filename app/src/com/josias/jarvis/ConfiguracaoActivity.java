@@ -348,7 +348,7 @@ public class ConfiguracaoActivity extends Activity {
         e.shizuku = com.josias.jarvis.adb.ShizukuReserva.pronto();
         e.temToken = Atualizacao.temToken(this);
         e.temPin = com.josias.jarvis.cerebro.Desbloqueio.temPin();
-        e.temVozDono = com.josias.jarvis.cerebro.Desbloqueio.temVoz();
+        e.temVozDono = com.josias.jarvis.cerebro.Desbloqueio.temVoz() || !com.josias.jarvis.cerebro.Desbloqueio.exigeVoz();  // voz só falta se exigida
         e.pinFalhou = com.josias.jarvis.cerebro.Desbloqueio.pinFalhou();
         e.codigoVoz = com.josias.jarvis.cerebro.CodigoVoz.ativo();
         if (android.os.Build.VERSION.SDK_INT >= 31) e.alarmeExato = ((android.app.AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms();
@@ -1214,8 +1214,9 @@ public class ConfiguracaoActivity extends Activity {
         CofrePin.usar(this);
         LinearLayout c = cartao(raiz, "Desbloqueio por voz");
         c.addView(texto("Com a tela bloqueada: \"" + Identidade.nome() + "\" (espere vibrar) e \"desbloquear\", ou já o pedido (\"abre o WhatsApp\"): "
-                + "ela abre o celular e segue o pedido. Se a sua voz passar do valor de \"entrar direto\", abre só com a voz; "
-                + "senão ela pede o código e você fala os 3 números, e só abre se o código e a sua voz baterem. "
+                + "ela abre o celular e segue o pedido. Se o seu rosto já liberou o celular (o V ao lado da câmera), ela só desliza e abre. "
+                + "Senão ela mede a sua voz no próprio pedido: passou do valor de \"abrir só com a voz\", abre. "
+                + "Se não passou, ela pede o código e você fala os 3 números. Cada código certo ensina um pouco mais a sua voz. "
                 + "O código muda a cada desbloqueio e aparece numa notificação "
                 + "logo depois que o celular abre (nunca na tela de bloqueio). 3 erros travam até você desbloquear normal. "
                 + "O Jarvis digita o seu PIN pela acessibilidade, por isso o PIN fica guardado cifrado no celular. "
@@ -1240,12 +1241,19 @@ public class ConfiguracaoActivity extends Activity {
         EditText campoLimiar = campo(c, "Exigência da voz (0,2 a 0,95; maior = mais difícil de enganar, mas recusa mais você)",
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         campoLimiar.setText(String.format(java.util.Locale.ROOT, "%.2f", com.josias.jarvis.cerebro.Desbloqueio.limiar()));
-        EditText campoDireto = campo(c, "Entrar direto, sem código, com a voz acima de (0,5 a 1; 1 = sempre pedir o código). "
-                + "Sem o código fica mais fácil enganar com uma gravação da sua voz.",
+        EditText campoDireto = campo(c, "Abrir só com a voz do pedido a partir de (0,5 a 1; 1 = sempre pedir o código). "
+                + "Sem o código, uma gravação da sua voz engana mais fácil.",
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         campoDireto.setText(String.format(java.util.Locale.ROOT, "%.2f", com.josias.jarvis.cerebro.Desbloqueio.limiarDireto()));
+        android.widget.CheckBox exigeVoz = new android.widget.CheckBox(this);
+        exigeVoz.setText("Exigir minha voz junto com o código (mais difícil de enganar, mas recusa você se a voz não bater)");
+        exigeVoz.setTextColor(TEXTO);
+        exigeVoz.setTextSize(13);
+        exigeVoz.setChecked(com.josias.jarvis.cerebro.Desbloqueio.exigeVoz());
+        exigeVoz.setOnCheckedChangeListener((b, marcado) -> { com.josias.jarvis.cerebro.Desbloqueio.definirExigeVoz(marcado); mostrarDesbloqueio(); });
+        c.addView(exigeVoz, cheio(dp(8)));
         android.widget.CheckBox nuvem = new android.widget.CheckBox(this);
-        nuvem.setText("Se o reconhecedor do celular não entender os números, mandar só o áudio do código para a API de áudio (Groq)");
+        nuvem.setText("Se o reconhecedor do celular não entender, mandar o áudio do código (e do pedido feito com o celular bloqueado) para a API de áudio (Groq)");
         nuvem.setTextColor(TEXTO);
         nuvem.setTextSize(13);
         SharedPreferences seg = getSharedPreferences("seguranca", MODE_PRIVATE);
@@ -1335,15 +1343,15 @@ public class ConfiguracaoActivity extends Activity {
         if (com.josias.jarvis.cerebro.Desbloqueio.ativo()) {
             boolean trav = com.josias.jarvis.cerebro.Desbloqueio.travado();
             statusDesb.setText(trav ? "● Travado depois de 3 erros (volta no próximo desbloqueio normal)"
-                    : com.josias.jarvis.cerebro.Desbloqueio.diretoLigado()
-                    ? String.format(java.util.Locale.ROOT, "● Ligado (voz acima de %.2f entra direto)", com.josias.jarvis.cerebro.Desbloqueio.limiarDireto())
-                    : "● Ligado (sempre com código)");
+                    : (com.josias.jarvis.cerebro.Desbloqueio.diretoLigado()
+                        ? String.format(java.util.Locale.ROOT, "● Ligado (voz do pedido a partir de %.2f abre; senão o código", com.josias.jarvis.cerebro.Desbloqueio.limiarDireto())
+                        : "● Ligado (código") + (com.josias.jarvis.cerebro.Desbloqueio.exigeVoz() ? " com a voz)" : ")"));
             statusDesb.setTextColor(trav ? AMBAR : VERDE);
         } else if (com.josias.jarvis.cerebro.Desbloqueio.pinFalhou()) {
             statusDesb.setText("● Desligado: o PIN guardado não abriu. Guarde o PIN de novo.");
             statusDesb.setTextColor(VERMELHO);
         } else {
-            statusDesb.setText("○ Falta " + (!pin && !voz ? "guardar o PIN e cadastrar a voz" : !pin ? "guardar o PIN" : "cadastrar a voz"));
+            statusDesb.setText("○ Falta " + (!pin ? "guardar o PIN" : "cadastrar a voz (ou desligar \"exigir minha voz\")"));
             statusDesb.setTextColor(SUAVE);
         }
         String u = com.josias.jarvis.cerebro.Desbloqueio.ultimaTentativa();

@@ -73,19 +73,19 @@ public class TesteDesbloqueio {
         confere(!Desbloqueio.ativo() && Desbloqueio.motivoIndisponivel() != null, "começa desligado");
         confere(Desbloqueio.definirPin("12a4") != null && Desbloqueio.definirPin("123") != null, "PIN inválido recusado");
         confere(Desbloqueio.definirPin("482916") == null && "482916".equals(cofre.pin), "PIN guardado no cofre");
+        confere(!Desbloqueio.exigeVoz() && Desbloqueio.ativo(), "voz não exigida por padrão: só o PIN já liga");
+        Desbloqueio.definirExigeVoz(true);
+        confere(!Desbloqueio.ativo() && Desbloqueio.motivoIndisponivel().contains("voz"), "exigindo a voz: falta cadastrar");
         float[] dono = vetor(1);
         List<float[]> cad = new ArrayList<>();
         for (int i = 0; i < 5; i++) cad.add(perto(dono, 100 + i, 0.6f));
         confere(Desbloqueio.salvarVoz(cad.subList(0, 2)) != null, "cadastro com poucas falas recusado");
         confere(Desbloqueio.salvarVoz(cad) == null && Desbloqueio.temVoz() && Desbloqueio.menorNotaCadastro() > 0.5f,
                 "voz cadastrada (menor nota " + Desbloqueio.menorNotaCadastro() + ")");
-        confere(Desbloqueio.ativo() && Desbloqueio.codigo() == null && Desbloqueio.motivoIndisponivel() == null, "sem código ainda: a entrada direta (voz) já serve");
-        Desbloqueio.definirLimiarDireto(1f);
-        confere(Desbloqueio.motivoIndisponivel() != null, "sem código e sem entrada direta: pede desbloqueio normal");
-        Desbloqueio.definirLimiarDireto(0.8f);
+        confere(Desbloqueio.ativo() && Desbloqueio.codigo() == null && Desbloqueio.motivoIndisponivel() != null, "sem código ainda: pede desbloqueio normal");
         confere(Desbloqueio.conferir("um dois três", 0.9f) == Desbloqueio.Resultado.INDISPONIVEL, "sem código: indisponível");
 
-        // ---- código da vez
+        // ---- código da vez, exigindo a voz
         String c = Desbloqueio.novoCodigo();
         confere(c.matches("\\d{3}"), "código de 3 dígitos");
         confere(Desbloqueio.motivoIndisponivel() == null, "pronto");
@@ -110,26 +110,45 @@ public class TesteDesbloqueio {
         confere(Desbloqueio.codigo() == null && Desbloqueio.conferir(falado, vozDono) == Desbloqueio.Resultado.INDISPONIVEL, "código vale uma vez só");
         confere("482916".equals(Desbloqueio.pin()), "PIN sai do cofre depois do certo");
 
-        // ---- entrada direta só com a voz (padrão 0,8)
-        confere(Desbloqueio.diretoLigado() && Desbloqueio.limiarDireto() == 0.8f, "entrada direta ligada em 0,8");
-        confere(Desbloqueio.codigo() == null && Desbloqueio.motivoIndisponivel() == null, "sem código, com entrada direta: pronto");
-        confere(Desbloqueio.conferirVoz(0.85f) == Desbloqueio.Resultado.CERTO && Desbloqueio.restantes() == 3, "voz 0,85: entra direto");
-        confere(Desbloqueio.conferirVoz(0.7f) == Desbloqueio.Resultado.PEDIR_CODIGO && Desbloqueio.restantes() == 3, "voz 0,7: pede o código, sem gastar tentativa");
-        confere(Desbloqueio.conferirVoz(Float.NaN) == Desbloqueio.Resultado.PEDIR_CODIGO, "voz não medida: pede o código");
-        confere(Desbloqueio.conferirVoz(vozOutro) == Desbloqueio.Resultado.VOZ_RECUSADA && Desbloqueio.restantes() == 2, "outra voz: recusa e gasta tentativa");
-        Desbloqueio.conferirVoz(0.1f);
-        confere(Desbloqueio.conferirVoz(0.1f) == Desbloqueio.Resultado.TRAVADO || Desbloqueio.travado(), "3 vozes erradas travam");
-        confere(Desbloqueio.conferirVoz(0.99f) == Desbloqueio.Resultado.TRAVADO, "travado: nem a voz certa entra direto");
-        String ultD = Desbloqueio.ultimaTentativa();
-        confere(ultD != null && ultD.contains("direto"), "última tentativa mostra a entrada direta: " + ultD);
+        // ---- a voz do próprio pedido abre sem código (padrão 0,7)
+        Desbloqueio.definirExigeVoz(false);
+        c = Desbloqueio.novoCodigo();
+        confere(Desbloqueio.diretoLigado() && Desbloqueio.limiarDireto() == 0.7f, "voz do pedido: ligada em 0,7");
+        confere(!Desbloqueio.vozDoPedidoAbre(0.65f) && c.equals(Desbloqueio.codigo()) && Desbloqueio.restantes() == 3, "0,65: não abre, código continua, sem gastar tentativa");
+        String ultP = Desbloqueio.ultimaTentativa();
+        confere(ultP.contains("0.65") && ultP.contains("pediu o código"), "resumo mostra a nota do pedido: " + ultP);
+        confere(!Desbloqueio.vozDoPedidoAbre(Float.NaN), "voz não medida: não abre");
+        confere(Desbloqueio.vozDoPedidoAbre(0.72f) && Desbloqueio.codigo() == null, "0,72: abre e gasta o código");
+        c = Desbloqueio.novoCodigo();
+        confere(Desbloqueio.definirLimiarDireto(0.4f) != null && Desbloqueio.definirLimiarDireto(0.8f) == null
+                && !Desbloqueio.vozDoPedidoAbre(0.75f) && Desbloqueio.vozDoPedidoAbre(0.85f), "limite ajustável (0,8)");
+        confere(Desbloqueio.definirLimiarDireto(1f) == null && !Desbloqueio.diretoLigado() && !Desbloqueio.vozDoPedidoAbre(0.99f), "1 desliga: só código");
+        Desbloqueio.definirLimiarDireto(0.7f);
+        float antes = VozDono.cosseno(perto(dono, 300, 1.2f), Desbloqueio.voz());
+        float[] longe = perto(dono, 300, 1.2f);
+        for (int i = 0; i < 5; i++) Desbloqueio.aprenderVoz(longe);
+        float depois = VozDono.cosseno(longe, Desbloqueio.voz());
+        confere(depois > antes && VozDono.cosseno(vetor(2), Desbloqueio.voz()) < 0.5f, "código certo ensina a voz: " + antes + " -> " + depois);
+        Desbloqueio.aprenderVoz(null);
         Desbloqueio.novoCodigo();
-        confere(Desbloqueio.definirLimiarDireto(0.4f) != null && Desbloqueio.definirLimiarDireto(1.2f) != null, "limite direto fora da faixa recusado");
-        confere(Desbloqueio.definirLimiarDireto(0.9f) == null && Desbloqueio.conferirVoz(0.85f) == Desbloqueio.Resultado.PEDIR_CODIGO
-                && Desbloqueio.conferirVoz(0.92f) == Desbloqueio.Resultado.CERTO, "limite direto ajustável (0,9)");
-        confere(Desbloqueio.definirLimiarDireto(1f) == null && !Desbloqueio.diretoLigado() && Desbloqueio.conferirVoz(0.99f) == Desbloqueio.Resultado.PEDIR_CODIGO
-                && Desbloqueio.motivoIndisponivel() != null, "1 = sempre pede o código (e sem código não dá)");
+
+        // ---- só o código (padrão): a voz não barra, só vai para o resumo
+        Desbloqueio.definirExigeVoz(false);
+        c = Desbloqueio.novoCodigo();
+        falado = c.charAt(0) + " " + c.charAt(1) + " " + c.charAt(2);
+        errado = String.format("%03d", (Integer.parseInt(c) + 1) % 1000);
+        confere(Desbloqueio.conferir(errado, vozDono) == Desbloqueio.Resultado.CODIGO_ERRADO && Desbloqueio.restantes() == 2, "só código: código errado gasta tentativa");
+        confere(Desbloqueio.conferir(falado, 0.1f) == Desbloqueio.Resultado.CERTO, "só código: voz baixa não barra o código certo");
+        ult = Desbloqueio.ultimaTentativa();
+        confere(ult != null && ult.contains("não exigida") && !ult.contains(c), "resumo mostra a voz como não exigida: " + ult);
+        c = Desbloqueio.novoCodigo();
+        falado = c.charAt(0) + " " + c.charAt(1) + " " + c.charAt(2);
+        confere(Desbloqueio.conferir(falado, Float.NaN) == Desbloqueio.Resultado.CERTO, "só código: sem modelo de voz também abre");
+        c = Desbloqueio.novoCodigo();
+        errado = String.format("%03d", (Integer.parseInt(c) + 1) % 1000);
+        for (int i = 0; i < 3; i++) Desbloqueio.conferir(errado, 0.9f);
+        confere(Desbloqueio.travado(), "só código: 3 códigos errados travam");
         Desbloqueio.novoCodigo();
-        confere(Desbloqueio.definirLimiarDireto(0.8f) == null, "volta para 0,8");
 
         Desbloqueio.marcarPinFalhou();
         confere(!Desbloqueio.ativo() && Desbloqueio.motivoIndisponivel().contains("PIN"), "PIN que não abriu desliga o recurso");
