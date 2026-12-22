@@ -33,6 +33,8 @@ import java.util.List;
 public final class Provedor {
     public final String nome, url, modelo, chave, comoChave, extras, corpoExtra;
     static final int TIMEOUT_MS = 30000;
+    /** Tempo máximo para conectar (o de leitura segue {@link #TIMEOUT_MS}): servidor fora não prende a conversa 30 s. */
+    static final int CONEXAO_MAX_MS = 10000;
     static final int CORPO_MAX = 1 << 20;
 
     public Provedor(String nome, String url, String modelo, String chave, String comoChave, String extras, String corpoExtra) {
@@ -108,7 +110,7 @@ public final class Provedor {
         HttpURLConnection c;
         try { c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection(); }
         catch (java.net.MalformedURLException e) { throw new IOException("endereço da API inválido (confira se começa com https://)"); }  // sem e.getMessage(): a URL pode levar a chave
-        c.setConnectTimeout(timeoutMs); c.setReadTimeout(timeoutMs);
+        c.setConnectTimeout(Math.min(timeoutMs, CONEXAO_MAX_MS)); c.setReadTimeout(timeoutMs);  // servidor fora: desiste logo
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Content-Type", contentType);
         c.setRequestProperty("Accept", "application/json, text/event-stream, */*");
