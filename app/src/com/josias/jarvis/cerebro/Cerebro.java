@@ -50,7 +50,7 @@ public final class Cerebro {
     private static final java.util.Set<String> PERMITIDAS_BLOQUEADO = new java.util.HashSet<>(java.util.Arrays.asList(
             "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima", "acao:avisos"));
 
-    public static final int SEGUIR_MAX = 5;
+    public static final int SEGUIR_MAX = 40;  // a conversa segue enquanto ele responder (eram 5 falas e ela parava de ouvir no meio)
     public static final int SEGUIR_ESPERA_S = 15;
 
     public final ReentrantLock ocupado = new ReentrantLock();  // um atendimento por vez
