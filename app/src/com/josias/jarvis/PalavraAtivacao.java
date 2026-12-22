@@ -143,7 +143,7 @@ public class PalavraAtivacao {
         soltarMicrofone();  // sobra de uma escuta que morreu: não deixa o AudioRecord antigo vazar
         try {
             rec = new AudioRecord(MediaRecorder.AudioSource.MIC, TAXA, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, QUADRO * 2 * 4));
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, TAXA * 2 * 2));  // 2 s: o gate processa a fala inteira (ONNX + DTW) de uma vez e o buffer curto estourava
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); rec = null; return false; }
             rec.startRecording();
             // microfone ocupado (ligação, outro app): o startRecording não lança, só deixa de gravar
@@ -233,7 +233,7 @@ public class PalavraAtivacao {
         short[] pend = new short[QUADRO];
         int npend = 0;
         float piso = pisoSalvo > 0 ? pisoSalvo : 150f;
-        int calibrando = pisoSalvo > 0 ? 10 : 60, acima = 0, silencio = 0, ativoChunks = 0;  // com o ruído já medido: 0,2 s, não 1,2 s
+        int calibrando = pisoSalvo > 0 ? 3 : 60, acima = 0, silencio = 0, ativoChunks = 0;  // com o ruído já medido: 0,2 s, não 1,2 s
         boolean ativo = false;
         long descansoAte = 0;
         // gate: o áudio da fala fica em memória até a fala acabar; só então o pipeline roda (se passar nos dois critérios)
@@ -361,7 +361,7 @@ public class PalavraAtivacao {
     private final ArrayList<float[][]> modelos = new ArrayList<>();
     public volatile boolean cadastrando = false, negativo = false;
     public volatile int rejeitadas = 0;
-    public final ArrayList<Float> negMins = new ArrayList<>();
+    public final java.util.List<Float> negMins = new java.util.concurrent.CopyOnWriteArrayList<>();  // a thread de áudio escreve enquanto calibrar() lê
     // duração e timbre (ZCR) de cada gravação: ajustam o filtro de antes do pipeline à voz dele dizendo a palavra
     private final ArrayList<Float> cadDur = new ArrayList<>(), cadZcr = new ArrayList<>();
     private double cadZsum = 0; private int cadZn = 0;
@@ -369,8 +369,8 @@ public class PalavraAtivacao {
 
     private final float[] mu = new float[96], sg = new float[96];
     private boolean temStats = false;
-    private final ArrayList<float[][]> negSeqs = new ArrayList<>();   // só em memória, só embeddings (nunca áudio)
-    private ArrayList<float[][]> modelosT = new ArrayList<>();
+    private final java.util.List<float[][]> negSeqs = new java.util.concurrent.CopyOnWriteArrayList<>();   // só em memória, só embeddings (nunca áudio)
+    private volatile ArrayList<float[][]> modelosT = new ArrayList<>();
 
     private float[] feat(float[] e) {
         float[] o = new float[96]; double n = 0;
@@ -629,6 +629,7 @@ public class PalavraAtivacao {
 
     public void fechar() {
         parar();
-        try { if (mel != null) mel.close(); if (emb != null) emb.close(); } catch (Exception e) { }
+        try { if (mel != null) mel.close(); } catch (Exception e) { }
+        try { if (emb != null) emb.close(); } catch (Exception e) { }
     }
 }

@@ -883,7 +883,7 @@ public class JarvisService extends Service {
 
     static final long TRECHO_MAX_MS = 20_000;
     /** Começou a "ouvir fala" e nenhuma palavra veio nesse tempo: é barulho, fecha. */
-    static final long SOM_SEM_PALAVRA_MS = 3_000;
+    static final long SOM_SEM_PALAVRA_MS = 5_000;  // reconhecedor online em rede lenta demora para o primeiro texto parcial: 3 s cortava pedido de verdade
     /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */
     static final long CONTINUACAO_MAX_MS = 10_000;
 

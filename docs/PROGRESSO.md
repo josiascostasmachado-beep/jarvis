@@ -19,14 +19,14 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [x] E3 `jarvis_modelos.bin` corrompido/truncado dá OutOfMemoryError e desliga a escuta em toda partida: validar tamanhos e gravar em arquivo temporário + rename.
 - [x] E4 `startRecording()` sem conferir `RECORDING` (microfone ocupado vira "escuta ligada").
 - [ ] E5 `parar()`/`iniciar()` `synchronized` bloqueiam a thread principal enquanto `calibrar()` roda (risco de ANR); `fio.join` zera a thread mesmo sem ela terminar (duas threads leem o mesmo estado).
-- [ ] E6 Buffer do AudioRecord de ~320 ms estoura durante o gate (ONNX+DTW) e perde o áudio logo depois do nome; aumentar.
+- [x] E6 Buffer do AudioRecord de ~320 ms estoura durante o gate (ONNX+DTW) e perde o áudio logo depois do nome; aumentar.
 - [ ] E7 "Safira, que horas são" (nome e pedido na mesma frase) é rejeitado como "longo demais" (`durMax` 1,5 s): provável causa de "não ouviu Safira". Avaliar só o começo do trecho.
-- [ ] E8 Intervalo surdo de calibração a cada religada da escuta (0,2 s a 1,2 s); com piso salvo, não calibrar.
+- [x] E8 Intervalo surdo de calibração a cada religada da escuta (0,2 s a 1,2 s); com piso salvo, não calibrar.
 - [ ] E9 Corte da escuta cedo: silêncio de 0,9 s fecha o pedido sem reabrir; piso do `FimDaFala` sobe durante fala contínua; `SOM_SEM_PALAVRA_MS` 3 s corta pedido legítimo em rede lenta.
 - [ ] E10 `Gravador`: `catch` não cobre RuntimeException; piso inicial mede a própria fala; sem conferir estado de gravação.
 - [ ] E11 `FimDaFala`/`Transcricao`: palavras de ligação ("um", "uma", "se") atrasam o fim; `juntar` descarta repetição legítima; "sua filha" no fim vira ", Safira".
 - [ ] E12 Custo do `melhorDistancia` (recalcula `featSeq` a cada quadro): GC e bateria.
-- [ ] E13 `negSeqs`/`negMins` sem lock (ConcurrentModificationException na calibração); `SessionOptions` e sessões ONNX sem `try/finally`.
+- [x] E13 `negSeqs`/`negMins` sem lock (ConcurrentModificationException na calibração); `SessionOptions` e sessões ONNX sem `try/finally`.
 
 ### Bateria
 - [ ] B1 `acessibilidade.xml` assina `typeWindowContentChanged` de todos os apps; restringir (só com as ordens do Claude ligadas) e subir o timeout.
