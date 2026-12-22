@@ -14,10 +14,10 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [ ] R5 `JarvisAcessibilidade`: `conferirTela` na thread principal sem limite de nós; limpar Handler em `onUnbind`/`onDestroy`.
 
 ### Escuta da palavra "Safira" e corte da escuta
-- [ ] E1 `PalavraAtivacao.laco`: erro de leitura deixa AudioRecord aberto e `escutando()` falso; sem try/catch (thread morre calada); soltar `rec`/`eco` em `finally`.
-- [ ] E2 Sem vigia da escuta: se o microfone cai ou `iniciar()` falha, a palavra fica morta até algum evento. Religar pelo ciclo de 1 s com espera crescente (2 s até 30 s).
-- [ ] E3 `jarvis_modelos.bin` corrompido/truncado dá OutOfMemoryError e desliga a escuta em toda partida: validar tamanhos e gravar em arquivo temporário + rename.
-- [ ] E4 `startRecording()` sem conferir `RECORDING` (microfone ocupado vira "escuta ligada").
+- [x] E1 `PalavraAtivacao.laco`: erro de leitura deixa AudioRecord aberto e `escutando()` falso; sem try/catch (thread morre calada); soltar `rec`/`eco` em `finally`.
+- [x] E2 Sem vigia da escuta: se o microfone cai ou `iniciar()` falha, a palavra fica morta até algum evento. Religar pelo ciclo de 1 s com espera crescente (2 s até 30 s).
+- [x] E3 `jarvis_modelos.bin` corrompido/truncado dá OutOfMemoryError e desliga a escuta em toda partida: validar tamanhos e gravar em arquivo temporário + rename.
+- [x] E4 `startRecording()` sem conferir `RECORDING` (microfone ocupado vira "escuta ligada").
 - [ ] E5 `parar()`/`iniciar()` `synchronized` bloqueiam a thread principal enquanto `calibrar()` roda (risco de ANR); `fio.join` zera a thread mesmo sem ela terminar (duas threads leem o mesmo estado).
 - [ ] E6 Buffer do AudioRecord de ~320 ms estoura durante o gate (ONNX+DTW) e perde o áudio logo depois do nome; aumentar.
 - [ ] E7 "Safira, que horas são" (nome e pedido na mesma frase) é rejeitado como "longo demais" (`durMax` 1,5 s): provável causa de "não ouviu Safira". Avaliar só o começo do trecho.
