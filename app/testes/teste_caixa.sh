@@ -24,6 +24,7 @@ java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL:$ORT" com.josias.jarvis.cerebro.TesteDesbloqueio ${3:-}   # 3º argumento opcional: wespeaker_en_voxceleb_CAM++.onnx
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteAtualizador
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.TesteVigia
+java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.TesteGravador
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteAgente
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL:$ORT" com.josias.jarvis.cerebro.TesteChamada
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteLembretes
