@@ -12,6 +12,11 @@ public class TesteVigia {
         confere(VigiaJob.decidir(true, true, true) == VigiaJob.Acao.NADA, "ligado e vivo: nada");
         confere(VigiaJob.decidir(true, false, true) == VigiaJob.Acao.SHELL, "ligado, morto e pareado: religa pelo shell");
         confere(VigiaJob.decidir(true, false, false) == VigiaJob.Acao.AVISAR, "ligado, morto e sem pareamento: avisa para tocar");
+        int ALTA = android.app.NotificationManager.IMPORTANCE_HIGH;
+        confere(!Despertador.precisaTocarReserva(true, ALTA, true), "alarme: notificação normal toca sozinha, sem som de reserva");
+        confere(Despertador.precisaTocarReserva(false, ALTA, true), "alarme: notificações desligadas, toca o som de reserva");
+        confere(Despertador.precisaTocarReserva(true, android.app.NotificationManager.IMPORTANCE_LOW, true), "alarme: canal silenciado, toca o som de reserva");
+        confere(Despertador.precisaTocarReserva(true, ALTA, false), "alarme: canal sem som, toca o som de reserva");
         confere(VigiaJob.A_CADA_MS == 15 * 60 * 1000L, "a cada 15 min (o mínimo do Android)");
         long h = 60 * 60 * 1000L, agora = 100 * h;
         confere(VigiaJob.avisarDeNovo(false, 0, agora), "primeiro aviso: avisa");
