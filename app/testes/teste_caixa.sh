@@ -15,6 +15,7 @@ java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteWhatsApp
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteAvisos
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteProvedor
+java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteSegredo
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TestePersonalidade
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteLembrancas
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteHistorico

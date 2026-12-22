@@ -328,6 +328,7 @@ public class JarvisService extends Service {
         km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         launcher = achaLauncher();
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
+        com.josias.jarvis.cerebro.Segredo.migrar(getSharedPreferences(ConfiguracaoActivity.PREFS_API, MODE_PRIVATE));  // chave da API cifrada
         prefs.edit().putBoolean("ligado", true).apply();  // depois de reiniciar o celular, o Jarvis oferece ligar de novo
         vibrador = (Vibrator) getSystemService(VIBRATOR_SERVICE);
         iniciarForeground();
@@ -2321,7 +2322,7 @@ public class JarvisService extends Service {
                             .put("nome", a.getString("nome", ""))
                             .put("url", a.getString("url", ""))
                             .put("modelo", a.getString("modelo", ""))
-                            .put("chave", a.getString("chave", ""))
+                            .put("chave", com.josias.jarvis.cerebro.Segredo.abrir(a.getString("chave", "")))
                             .put("como_chave", a.getString("como_chave", ""))
                             .put("extras", a.getString("extras", ""))
                             .put("corpo_extra", a.getString("corpo_extra", ""))

@@ -44,18 +44,18 @@ public final class Provedor {
 
     /** A API da conversa, das preferências "api". */
     public static Provedor de(SharedPreferences a) {
-        return new Provedor(a.getString("nome", ""), a.getString("url", ""), a.getString("modelo", ""), a.getString("chave", ""),
+        return new Provedor(a.getString("nome", ""), a.getString("url", ""), a.getString("modelo", ""), Segredo.abrir(a.getString("chave", "")),
                 a.getString("como_chave", ""), a.getString("extras", ""), a.getString("corpo_extra", ""));
     }
 
     /** Um perfil salvo (JSON da tela do app). */
     public static Provedor de(String nome, JSONObject p) {
-        return new Provedor(nome, p.optString("url"), p.optString("modelo"), p.optString("chave"),
+        return new Provedor(nome, p.optString("url"), p.optString("modelo"), Segredo.abrir(p.optString("chave")),
                 p.optString("como_chave"), p.optString("extras"), p.optString("corpo_extra"));
     }
 
     public JSONObject comoJson() throws JSONException {
-        return new JSONObject().put("url", url).put("modelo", modelo).put("chave", chave)
+        return new JSONObject().put("url", url).put("modelo", modelo).put("chave", Segredo.fechar(chave))
                 .put("como_chave", comoChave).put("extras", extras).put("corpo_extra", corpoExtra);
     }
 
