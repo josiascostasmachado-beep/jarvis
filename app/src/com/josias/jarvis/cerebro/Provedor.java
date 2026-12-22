@@ -159,6 +159,9 @@ public final class Provedor {
         try { new JSONObject(texto.trim()); return null; } catch (JSONException e) { return "O corpo extra precisa ser um JSON, por exemplo {\"top_p\": 0.9}."; }
     }
 
+    /** Como veio a última resposta da conversa (para o diagnóstico: streaming ou tudo junto). */
+    public static volatile String ultimoFormato = "";
+
     // ------------------------------------------------------------------ conversa
     /** Começo da mensagem de erro quando a API falhou DEPOIS de já ter entregado parte do texto. */
     public static final String PARCIAL = "resposta incompleta";
@@ -225,6 +228,9 @@ public final class Provedor {
                 return "HTTP " + cod + espera + (erro.isEmpty() ? "" : ": " + Texto.cortar(erro.replaceAll("\\s+", " "), 200));
             }
             String tipo = String.valueOf(c.getContentType()).toLowerCase(java.util.Locale.ROOT);
+            ultimoFormato = !completo ? "pedido sem stream (o provedor recusou o stream)"
+                    : tipo.contains("event-stream") ? "a API respondeu em streaming (SSE)"
+                    : "pedi streaming, a API respondeu tudo junto (" + Texto.cortar(tipo, 40) + ")";
             StringBuilder bruto = new StringBuilder();
             try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String linha; (linha = r.readLine()) != null; ) {

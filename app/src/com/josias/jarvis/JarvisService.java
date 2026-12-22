@@ -705,6 +705,7 @@ public class JarvisService extends Service {
         recAcumulado = "";
         recContinuacoes = 0;
         recRetentou = false;
+        abaixarMidia(true);
         boolean localTravado = localTravouEm > 0 && SystemClock.elapsedRealtime() - localTravouEm < LOCAL_PAUSA_MS;
         abrirReconhecedor(localTravado && !"padrao".equals(modo) ? "padrao" : modo, 0);  // o local travou há pouco: usa o do Google
     }
@@ -741,7 +742,7 @@ public class JarvisService extends Service {
             if (!SpeechRecognizer.isRecognitionAvailable(this) && !srOndeviceDisp) anotarDiag("o celular não tem reconhecedor de voz (instale/ative o app Google)");
             sr.setRecognitionListener(new RecognitionListener() {
                 String parcial = "";
-                boolean falou = false, fechouCedo = false;
+                boolean falou = false, fechouCedo = false, fimAnotado = false;
                 final com.josias.jarvis.cerebro.FimDaFala.Medidor med = new com.josias.jarvis.cerebro.FimDaFala.Medidor();
                 /** Voltou a falar de verdade: texto novo, ou voz contínua pelo volume (só o "começou" do reconhecedor
                  *  dispara com barulho e segurava a escuta até o tempo esgotar). Sem medida de volume, vale o "começou". */
@@ -760,6 +761,15 @@ public class JarvisService extends Service {
                 public void onBeginningOfSpeech() {
                     falou = true;
                     recFalouSessao = minha;
+                    // som que não vira nenhuma palavra (barulho, música, a própria voz dela): o reconhecedor segurava
+                    // até 8 s; fala de verdade dá o primeiro pedaço de texto em menos de 1 s
+                    ui.postDelayed(() -> {
+                        if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
+                            fechouCedo = true;
+                            anotarPedido("ouvi som, mas nenhuma palavra em " + (SOM_SEM_PALAVRA_MS / 1000) + " s: fechei");
+                            try { if (sr != null) sr.stopListening(); } catch (Exception e) { }
+                        }
+                    }, SOM_SEM_PALAVRA_MS);
                     if (!continuacao) { tIniFala = System.currentTimeMillis(); anotarPedido("ouvi você começar a falar"); }
                     Log.i(TAG, continuacao ? "rec: ele voltou a falar" : "rec fala começou");
                 }
@@ -778,7 +788,8 @@ public class JarvisService extends Service {
                 public void onBufferReceived(byte[] b) { }
                 public void onEndOfSpeech() {
                     srFimFalaMs = System.currentTimeMillis(); Log.i(TAG, "rec fim da fala");
-                    if (!continuacao) anotarPedido("fim da fala (" + recParciais + (recParciais == 1 ? " pedaço de texto" : " pedaços de texto") + " até aqui)");
+                    if (!continuacao && !fimAnotado) anotarPedido("fim da fala (" + recParciais + (recParciais == 1 ? " pedaço de texto" : " pedaços de texto") + " até aqui)");
+                    fimAnotado = true;  // alguns reconhecedores avisam o fim duas vezes
                 }
                 public void onPartialResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -830,7 +841,27 @@ public class JarvisService extends Service {
         }
     }
 
+    // ------------------------------------------------------------------ música baixa enquanto ouve o pedido
+    private android.media.AudioFocusRequest focoEscuta;
+
+    /** Enquanto ouve o pedido, pede ao Android para abaixar a música (volta sozinha ao terminar), como os assistentes. */
+    private void abaixarMidia(boolean abaixar) {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (abaixar) {
+                if (focoEscuta == null) focoEscuta = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                        .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .build();
+                am.requestAudioFocus(focoEscuta);
+            } else if (focoEscuta != null) am.abandonAudioFocusRequest(focoEscuta);
+        } catch (RuntimeException e) { Log.w(TAG, "foco de áudio: " + e); }
+    }
+
     static final long TRECHO_MAX_MS = 20_000;
+    /** Começou a "ouvir fala" e nenhuma palavra veio nesse tempo: é barulho, fecha. */
+    static final long SOM_SEM_PALAVRA_MS = 3_000;
     /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */
     static final long CONTINUACAO_MAX_MS = 10_000;
 
@@ -851,7 +882,9 @@ public class JarvisService extends Service {
     private void fimDoTrecho(int sessao, String modo, String texto, int erro, boolean continuacao) {
         if (!recAtivo || recSessao != sessao) return;
         String novo = texto == null ? "" : texto.trim();
-        boolean ouviuSemTexto = recFalouSessao == sessao && (erro == 0 || erro == -1 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
+        // só depois de ele chamar pelo nome: na conversa seguida (ela acabou de falar), som sem palavra é barulho
+        // e a conversa termina calada, sem "Não peguei"
+        boolean ouviuSemTexto = seguindo == 0 && recFalouSessao == sessao && (erro == 0 || erro == -1 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
         if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && ouviuSemTexto) {
             // ele falou (o reconhecedor ouviu) e não voltou texto nenhum: antes virava "Não entendi, pode repetir?"
             // calado de causa. Troca de reconhecedor (o do celular pelo do Google online, ou o contrário) e pede de novo
@@ -939,6 +972,7 @@ public class JarvisService extends Service {
     private void terminarRec(int sessao, String texto, int erro) {
         if (!recAtivo || recSessao != sessao) return;
         recAtivo = false;
+        abaixarMidia(false);
         try { if (sr != null) sr.destroy(); } catch (Exception e) { }
         sr = null;
         if (agenteAtivo || escutaDeParada) { falaDuranteAgente(texto); return; }
