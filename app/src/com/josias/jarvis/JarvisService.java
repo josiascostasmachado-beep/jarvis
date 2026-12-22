@@ -109,7 +109,7 @@ public class JarvisService extends Service {
     private boolean micFgs = false;
     private Notification notificacao;
     // ---- palavra de ativação
-    private PalavraAtivacao palavra;
+    private volatile PalavraAtivacao palavra;
     private volatile boolean escutaPausada = false;   // pausa MANUAL (toque longo, "para de ouvir", /escuta); persiste
     // heartbeat: o Python chama /eventos pelo menos a cada 2 s; sem isso por 5 s o app solta o microfone ("sem_python")
     static final long HEARTBEAT_MS = 5000;
@@ -309,6 +309,8 @@ public class JarvisService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // o Android dá poucos segundos para o startForeground depois do startForegroundService: vem antes de qualquer trabalho pesado
+        if (!iniciarForeground()) { stopSelf(); return; }
         instancia = this;
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
@@ -330,7 +332,6 @@ public class JarvisService extends Service {
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
         prefs.edit().putBoolean("ligado", true).apply();  // depois de reiniciar o celular, o Jarvis oferece ligar de novo
         vibrador = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-        iniciarForeground();
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
@@ -352,10 +353,11 @@ public class JarvisService extends Service {
                 palavra.zcrMin = prefs.getFloat("zcr_min", 0.03f);
                 palavra.zcrMax = prefs.getFloat("zcr_max", 0.35f);
                 Log.i(TAG, "modelos da palavra carregados em " + palavra.carregar() + " ms");
+                if (instancia != this) { palavra.fechar(); palavra = null; return; }  // o serviço morreu durante o carregamento
                 anotarDiag(palavra.numModelos() == 0 ? "escuta carregada, mas falta gravar \"" + Identidade.nome() + "\" (tela do app)"
                         : "escuta carregada com " + palavra.numModelos() + " gravações");
                 escutaPausada = prefs.getBoolean("pausada", false);
-                ui.post(() -> { aplicarVisual(); tentarEscuta(); });
+                ui.post(() -> { if (instancia != this) return; aplicarVisual(); tentarEscuta(); });
             } catch (Throwable e) {
                 palavra = null;
                 palavraErro = String.valueOf(e);
@@ -391,6 +393,8 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.ModeloLocal.desligar();  // o servidor do modelo não fica rodando com o Jarvis desligado
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
+        try { if (sr != null) { sr.destroy(); sr = null; } } catch (Exception e) { }
+        try { abaixarMidia(false); } catch (Exception e) { }
         try { if (redeWifi != null) ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(redeWifi); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
         pool.shutdownNow();
@@ -424,7 +428,8 @@ public class JarvisService extends Service {
         }, 10 * 60 * 1000);
     }
 
-    private void iniciarForeground() {
+    /** Sobe o serviço em primeiro plano. Falso se o Android recusou (aí o serviço deve parar, sem abrir microfone nem servidor). */
+    private boolean iniciarForeground() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("jarvis", "Jarvis", NotificationManager.IMPORTANCE_MIN));
         Bitmap b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
@@ -439,17 +444,18 @@ public class JarvisService extends Service {
                         android.app.PendingIntent.FLAG_IMMUTABLE))  // tocar na notificação abre o chat com a Safira
                 .setOngoing(true)
                 .build();
+        // com microfone; se o Android recusar (início em segundo plano pelo shell, Android 12+ lança também
+        // ForegroundServiceStartNotAllowedException), tenta só com SPECIAL_USE; se recusar de novo, desiste sem derrubar o app
         try {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             micFgs = true;
-        } catch (SecurityException e) {  // iniciado em segundo plano pelo shell: tenta de novo com a bolha visível
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } catch (IllegalStateException e) {  // Android 12+: ForegroundServiceStartNotAllowedException (início em segundo plano)
-            Log.w(TAG, "startForeground recusado: " + e);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "startForeground com microfone recusado: " + e);
             try { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); }
-            catch (RuntimeException e2) { Log.w(TAG, "startForeground (sem microfone) recusado: " + e2); stopSelf(); return; }
+            catch (RuntimeException e2) { Log.w(TAG, "startForeground recusado: " + e2); return false; }
         }
         notificacao = n;
+        return true;
     }
 
     private String achaLauncher() {
@@ -1381,6 +1387,7 @@ public class JarvisService extends Service {
     private boolean escutaAnotada = false;  // "ouvindo" vai uma vez no diagnóstico (a escuta liga e desliga a toda fala)
 
     private void tentarEscuta() {
+        if (instancia != this) return;
         if (palavra == null || escutaPausada || semPython || aguardandoPython || recAtivo || desbloqueando || escutaSuspensa(estado)) return;  // recAtivo: o reconhecimento do comando está com o microfone
         if (gravandoChamada) return;
         if (!palavra.escutando()) {
