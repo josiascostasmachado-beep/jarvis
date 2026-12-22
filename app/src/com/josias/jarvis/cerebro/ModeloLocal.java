@@ -202,15 +202,20 @@ public final class ModeloLocal {
         baixando = true; baixadosAgora = 0; totalAgora = m.bytes; situacao = "";
         Context app = ctx.getApplicationContext();
         new Thread(() -> {
-            String erro = baixar(m.url, arquivo(m), m.bytes, m.sha256, (feito, total) -> { baixadosAgora = feito; totalAgora = total; });
-            baixando = false;
+            String erro;
+            try {
+                erro = baixar(m.url, arquivo(m), m.bytes, m.sha256, (feito, total) -> { baixadosAgora = feito; totalAgora = total; });
+            } catch (Throwable t) { erro = String.valueOf(t); }
+            finally { baixando = false; }  // qualquer erro: a tela não fica em "Baixando" para sempre
             if (erro == null) {
-                // um modelo por vez: apaga o outro para não ocupar espaço
-                for (Modelo outro : MODELOS) if (outro != m) { arquivo(outro).delete(); new File(arquivo(outro).getPath() + ".parcial").delete(); }
-                p(app).edit().putString("escolhido", m.id).putBoolean("ligado", true).apply();
-                desligar();
-                String aviso = ligar(app);
-                situacao = aviso == null ? "" : aviso;
+                try {
+                    // um modelo por vez: apaga o outro para não ocupar espaço
+                    for (Modelo outro : MODELOS) if (outro != m) { arquivo(outro).delete(); new File(arquivo(outro).getPath() + ".parcial").delete(); }
+                    p(app).edit().putString("escolhido", m.id).putBoolean("ligado", true).apply();
+                    desligar();
+                    String aviso = ligar(app);
+                    situacao = aviso == null ? "" : aviso;
+                } catch (Throwable t) { situacao = "Baixei, mas não consegui ligar o modelo: " + t + "."; }
             } else situacao = "Não baixei: " + erro + ".";
             Log.i(TAG, "download " + m.id + ": " + (erro == null ? "ok" : erro));
             if (aoTerminar != null) aoTerminar.accept(erro);
