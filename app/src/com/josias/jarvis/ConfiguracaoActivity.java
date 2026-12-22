@@ -1079,6 +1079,7 @@ public class ConfiguracaoActivity extends Activity {
                 .putString("chave", p.chave).putString("como_chave", p.comoChave).putString("extras", p.extras)
                 .putString("corpo_extra", p.corpoExtra).putString("perfis", perfis.toString()).apply();
         if (novo) montarChips();
+        com.josias.jarvis.cerebro.Conversa.esquecerQueda();
         mostrarResultado("local".equals(u) ? "Salvo: conversa só no celular."
                 : "Salvo: " + p.rotulo() + " vale a partir da próxima pergunta.", VERDE);
     }
