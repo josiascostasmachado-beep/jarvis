@@ -27,6 +27,7 @@ final class Gravador {
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, TAXA));
             if (r.getState() != AudioRecord.STATE_INITIALIZED) return null;
             r.startRecording();
+            if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { Log.w("JarvisGravador", "microfone ocupado: não começou a gravar"); return null; }
             int total = maxMs / 20, fimSil = silencioFimMs / 20;
             short[] tudo = new short[total * PEDACO];
             short[] b = new short[PEDACO];
@@ -46,7 +47,7 @@ final class Gravador {
             if (primeiro < 0 || falaPedacos * 20 < falaMinMs) return null;
             int ini = Math.max(0, primeiro - 10) * PEDACO, fim = Math.min(total, ultimo + 11) * PEDACO;
             return Arrays.copyOfRange(tudo, ini, Math.min(fim, tudo.length));
-        } catch (SecurityException | IllegalStateException | IllegalArgumentException e) {
+        } catch (RuntimeException e) {  // permissão, estado, argumento ou qualquer outro erro do AudioRecord: nunca derruba o app
             Log.w("JarvisGravador", "gravar: " + e);
             return null;
         } finally {
