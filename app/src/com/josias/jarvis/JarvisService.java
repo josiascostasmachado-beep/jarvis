@@ -1003,8 +1003,8 @@ public class JarvisService extends Service {
     static final int NOTIF_CODIGO = 77;
     private volatile boolean desbloqueando = false;
 
-    /** Pedido por voz com o celular bloqueado (ver Cerebro.executarAtivacao): abre com a voz do Jorge (e o código, se
-     *  a voz não bastar) e o cérebro segue o pedido. null se o desbloqueio por voz nem foi configurado. Roda na fila do cérebro. */
+    /** Pedido por voz com o celular bloqueado (ver Cerebro.executarAtivacao): abre o celular (rosto já liberado, ou o
+     *  código da vez) e o cérebro segue o pedido. null se o desbloqueio por voz nem foi configurado. Roda na fila do cérebro. */
     private Boolean desbloquearParaPedido() {
         if (!com.josias.jarvis.cerebro.Desbloqueio.temPin() && !com.josias.jarvis.cerebro.Desbloqueio.temVoz()) return null;
         if (desbloqueando) return false;
@@ -1021,56 +1021,67 @@ public class JarvisService extends Service {
         }
     }
 
+    /** Nota da voz contra o cadastro (NaN sem cadastro ou se o modelo não carregou). */
     private float notaDaVoz(short[] pcm) {
+        float[] voz = com.josias.jarvis.cerebro.Desbloqueio.voz();
+        if (voz == null || com.josias.jarvis.cerebro.VozDono.garantir(this) != null) return Float.NaN;
         try {
-            return com.josias.jarvis.cerebro.VozDono.cosseno(com.josias.jarvis.cerebro.VozDono.embedding(pcm), com.josias.jarvis.cerebro.Desbloqueio.voz());
+            return com.josias.jarvis.cerebro.VozDono.cosseno(com.josias.jarvis.cerebro.VozDono.embedding(pcm), voz);
         } catch (Exception e) { Log.w(TAG, "desbloqueio: voz não medida: " + e); return Float.NaN; }
     }
 
-    /** Ouve o Jorge e abre o celular: com a entrada direta ligada, a voz acima do limite (0,8) já abre; senão pede
-     *  o código de 3 dígitos e confere código + voz. true se o celular ficou aberto. */
+    /** O rosto (ou outro desbloqueio do próprio Android, como o Smart Lock) já liberou: a tela de bloqueio ainda está
+     *  lá, mas o Android não exige mais o PIN (no Xiaomi aparece o "V" ao lado da câmera). Acende a tela e espera até
+     *  {@code esperaMs} o reconhecimento facial, que costuma rodar ao acender. */
+    private boolean rostoLiberou(long esperaMs) {
+        PowerManager.WakeLock wl = null;
+        try {
+            wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "jarvis:rosto");
+            wl.acquire(esperaMs + 1000);
+        } catch (RuntimeException e) { Log.w(TAG, "acender a tela: " + e); }
+        try {
+            long fim = SystemClock.elapsedRealtime() + esperaMs;
+            do {
+                if (!km.isKeyguardLocked() || !km.isDeviceLocked()) return true;
+                SystemClock.sleep(150);
+            } while (SystemClock.elapsedRealtime() < fim);
+            return false;
+        } finally {
+            if (wl != null && wl.isHeld()) try { wl.release(); } catch (RuntimeException e) { }
+        }
+    }
+
+    /** Abre o celular: rosto já liberado só desliza; senão pede o código de 3 dígitos (e confere a voz, se o Jorge ligou
+     *  "exigir a voz"). true se o celular ficou aberto. */
     private boolean abrirPorVoz() {
         if (!km.isKeyguardLocked()) return abrirComPin();  // só a tela apagada (sem bloqueio ainda): basta acender
+        if (rostoLiberou(1800)) {
+            anotarDiag("desbloqueio: o rosto já tinha liberado, abri sem código");
+            return abrirComPin();
+        }
         String fora = com.josias.jarvis.cerebro.Desbloqueio.motivoIndisponivel();
         if (fora == null && JarvisAcessibilidade.instancia == null) fora = "Preciso da acessibilidade do Jarvis ligada para digitar o PIN.";
-        if (fora == null) fora = com.josias.jarvis.cerebro.VozDono.garantir(this);
+        if (fora == null && com.josias.jarvis.cerebro.Desbloqueio.exigeVoz()) fora = com.josias.jarvis.cerebro.VozDono.garantir(this);
         if (fora != null) { anotarDiag("desbloqueio por voz não pronto: " + fora); falarEsperar(fora); return false; }
-        com.josias.jarvis.cerebro.Desbloqueio.Resultado r;
-        String pedido = "Fala o código.";
-        if (com.josias.jarvis.cerebro.Desbloqueio.diretoLigado()) {
-            aplicarEstado("ouvindo", "desbloqueio");
-            falarEsperar("Fala uma frase pra eu conferir sua voz.");
-            SystemClock.sleep(150);  // não grava o fim da própria fala
-            aplicarEstado("ouvindo", "desbloqueio");
-            short[] pcm = Gravador.gravarFala(5000, 700, 300);
-            if (pcm == null) { falarEsperar("Não ouvi. Desbloqueie normal ou tente de novo."); return false; }
-            aplicarEstado("pensando", "desbloqueio");
-            float nota = notaDaVoz(pcm);
-            r = com.josias.jarvis.cerebro.Desbloqueio.conferirVoz(nota);
-            Log.i(TAG, "desbloqueio direto: " + r + " (nota da voz " + nota + ")");
-            anotarDiag("desbloqueio direto: " + r + String.format(java.util.Locale.ROOT, " (voz %.2f, entra a partir de %.2f)",
-                    nota, com.josias.jarvis.cerebro.Desbloqueio.limiarDireto()));
-            if (r == com.josias.jarvis.cerebro.Desbloqueio.Resultado.CERTO) return abrirComPin();
-            if (r != com.josias.jarvis.cerebro.Desbloqueio.Resultado.PEDIR_CODIGO) { falarResultado(r); return false; }
-            if (com.josias.jarvis.cerebro.Desbloqueio.codigo() == null) {
-                falarEsperar("Sua voz não deu pra entrar direto e ainda não tenho código. Desbloqueie normal.");
-                return false;
-            }
-            pedido = "Agora fala o código.";
-        }
         anotarDiag("desbloqueio por voz: pedindo o código");
         aplicarEstado("ouvindo", "desbloqueio");
-        falarEsperar(pedido);
-        SystemClock.sleep(150);
+        falarEsperar("Fala o código.");
+        SystemClock.sleep(150);  // não grava o fim da própria fala
         aplicarEstado("ouvindo", "desbloqueio");
         short[] pcm = Gravador.gravarFala(5000, 700, 300);
+        if (!km.isDeviceLocked()) {  // o rosto liberou enquanto ele falava
+            anotarDiag("desbloqueio: o rosto liberou durante o código, abri sem conferir");
+            return abrirComPin();
+        }
         if (pcm == null) { falarEsperar("Não ouvi o código. Desbloqueie normal ou tente de novo."); return false; }
         aplicarEstado("pensando", "desbloqueio");
         float nota = notaDaVoz(pcm);
         String texto = transcreverCodigo(pcm);
-        r = com.josias.jarvis.cerebro.Desbloqueio.conferir(texto, nota);
+        com.josias.jarvis.cerebro.Desbloqueio.Resultado r = com.josias.jarvis.cerebro.Desbloqueio.conferir(texto, nota);
         Log.i(TAG, "desbloqueio por voz: " + r + " (nota da voz " + nota + ")");  // nem o código nem o texto vão para o log
-        anotarDiag("desbloqueio por voz: " + r + String.format(java.util.Locale.ROOT, " (voz %.2f)", nota));
+        anotarDiag("desbloqueio por voz: " + r + String.format(java.util.Locale.ROOT, " (voz %.2f%s)", nota,
+                com.josias.jarvis.cerebro.Desbloqueio.exigeVoz() ? "" : ", não exigida"));
         if (r == com.josias.jarvis.cerebro.Desbloqueio.Resultado.CERTO) return abrirComPin();
         falarResultado(r);
         return false;
@@ -1104,6 +1115,18 @@ public class JarvisService extends Service {
             } catch (RuntimeException e) { Log.w(TAG, "tela do desbloqueio: " + e); anotarDiag("desbloqueio: tela do teclado não abriu: " + e); }
             SystemClock.sleep(700);
             JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
+            if (!km.isDeviceLocked()) {  // rosto já liberou: não digita PIN, só desliza se a tela de bloqueio ficou
+                for (int i = 0; i < 8 && km.isKeyguardLocked(); i++) SystemClock.sleep(150);
+                if (km.isKeyguardLocked() && a != null) {
+                    int[] tam = a.tamanho();
+                    a.deslizar(tam[0] / 2, tam[1] * 4 / 5, tam[0] / 2, tam[1] / 5, 250);
+                    for (int i = 0; i < 12 && km.isKeyguardLocked(); i++) SystemClock.sleep(150);
+                }
+                if (!km.isKeyguardLocked()) { bloqueado = false; anotarDiag("desbloqueio: aberto sem PIN (rosto)"); return true; }
+                anotarDiag("desbloqueio: rosto liberou mas a tela de bloqueio não saiu");
+                falarEsperar("Seu rosto já liberou, mas não consegui tirar a tela de bloqueio. Desliza pra cima.");
+                return false;
+            }
             String erro;
             try {
                 String pin = com.josias.jarvis.cerebro.Desbloqueio.pin();
