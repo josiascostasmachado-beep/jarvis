@@ -1541,7 +1541,10 @@ public class JarvisService extends Service {
         }
     }
 
-    /** Fala ouvida com o agente rodando: "para" interrompe na hora; qualquer outra coisa é ignorada e a escuta continua. */
+    /** Fala ouvida com o agente rodando (depois do nome, que já segurou o agente): "para"/"cancela" interrompe na hora;
+     *  "espera"/"calma" segura até ele falar de novo; outra frase vira instrução que corrige o rumo no próximo passo;
+     *  nada (só o nome, ou o reconhecedor não entendeu) solta o agente de volta. Pedido do Jorge 22/12: ela fazia coisa
+     *  errada e não dava para corrigir nem parar no meio. */
     private void falaDuranteAgente(String texto) {
         String t = texto == null ? "" : texto.trim();
         java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(t);
@@ -1552,7 +1555,21 @@ public class JarvisService extends Service {
             cerebro.pararAgente();
             vibrar(80);
             toast("Parando…");
+            anotarDiag("durante o agente: parou (\"" + curto(t, 40) + "\")");
             return;
+        }
+        if (com.josias.jarvis.cerebro.AgenteTela.ehEspera(semChamada.isEmpty() ? t : semChamada)) {
+            com.josias.jarvis.cerebro.AgenteTela.segurar(com.josias.jarvis.cerebro.AgenteTela.ESPERAR_MS);
+            toast("Esperando você…");
+            anotarDiag("durante o agente: esperando ele");
+        } else if (!semChamada.isEmpty()) {
+            com.josias.jarvis.cerebro.AgenteTela.instruir(semChamada);
+            vibrar(40);
+            toast("Entendi: " + curto(semChamada, 40));
+            anotarDiag("durante o agente: instrução \"" + curto(semChamada, 60) + "\"");
+        } else {
+            com.josias.jarvis.cerebro.AgenteTela.soltar();
+            anotarDiag("durante o agente: só o nome, seguiu");
         }
         if (agenteAtivo) ouvirParaDuranteAgente(); else ui.post(this::tentarEscuta);
     }
@@ -1560,8 +1577,9 @@ public class JarvisService extends Service {
     /** Palavra detectada: bolha em 'ouvindo', vibração curta, evento, e o microfone é liberado na hora. */
     private void aoDetectar(float score) {
         Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
-        if (agenteAtivo) {  // agente de tela rodando: só vale "Jarvis, para"
+        if (agenteAtivo) {  // agente de tela rodando: segura o agente na hora e ouve o que ele quer (parar, esperar ou corrigir)
             if (recAtivo || escutaPausada) return;
+            com.josias.jarvis.cerebro.AgenteTela.segurar();
             if (palavra != null) palavra.parar();
             vibrar(40);
             escutaDeParada = true;
@@ -1862,6 +1880,17 @@ public class JarvisService extends Service {
         if (com.josias.jarvis.cerebro.AgenteTela.rodando() && com.josias.jarvis.cerebro.Cerebro.ehParar(texto)) {
             cerebro.pararAgente();
             volta.accept("Tá, parei o que eu estava fazendo na tela.");
+            return;
+        }
+        // escrito no chat com o agente trabalhando: vira instrução no meio (a fila está ocupada com ele)
+        if (com.josias.jarvis.cerebro.AgenteTela.rodando()) {
+            if (com.josias.jarvis.cerebro.AgenteTela.ehEspera(texto)) {
+                com.josias.jarvis.cerebro.AgenteTela.segurar(com.josias.jarvis.cerebro.AgenteTela.ESPERAR_MS);
+                volta.accept("Tá, esperei. Me diz o que fazer.");
+            } else {
+                com.josias.jarvis.cerebro.AgenteTela.instruir(texto);
+                volta.accept("Tá, vou seguir isso agora.");
+            }
             return;
         }
         cerebro.fila.execute(() -> {
