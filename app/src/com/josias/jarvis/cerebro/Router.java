@@ -84,6 +84,8 @@ public final class Router {
 
     /** O pedido direto da fala (texto normalizado), sem interjeição nem "você pode"/"quero que você", ou null se a fala
      *  não começa com um verbo dirigido a ela. "ver a série tem um peso redobrado" e "gosto de tudo nele" dão null. */
+    private static final Pattern INFINITIVO_SOLTO = Pattern.compile("^(?:me\\s+)?(?:ver|ouvir|assistir|parar|usar|entrar|passar|pular|botar|soltar|por)\\b");
+    private static final Pattern PALAVRA = Pattern.compile("\\w+");
     static String pedido(String q) {
         String t = semCortesia(q == null ? "" : q).replaceAll("[?!.]+$", "").trim();
         t = INTERJEICAO.matcher(t).replaceFirst("");
@@ -93,7 +95,7 @@ public final class Router {
         else if ((m = QUERO.matcher(t)).find()) { t = t.substring(m.end()).trim(); educado = true; }
         if (t.isEmpty() || !VERBO_PEDIDO.matcher(t).find()) return null;
         // infinitivo solto no começo ("ver a série depois...") só vale depois de "pode"/"quero"
-        if (!educado && Pattern.compile("^(?:me\\s+)?(?:ver|ouvir|assistir|parar|usar|entrar|passar|pular|botar|soltar|por)\\b").matcher(t).find()) return null;
+        if (!educado && INFINITIVO_SOLTO.matcher(t).find()) return null;
         return t;
     }
 
@@ -113,8 +115,8 @@ public final class Router {
             Matcher m = MODAL.matcher(sem);
             boolean educado = m.find() && m.end() > 0;
             if (educado) sem = sem.substring(m.end());
-            if (Pattern.compile("^(?:me\\s+)?(?:" + VERBOS_AGENTE + "|da uma olhada|olha|ajuda)\\b").matcher(sem).find()
-                    && (educado || !Pattern.compile("^(?:me\\s+)?(?:" + INFINITIVOS_AGENTE + "|ler|ver)\\b").matcher(sem).find())) return true;
+            if (INICIA_VERBO_AGENTE.matcher(sem).find()
+                    && (educado || !INICIA_INFINITIVO_AGENTE.matcher(sem).find())) return true;
         }
         return false;
     }
@@ -122,7 +124,7 @@ public final class Router {
     private static boolean negado(String t, int inicio) {
         String[] oracoes = t.substring(0, inicio).split("[,.;:!?]", -1);
         String oracao = oracoes[oracoes.length - 1];
-        Matcher w = Pattern.compile("\\w+").matcher(oracao);
+        Matcher w = PALAVRA.matcher(oracao);
         java.util.List<String> ps = new java.util.ArrayList<>();
         while (w.find()) ps.add(w.group());
         for (int i = Math.max(0, ps.size() - 3); i < ps.size(); i++) if (NEGACOES.contains(ps.get(i))) return true;
@@ -253,6 +255,9 @@ public final class Router {
             + "confere|confira|checa|verifica|verifique|acha|ache|encontra|encontre|salva|baixa|instala|cria|crie|apaga|exclui|posta|publica|compartilha|"
             + "diz|fala|conta|resume|aumenta|diminui|sobe|desce|escolhe|escolha|seleciona|selecione|faz|faca|loga|logue|paga|pague|transfere|transfira|cadastra|cadastre|marca|desmarca|copia|cola|"
             + "mexe|mexa|tira|tire|grava|grave|edita|edite|altera|altere|troca|troque|renomeia|renomeie|anota|anote|pausa|pula|olha|olhe|pega|limpa|limpe|arquiva|deleta|exclua|ativa|desliga|apague|coloque|bote|delete|remova|remove|" + INFINITIVOS_AGENTE;
+    // (compilados uma vez: pedeAcao roda a cada frase da conversa)
+    private static final Pattern INICIA_VERBO_AGENTE = Pattern.compile("^(?:me\\s+)?(?:" + VERBOS_AGENTE + "|da uma olhada|olha|ajuda)\\b");
+    private static final Pattern INICIA_INFINITIVO_AGENTE = Pattern.compile("^(?:me\\s+)?(?:" + INFINITIVOS_AGENTE + "|ler|ver)\\b");
     /** "apaga a última foto da galeria", "desliga o Bluetooth nas configurações": verbo no começo e o app no fim. Sem "toca" (música)
      *  nem "liga pra" (ligação), que têm rotas próprias. O app precisa ser conhecido ({@link #ehApp}). */
     private static final Pattern VERBO_NO_APP = Pattern.compile(

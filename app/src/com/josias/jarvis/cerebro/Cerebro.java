@@ -34,6 +34,10 @@ public final class Cerebro {
     /** A conversa marcou [tela:...] mas ele não pediu nada: ela não mexe no celular. */
     static final String SEM_PEDIDO = "Quer que eu faça isso agora no celular? É só dizer \"pode\".";
 
+    private static final Pattern RESULTADO_OK = Pattern.compile("confirmad|^Pronto|^Agora são");
+    private static final Pattern DESLIGAR_PALAVRA = Pattern.compile("\\bdeslig(?:a|ue|ar)\\b");
+    private static final Pattern PROXIMA_PALAVRA = Pattern.compile("\\bproxim");
+    private static final Pattern ANTERIOR_PALAVRA = Pattern.compile("\\banterior\\b|\\bvolta\\b");
     private static final Pattern NOME_APP = Pattern.compile("\\babr(?:e|i|a|ir)\\b\\s+(?:(?:o|a)\\s+)?(.+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern CORTESIA = Pattern.compile("(?:[\\s,.!?]+(?:por favor|por gentileza|pra mim|para mim|pfv|aí))+$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     /** Nomes de chamada no texto normalizado (sem acento, minúsculo): "Safira" e o "Jarvis" antigo, com as grafias
@@ -120,7 +124,7 @@ public final class Cerebro {
 
     private String ok(String mensagem) {
         if (mensagem != null && !mensagem.matches("(?s)^(Erro|Não|O celular|App não).*")
-                && Pattern.compile("confirmad|^Pronto|^Agora são").matcher(mensagem).find()) amb.executado(mensagem);
+                && RESULTADO_OK.matcher(mensagem).find()) amb.executado(mensagem);
         return mensagem;
     }
 
@@ -277,7 +281,7 @@ public final class Cerebro {
             case "acao:avisos": return ok(Avisos.responder(par, System.currentTimeMillis()));
             case "acao:lembrete": return lembreteFeito(Lembretes.responder(texto, System.currentTimeMillis()));
             case "acao:toggle_wifi": {
-                boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !Pattern.compile("\\bdeslig(?:a|ue|ar)\\b").matcher(Texto.normalizar(texto)).find();
+                boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !DESLIGAR_PALAVRA.matcher(Texto.normalizar(texto)).find();
                 return ok(ponte.toggleWifi(ligar));
             }
             case "acao:controle_midia": {
@@ -285,8 +289,8 @@ public final class Cerebro {
                 if (par.containsKey("acao")) acao = par.get("acao").equals("proxima") ? "proximo" : par.get("acao");
                 else {
                     String t = Texto.normalizar(texto);
-                    acao = Pattern.compile("\\bproxim").matcher(t).find() ? "proximo"
-                            : Pattern.compile("\\banterior\\b|\\bvolta\\b").matcher(t).find() ? "anterior" : "play_pause";
+                    acao = PROXIMA_PALAVRA.matcher(t).find() ? "proximo"
+                            : ANTERIOR_PALAVRA.matcher(t).find() ? "anterior" : "play_pause";
                 }
                 return ok(ponte.controleMidia(acao));
             }

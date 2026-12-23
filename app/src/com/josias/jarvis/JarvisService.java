@@ -1638,6 +1638,13 @@ public class JarvisService extends Service {
     }
 
     /** Palavra detectada: bolha em 'ouvindo', vibração curta, evento, e o microfone é liberado na hora. */
+    private void aquecerApi() {
+        try {
+            android.content.SharedPreferences a = getSharedPreferences("api", MODE_PRIVATE);
+            if (!"local".equals(a.getString("uso", "local"))) com.josias.jarvis.cerebro.Provedor.de(a).aquecer();
+        } catch (RuntimeException e) { Log.w(TAG, "aquecer API: " + e); }
+    }
+
     private void aoDetectar(float score) {
         Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
         if (agenteAtivo) {  // agente de tela rodando: segura o agente na hora e ouve o que ele quer (parar, esperar ou corrigir)
@@ -1654,6 +1661,7 @@ public class JarvisService extends Service {
             anotarDiag("chamada ignorada: " + (aguardandoPython ? "ainda atendendo a anterior" : escutaPausada ? "escuta pausada" : "ela está " + estado));
             return;
         }
+        aquecerApi();  // abre a conexão com a API enquanto ela ouve o pedido
         if (semPython || !pythonVivo()) { if (palavra != null) palavra.parar(); Log.i(TAG, "detecção ignorada: sem Python (heartbeat)"); return; }
         conferirBolso(noBolso -> {
             if (noBolso) { anotarDiag("chamada ignorada: tela apagada e sensor de proximidade coberto (no bolso ou na bolsa)"); return; }

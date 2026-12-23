@@ -64,6 +64,47 @@ public final class Provedor {
     /** Basta a URL: chave e modelo podem ficar vazios. */
     public boolean pronto() { return !url.isEmpty(); }
 
+    // ------------------------------------------------------------------ aquecer a conexão
+    private static volatile long aquecidoEm;
+    static final long AQUECER_A_CADA_MS = 20_000;
+
+    /** A origem (https://host[:porta]) da API, sem caminho nem chave, ou null (sem URL ou não é http/https). */
+    static String origem(String url) {
+        try {
+            java.net.URL u = new java.net.URL(url);
+            String p = u.getProtocol();
+            if (!"https".equals(p) && !"http".equals(p)) return null;
+            return p + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "");
+        } catch (java.net.MalformedURLException | RuntimeException e) { return null; }
+    }
+
+    /** Já vale aquecer? No máximo uma vez a cada {@link #AQUECER_A_CADA_MS}. */
+    static synchronized boolean podeAquecer(long agora) {
+        if (agora - aquecidoEm < AQUECER_A_CADA_MS) return false;
+        aquecidoEm = agora;
+        return true;
+    }
+
+    /** Abre (e deixa no pool) a conexão TCP+TLS com o servidor da API enquanto ela ouve o pedido: a primeira frase da
+     *  resposta não espera o aperto de mão. Vai sem chave nem corpo (só um GET na raiz, que pode até dar 404). Em
+     *  segundo plano; qualquer falha é ignorada. */
+    public void aquecer() {
+        final String o = pronto() ? origem(url) : null;
+        if (o == null || !podeAquecer(System.currentTimeMillis())) return;
+        Thread t = new Thread(() -> {
+            try {  // sem disconnect(): fechar o socket jogaria fora a conexão que acabou de abrir
+                HttpURLConnection c = (HttpURLConnection) new URL(o + "/").openConnection();
+                c.setConnectTimeout(3000); c.setReadTimeout(3000);
+                c.setInstanceFollowRedirects(false);
+                c.setRequestMethod("GET");
+                try (java.io.InputStream in = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream()) {
+                    if (in != null) { byte[] lixo = new byte[2048]; int n = 0; while (in.read(lixo) >= 0 && ++n < 64) { /* esvazia: a conexão volta ao pool */ } }
+                }
+            } catch (Exception e) { /* só um aquecimento */ }
+        }, "jarvis-aquecer");
+        t.setDaemon(true); t.start();
+    }
+
     public String rotulo() { return !nome.isEmpty() ? nome : !modelo.isEmpty() ? modelo : url; }
 
     // ------------------------------------------------------------------ endereço
