@@ -33,16 +33,43 @@ public class JarvisAcessibilidade extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         instancia = this;
+        ajustarEventos();
         Log.i(TAG, "acessibilidade conectada");
+    }
+
+    /** Só a troca de janela (foco do app) vale o tempo todo; mudança de conteúdo e rolagem de TODOS os apps só são pedidas
+     *  ao Android com as ordens do Claude ligadas (senão o processo acordava a cada pixel mexido em qualquer app). */
+    static final int EVENTOS_BASE = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+    static final int EVENTOS_ORDENS = EVENTOS_BASE | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
+
+    static int eventosPara(boolean ordensLigadas) { return ordensLigadas ? EVENTOS_ORDENS : EVENTOS_BASE; }
+
+    /** Chamada ao conectar e quando o Jorge liga ou desliga as ordens do Claude. */
+    static void ordensMudaram() {
+        JarvisAcessibilidade a = instancia;
+        if (a != null) a.ajustarEventos();
+    }
+
+    private void ajustarEventos() {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return;
+            int quer = eventosPara(com.josias.jarvis.cerebro.OrdensClaude.ligado());
+            if (info.eventTypes == quer) return;
+            info.eventTypes = quer;
+            setServiceInfo(info);
+        } catch (RuntimeException e) { Log.w(TAG, "ajustar eventos: " + e); }
     }
 
     @Override public boolean onUnbind(Intent intent) {
         if (instancia == this) instancia = null;
+        mao.removeCallbacksAndMessages(null);
         return super.onUnbind(intent);
     }
 
     @Override public void onDestroy() {
         if (instancia == this) instancia = null;
+        mao.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
@@ -63,6 +90,7 @@ public class JarvisAcessibilidade extends AccessibilityService {
     // ------------------------------------------------------------------ ordens do Claude lidas na tela (cerebro/OrdensClaude.java)
     private final android.os.Handler mao = new android.os.Handler(android.os.Looper.getMainLooper());
     private volatile long ultimaRolagem = 0;
+    private static final int MAX_NOS = 800;
     private boolean claudeNaFrente = false;
 
     /** Com o chat do Claude aberto a notificação da ordem não vem: a cada mudança na tela do app do Claude (só dele),
@@ -98,7 +126,7 @@ public class JarvisAcessibilidade extends AccessibilityService {
                 String pkg = r == null || r.getPackageName() == null ? "" : r.getPackageName().toString();
                 if (!com.josias.jarvis.cerebro.OrdensClaude.doClaude(pkg)) return;
                 List<Object[]> achados = new ArrayList<>();  // {texto, topo}
-                textosDoChat(r, achados, 0);
+                textosDoChat(r, achados, 0, new int[]{0});
                 achados.sort((a, b) -> Integer.compare((Integer) a[1], (Integer) b[1]));
                 List<String> textos = new ArrayList<>();
                 for (Object[] a : achados) textos.add((String) a[0]);
@@ -119,8 +147,8 @@ public class JarvisAcessibilidade extends AccessibilityService {
     };
 
     /** Os textos visíveis do chat (sem campos de digitar nem de senha), com a altura de cada um. */
-    private void textosDoChat(AccessibilityNodeInfo n, List<Object[]> out, int prof) {
-        if (n == null || prof > 60) return;
+    private void textosDoChat(AccessibilityNodeInfo n, List<Object[]> out, int prof, int[] visitados) {
+        if (n == null || prof > 60 || ++visitados[0] > MAX_NOS) return;  // cada getChild é uma chamada Binder: tem teto
         if (n.isVisibleToUser() && !n.isEditable() && !n.isPassword() && n.getText() != null) {
             String t = n.getText().toString().trim();
             if (!t.isEmpty()) {
@@ -129,7 +157,7 @@ public class JarvisAcessibilidade extends AccessibilityService {
                 out.add(new Object[]{t, b.top});
             }
         }
-        for (int i = 0; i < n.getChildCount(); i++) textosDoChat(n.getChild(i), out, prof + 1);
+        for (int i = 0; i < n.getChildCount() && visitados[0] <= MAX_NOS; i++) textosDoChat(n.getChild(i), out, prof + 1, visitados);
     }
 
     // ------------------------------------------------------------------ leitura
