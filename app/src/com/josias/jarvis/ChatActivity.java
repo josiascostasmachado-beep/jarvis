@@ -171,7 +171,9 @@ public class ChatActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        ativa = true;
         assinatura = "";
+        ui.removeCallbacks(olhar);
         ui.post(olhar);
         JarvisService.chatNaFrente(true);
     }
@@ -179,6 +181,7 @@ public class ChatActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        ativa = false;
         ui.removeCallbacks(olhar);
         JarvisService.chatNaFrente(false);
     }
@@ -186,12 +189,18 @@ public class ChatActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        ativa = false;
+        ui.removeCallbacksAndMessages(null);
         leitor.shutdownNow();
     }
+
+    /** Só com a tela na frente: a resposta pode chegar depois de ela sair do chat, e o laço de olhar não pode voltar sozinho. */
+    private volatile boolean ativa = false;
 
     /** A cada 1,5 s: estado dela e, se o histórico mudou (por exemplo uma conversa por voz), redesenha. */
     private final Runnable olhar = new Runnable() {
         public void run() {
+            if (!ativa) return;
             mostrarEstado();
             File f = Memoria.arquivo();
             String a = (f == null ? "" : f.lastModified() + ":" + f.length()) + "/" + versaoEnviadas();
@@ -253,7 +262,7 @@ public class ChatActivity extends Activity {
         s.atenderTexto(t, r -> {
             e.resposta = r == null ? "Estou desligada agora. Ligue na configuração e me escreve de novo." : r;
             e.respondidaEm = System.currentTimeMillis();
-            if (isDestroyed()) return;
+            if (isDestroyed() || !ativa) return;  // fora da tela: o onResume refaz tudo
             noFim = true;
             ui.removeCallbacks(olhar);
             ui.post(olhar);
