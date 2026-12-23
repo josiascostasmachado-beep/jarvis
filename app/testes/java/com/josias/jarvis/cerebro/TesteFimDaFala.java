@@ -92,10 +92,12 @@ public class TesteFimDaFala {
         igual(md.falou(), true, "volume: fala contínua");
         long fimFala = t - 50;
         igual(md.acabou(fimFala + 500, "abre o YouTube"), false, "pausa curta não fecha");
-        for (int i = 0; i < 20; i++, t += 50) md.rms(-2f, t);
-        igual(md.acabou(fimFala + 950, "abre o YouTube"), true, "0,9 s calado fecha o pedido");
+        for (int i = 0; i < 50; i++, t += 50) md.rms(-2f, t);
+        igual(md.acabou(fimFala + 950, "abre o YouTube"), false, "0,9 s ainda é pausa");
+        igual(md.acabou(fimFala + 1350, "abre o YouTube"), true, "1,3 s calado fecha o pedido");
         igual(md.acabou(fimFala + 950, "abre o YouTube e"), false, "frase cortada espera mais");
-        igual(md.acabou(fimFala + 1850, "abre o YouTube e"), true, "frase cortada fecha com 1,8 s");
+        igual(md.acabou(fimFala + 1850, "abre o YouTube e"), false, "frase cortada: 1,8 s ainda espera");
+        igual(md.acabou(fimFala + 2350, "abre o YouTube e"), true, "frase cortada fecha com 2,3 s");
         igual(md.acabou(fimFala + 950, ""), false, "sem texto não fecha (o reconhecedor ainda não entendeu)");
         FimDaFala.Medidor sem = new FimDaFala.Medidor();
         igual(sem.acabou(5000, "abre o YouTube"), false, "sem eventos de volume não decide");

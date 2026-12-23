@@ -33,6 +33,8 @@ import java.util.List;
 public final class Provedor {
     public final String nome, url, modelo, chave, comoChave, extras, corpoExtra;
     static final int TIMEOUT_MS = 30000;
+    /** Tempo máximo para conectar (o de leitura segue {@link #TIMEOUT_MS}): servidor fora não prende a conversa 30 s. */
+    static final int CONEXAO_MAX_MS = 10000;
     static final int CORPO_MAX = 1 << 20;
 
     public Provedor(String nome, String url, String modelo, String chave, String comoChave, String extras, String corpoExtra) {
@@ -44,18 +46,18 @@ public final class Provedor {
 
     /** A API da conversa, das preferências "api". */
     public static Provedor de(SharedPreferences a) {
-        return new Provedor(a.getString("nome", ""), a.getString("url", ""), a.getString("modelo", ""), a.getString("chave", ""),
+        return new Provedor(a.getString("nome", ""), a.getString("url", ""), a.getString("modelo", ""), Segredo.abrir(a.getString("chave", "")),
                 a.getString("como_chave", ""), a.getString("extras", ""), a.getString("corpo_extra", ""));
     }
 
     /** Um perfil salvo (JSON da tela do app). */
     public static Provedor de(String nome, JSONObject p) {
-        return new Provedor(nome, p.optString("url"), p.optString("modelo"), p.optString("chave"),
+        return new Provedor(nome, p.optString("url"), p.optString("modelo"), Segredo.abrir(p.optString("chave")),
                 p.optString("como_chave"), p.optString("extras"), p.optString("corpo_extra"));
     }
 
     public JSONObject comoJson() throws JSONException {
-        return new JSONObject().put("url", url).put("modelo", modelo).put("chave", chave)
+        return new JSONObject().put("url", url).put("modelo", modelo).put("chave", Segredo.fechar(chave))
                 .put("como_chave", comoChave).put("extras", extras).put("corpo_extra", corpoExtra);
     }
 
@@ -116,7 +118,7 @@ public final class Provedor {
         HttpURLConnection c;
         try { c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection(); }
         catch (java.net.MalformedURLException e) { throw new IOException("endereço da API inválido (confira se começa com https://)"); }  // sem e.getMessage(): a URL pode levar a chave
-        c.setConnectTimeout(timeoutMs); c.setReadTimeout(timeoutMs);
+        c.setConnectTimeout(Math.min(timeoutMs, CONEXAO_MAX_MS)); c.setReadTimeout(timeoutMs);  // servidor fora: desiste logo
         c.setInstanceFollowRedirects(false);  // um redirecionamento levaria a chave (cabeçalho ou ?key) para outro endereço
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Content-Type", contentType);

@@ -108,6 +108,11 @@ public class PalavraAtivacao {
 
     public boolean escutando() { return rodando; }
 
+    /** Espera (ms) antes de tentar religar a escuta depois de {@code falhas} tentativas seguidas que falharam: 2 s, 4 s, 8 s... até 30 s. */
+    public static long esperaReligar(int falhas) {
+        return Math.min(30_000L, 2_000L << Math.max(0, Math.min(falhas, 10)));
+    }
+
     /** Escuta aberta enquanto ela fala (para ele cortar a fala dizendo o nome): sem o filtro de duração (a voz dela
      *  emenda com a dele), sem descanso depois de som comprido e com o cancelador de eco do celular, quando existe. */
     private volatile boolean duranteFala = false;
@@ -134,18 +139,22 @@ public class PalavraAtivacao {
     private boolean abrir() {
         if (mel == null) return false;
         int min = AudioRecord.getMinBufferSize(TAXA, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        falhou = false;
+        soltarMicrofone();  // sobra de uma escuta que morreu: não deixa o AudioRecord antigo vazar
         try {
             rec = new AudioRecord(MediaRecorder.AudioSource.MIC, TAXA, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, QUADRO * 2 * 4));
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) { rec.release(); rec = null; return false; }
             rec.startRecording();
+            // microfone ocupado (ligação, outro app): o startRecording não lança, só deixa de gravar
+            if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { Log.w(JarvisService.TAG, "AudioRecord não começou a gravar"); soltarMicrofone(); return false; }
             if (duranteFala && android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
                 try { eco = android.media.audiofx.AcousticEchoCanceler.create(rec.getAudioSessionId()); if (eco != null) eco.setEnabled(true); }
                 catch (RuntimeException e) { eco = null; }
             }
         } catch (Exception e) {
             Log.w(JarvisService.TAG, "AudioRecord: " + e);
-            if (rec != null) { try { rec.release(); } catch (Exception ignorada) { } rec = null; }
+            soltarMicrofone();
             return false;
         }
         resetarPipeline();
@@ -158,13 +167,18 @@ public class PalavraAtivacao {
     /** Libera o microfone na hora. */
     public synchronized void parar() {
         rodando = false;
+        soltarMicrofone();
+        if (fio != null) { try { fio.join(500); } catch (InterruptedException e) { } fio = null; }
+    }
+
+    /** Solta o AudioRecord e o cancelador de eco (se houver). Chamar com o monitor da instância. */
+    private void soltarMicrofone() {
         if (eco != null) { try { eco.release(); } catch (Exception e) { } eco = null; }
         if (rec != null) {
             try { rec.stop(); } catch (Exception e) { }
             try { rec.release(); } catch (Exception e) { }
             rec = null;
         }
-        if (fio != null) { try { fio.join(500); } catch (InterruptedException e) { } fio = null; }
     }
 
     public void ignorar(boolean v) { ignorar = v; }
@@ -194,9 +208,30 @@ public class PalavraAtivacao {
     public volatile long cpuNs = 0;
     public volatile float menorDist = 9f;
 
-    private volatile float pisoSalvo = 0;  // ruído de fundo da última escuta (a escuta desliga e religa a cada pedido)
+    private volatile float pisoSalvo = 0;
+    private long ultimoLongo = 0;
+    private float capRms = 0;
+    private int capRmsN = 0;  // ruído de fundo da última escuta (a escuta desliga e religa a cada pedido)
+
+    /** Corpo do laço de áudio protegido: qualquer erro (inclusive OutOfMemoryError) é registrado e libera o microfone,
+     *  em vez de a thread morrer calada com {@link #escutando()} dizendo que ainda escuta. */
+    private volatile boolean falhou = false;
 
     private void laco() {
+        final AudioRecord meu = rec;
+        try {
+            lacoDeAudio();
+        } catch (Throwable t) {
+            falhou = true;
+            registrar("a escuta da palavra caiu: " + t);
+        } finally {
+            rodando = false;
+            // só no erro: no parar() normal quem solta é o próprio parar(), que segura o monitor enquanto espera esta thread
+            if (falhou) synchronized (this) { if (rec == meu) soltarMicrofone(); }  // se já houve parar() + iniciar(), o microfone novo não é deste laço
+        }
+    }
+
+    private void lacoDeAudio() {
         short[] c = new short[CHUNK];
         short[] pend = new short[QUADRO];
         int npend = 0;
@@ -210,13 +245,16 @@ public class PalavraAtivacao {
         int ncap = 0, tch = 0, lastV = 0, silG = 0, zn = 0;
         double zsum = 0;
         boolean capt = false, rejeitando = false;
+        int zeros = 0;
         while (rodando) {
             AudioRecord r = rec;
             if (r == null) break;
             int lidas = 0;
             while (lidas < CHUNK && rodando) {
                 int n = r.read(c, lidas, CHUNK - lidas);
-                if (n <= 0) { if (n < 0) rodando = false; break; }
+                if (n < 0) { falhou = true; rodando = false; break; }  // erro de leitura (microfone tomado por outro app): sai e o laço() solta tudo
+                if (n == 0) { if (++zeros > 50) { falhou = true; rodando = false; break; } try { Thread.sleep(5); } catch (InterruptedException e) { rodando = false; } continue; }
+                zeros = 0;
                 lidas += n;
             }
             if (lidas < CHUNK) continue;
@@ -236,7 +274,7 @@ public class PalavraAtivacao {
                 if (ncap + CHUNK <= cap.length) { System.arraycopy(c, 0, cap, ncap, CHUNK); ncap += CHUNK; }
                 tch++;
                 if (forte) {
-                    lastV = tch; silG = 0;
+                    lastV = tch; silG = 0; capRms += rms; capRmsN++;
                     int cz = 0; for (int i = 1; i < CHUNK; i++) if ((c[i] >= 0) != (c[i - 1] >= 0)) cz++;
                     zsum += cz / (double) (CHUNK - 1); zn++;
                 } else silG++;
@@ -246,10 +284,22 @@ public class PalavraAtivacao {
                     float dur = lastV * 0.02f, z = zn > 0 ? (float) (zsum / zn) : 0f;
                     ultDur = dur; ultZcr = z;
                     boolean okDur = dur >= durMin && dur <= durMax, okEsp = z >= zcrMin && z <= zcrMax;
-                    if (!okDur || !okEsp) anotar(String.format(java.util.Locale.ROOT, "som de %.1f s (timbre %.2f): ignorado, %s", dur, z,
+                    // som comprido: ou ele falou "Safira, abre..." sem pausa, ou tem barulho/música constante. Confere o
+                    // começo (o nome vem primeiro) em vez de descartar; antes toda chamada com música no fundo sumia
+                    boolean confereComeco = longo && okEsp;
+                    if (longo) {
+                        if (agora - ultimoLongo < 15_000 && capRmsN > 0) {  // dois seguidos: é o ambiente, sobe o piso até ele
+                            float novo = (capRms / capRmsN) / vadFator * 1.15f;
+                            if (novo > piso) { piso = novo; pisoSalvo = piso; anotar("barulho constante no fundo: subi o volume mínimo para ouvir o nome"); }
+                        }
+                        ultimoLongo = agora;
+                    }
+                    capRms = 0; capRmsN = 0;
+                    if ((!okDur || !okEsp) && !confereComeco) anotar(String.format(java.util.Locale.ROOT, "som de %.1f s (timbre %.2f): ignorado, %s", dur, z,
                             !okDur ? (dur < durMin ? "curto demais" : "longo demais (diga só o nome e espere vibrar)") : "timbre fora da faixa"));
-                    if (okDur && okEsp) {
+                    if (okDur && okEsp || confereComeco) {
                         passouGate++;
+                        if (confereComeco) { rejeitando = true; silG = 0; }  // o resto do som não é chamada nova
                         long t0 = System.nanoTime();
                         resetarPipeline(); seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
                         short[] blk = new short[QUADRO];
@@ -358,7 +408,7 @@ public class PalavraAtivacao {
 
     public int numModelos() { return modelos.size(); }
 
-    private void registrar(String msg) {
+    void registrar(String msg) {  // visível ao teste, que troca por um coletor (o Log do Android não roda fora do celular)
         if (ctx instanceof JarvisService) ((JarvisService) ctx).registrarErro(msg);
         else Log.w(JarvisService.TAG, msg);
     }
@@ -369,23 +419,29 @@ public class PalavraAtivacao {
         if (!f.exists()) return;
         try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
             int n = in.readInt();
+            if (n < 0 || n > 200) throw new java.io.IOException("arquivo de modelos corrompido (n=" + n + ")");
             for (int k = 0; k < n; k++) {
                 int len = in.readInt();
+                if (len <= 0 || len > 200) throw new java.io.IOException("arquivo de modelos corrompido (len=" + len + ")");
                 float[][] m = new float[len][96];
                 for (int i = 0; i < len; i++) for (int j = 0; j < 96; j++) m[i][j] = in.readFloat();
                 modelos.add(m);
             }
             if (in.available() > 0) { for (int j = 0; j < 96; j++) mu[j] = in.readFloat(); for (int j = 0; j < 96; j++) sg[j] = in.readFloat(); temStats = true; }
             recalcT();
-        } catch (Exception e) { registrar("modelos do cadastro: " + e); modelos.clear(); }
+        } catch (Exception e) { registrar("modelos do cadastro: " + e); modelos.clear(); temStats = false; }
     }
 
     private synchronized void salvarModelos() {
-        try (java.io.DataOutputStream o = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(arqModelos())))) {
+        // grava num temporário e troca: um crash no meio não deixa o arquivo dos modelos truncado
+        java.io.File alvo = arqModelos(), tmp = new java.io.File(alvo.getPath() + ".tmp");
+        try (java.io.DataOutputStream o = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(tmp)))) {
             o.writeInt(modelos.size());
             for (float[][] m : modelos) { o.writeInt(m.length); for (float[] v : m) for (float x : v) o.writeFloat(x); }
             if (temStats) { for (float x : mu) o.writeFloat(x); for (float x : sg) o.writeFloat(x); }
-        } catch (Exception e) { Log.w(JarvisService.TAG, "salvar: " + e); }
+            o.flush();
+        } catch (Exception e) { Log.w(JarvisService.TAG, "salvar: " + e); tmp.delete(); return; }
+        if (!tmp.renameTo(alvo)) { Log.w(JarvisService.TAG, "salvar: não consegui trocar o arquivo"); tmp.delete(); }
     }
 
     public synchronized void limparModelos() { cadDur.clear(); cadZcr.clear(); modelos.clear(); negMins.clear(); negSeqs.clear(); temStats = false; modelosT = new ArrayList<>(); rejeitadas = 0; arqModelos().delete(); }

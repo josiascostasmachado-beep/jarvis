@@ -90,8 +90,8 @@
             </intent-filter>
         </service>
 
-        <!-- depois de reiniciar o celular: notificação "toque para ligar o Jarvis" -->
-        <receiver android:name=".InicioReceiver" android:exported="true">
+        <!-- depois de reiniciar o celular: notificação "toque para ligar o Jarvis" (BOOT_COMPLETED e MY_PACKAGE_REPLACED são enviados pelo sistema: não precisa ser exportado) -->
+        <receiver android:name=".InicioReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <!-- depois de se atualizar: o Android fecha o Jarvis ao trocar o APK; aqui ele volta -->

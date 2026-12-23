@@ -130,6 +130,33 @@ public class TesteHistorico {
         h = Memoria.trocas(10);
         confere(h.size() == 2 && !h.get(1).pergunta.contains("abacaxi") && h.get(1).modelo.equals("acao:confirmacao"), "o código falado nunca vai para o histórico");
 
+        // histórico grande (meses de conversa): lê só o fim, certo e rápido
+        Memoria.arquivoTeste = new File(pasta, "historico_grande.jsonl");
+        long base = 1_700_000_000_000L;
+        StringBuilder grande = new StringBuilder();
+        for (int i = 0; i < 20000; i++) {
+            grande.append(new org.json.JSONObject().put("ts", java.time.Instant.ofEpochMilli(base + i * 1000L).toString())
+                    .put("pergunta", "pergunta " + i + " ção ñ 🎵").put("resposta", i % 50 == 0 ? "Erro: caiu" : "resposta " + i + " é ü " + "x".repeat(i % 300))
+                    .put("modelo", "api:Luna")).append('\n');
+        }
+        java.nio.file.Files.write(Memoria.arquivoTeste.toPath(), grande.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        System.out.println("   histórico de teste: " + (Memoria.arquivoTeste.length() / 1024) + " KB");
+        long t0 = System.nanoTime();
+        List<Memoria.Troca> fim = Memoria.trocas(10);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        confere(fim.size() == 10 && fim.get(9).pergunta.equals("pergunta 19999 ção ñ 🎵") && fim.get(0).pergunta.equals("pergunta 19990 ção ñ 🎵"),
+                "histórico grande: as 10 últimas certas, com acento e emoji");
+        confere(ms < 500, "histórico grande: lê só o fim (" + ms + " ms)");
+        List<Memoria.Troca> muitas = Memoria.trocas(Historico.LER_MAX);
+        confere(muitas.size() == Historico.LER_MAX && muitas.get(Historico.LER_MAX - 1).pergunta.startsWith("pergunta 19999"), "200 trocas do fim, pulando os erros");
+        boolean semErro = true;
+        for (Memoria.Troca t : muitas) if (t.resposta.startsWith("Erro:")) semErro = false;
+        confere(semErro, "trocas com erro continuam de fora");
+        List<Memoria.Troca> todasG = Memoria.trocas(100000);
+        confere(todasG.size() == 20000 - 400 && todasG.get(0).pergunta.startsWith("pergunta 1 "), "pedindo mais que tem: lê o arquivo inteiro (" + todasG.size() + ")");
+        Memoria.arquivoTeste = new File(pasta, "historico_vazio.jsonl");
+        confere(Memoria.trocas(10).isEmpty(), "sem arquivo: nenhuma troca");
+
         System.out.println(falhas == 0 ? "TUDO CERTO" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
     }
