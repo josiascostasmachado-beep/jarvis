@@ -395,7 +395,7 @@ public class JarvisService extends Service {
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
         try { if (sr != null) { sr.destroy(); sr = null; } } catch (Exception e) { }
-        try { abaixarMidia(false); } catch (Exception e) { }
+        try { synchronized (motivosBaixo) { motivosBaixo.clear(); } focoAudio(false); } catch (Exception e) { }
         try { if (redeWifi != null) ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(redeWifi); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
         pool.shutdownNow();
@@ -904,8 +904,25 @@ public class JarvisService extends Service {
     // ------------------------------------------------------------------ música baixa enquanto ouve o pedido
     private android.media.AudioFocusRequest focoEscuta;
 
+    /** Por que a música dos outros apps está baixa agora ("ouvindo" o pedido, "falando"): só volta quando não sobra nenhum. */
+    private final java.util.Set<String> motivosBaixo = new java.util.HashSet<>();
+
     /** Enquanto ouve o pedido, pede ao Android para abaixar a música (volta sozinha ao terminar), como os assistentes. */
-    private void abaixarMidia(boolean abaixar) {
+    private void abaixarMidia(boolean abaixar) { abaixarPor("ouvindo", abaixar); }
+
+    /** Abaixa (ou devolve) o som dos outros apps por um motivo; o foco de áudio é pedido no primeiro e solto no último. */
+    private void abaixarPor(String motivo, boolean abaixar) {
+        boolean pedir, soltar;
+        synchronized (motivosBaixo) {
+            boolean antes = !motivosBaixo.isEmpty();
+            if (abaixar) motivosBaixo.add(motivo); else motivosBaixo.remove(motivo);
+            boolean depois = !motivosBaixo.isEmpty();
+            pedir = !antes && depois; soltar = antes && !depois;
+        }
+        if (pedir) focoAudio(true); else if (soltar) focoAudio(false);
+    }
+
+    private void focoAudio(boolean abaixar) {
         try {
             android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
             if (abaixar) {
@@ -1763,6 +1780,8 @@ public class JarvisService extends Service {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     public void onStart(String id) {
                         ttsInicio.put(id, System.currentTimeMillis());
+                        falandoAgora.incrementAndGet();
+                        abaixarPor("falando", true);  // a música dos outros apps abaixa enquanto ela fala
                         String t = ttsTexto.get(id);
                         ttsComNome = t != null && com.josias.jarvis.cerebro.FimDaFala.temNome(t, Identidade.nome());
                         enfileirar("{\"tipo\":\"inicio_fala\",\"id\":\"" + id + "\",\"t\":" + System.currentTimeMillis() + "}");
@@ -1780,12 +1799,21 @@ public class JarvisService extends Service {
         } catch (Throwable e) { Log.w(TAG, "tts: " + e); }
     }
 
+    /** Falas que começaram e ainda não terminaram (para devolver o som dos outros apps no fim). */
+    private final java.util.concurrent.atomic.AtomicInteger falandoAgora = new java.util.concurrent.atomic.AtomicInteger();
+    static final long VOLTA_MUSICA_MS = 1500;
+
     private void fimTts(String id, int erro) {
         if (id != null && ttsTexto.remove(id) != null) ttsComNome = false;
         if (id != null && id.startsWith("c")) {  // fala do cérebro
             if (ttsPendentes.decrementAndGet() <= 0) { ttsPendentes.set(0); synchronized (ttsMonitor) { ttsMonitor.notifyAll(); } }
         }
         Long ini = ttsInicio.remove(id);
+        if (ini != null && falandoAgora.decrementAndGet() <= 0) {
+            falandoAgora.set(0);
+            // espera um pouco: entre uma frase e outra da resposta a música não sobe e desce
+            ui.postDelayed(() -> { if (falandoAgora.get() == 0 && (tts == null || !tts.isSpeaking())) abaixarPor("falando", false); }, VOLTA_MUSICA_MS);
+        }
         enfileirar("{\"tipo\":\"fim_fala\",\"id\":\"" + id + "\",\"erro\":" + erro + ",\"t_inicio\":" + (ini == null ? 0 : ini) + ",\"t\":" + System.currentTimeMillis() + "}");
     }
 
