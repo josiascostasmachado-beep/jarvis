@@ -46,7 +46,7 @@ Portar `router`, `camada_acoes`, `tarefas` (roteiros e recorrências, com `Alarm
 **Etapa 5: modelo local opcional.** *(feita em 2026-12-17; falta testar no celular)*
 O workflow compila o `llama-server` (llama.cpp b13442, NDK, arm64 armv8.2-a+dotprod+fp16, estático) e o `build.sh` o empacota como `lib/arm64-v8a/libllama_server.so`; o manifesto tem `extractNativeLibs="true"` para ele existir como arquivo em `nativeLibraryDir`, de onde o Android deixa executar. No cartão *Modelo do celular* o Jorge baixa o 0.6B (Qwen 2.5 0.5B) ou o 1.5B do repositório oficial do Qwen; o app retoma download parado, confere tamanho e sha256 (o CI confere os valores do código contra a API do Hugging Face) e guarda em `files/jarvis/models`. `cerebro/ModeloLocal.java` liga o servidor em 127.0.0.1:8081 com uma chave aleatória (`--api-key`), religa se o Android o fechar e desliga com o Jarvis. Um modelo por vez (5,5 GB de RAM). Termux não é mais usado em nenhum caminho.
 
-**Etapa 6: cortar o cordão.**
+**Etapa 6: cortar o cordão.** *(feita em 2026-12-23: Python, scripts e wrappers do Shizuku apagados do repositório)*
 Remover `RUN_COMMAND`, `scripts/jarvis.sh`, `core/*.py`, o texto de "configurar o Termux" da tela e tirar o Shizuku do caminho padrão. Adicionar `BOOT_COMPLETED`, isenção de bateria e início automático (HyperOS) no assistente de permissões do app.
 
 **Transversal: build sem Termux.** *(feito: `.github/workflows/apk.yml`)*

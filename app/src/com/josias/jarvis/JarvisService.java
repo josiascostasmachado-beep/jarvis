@@ -2580,14 +2580,6 @@ public class JarvisService extends Service {
                 ui.post(() -> { if (palavra != null) palavra.parar(); escutarComando(m); });  // solta o microfone da palavra antes (conversa seguida / Enter)
                 return "{\"ok\":true,\"modo\":\"" + m + "\"}";
             }
-            case "/python": {  // o Python avisa que vai sair (vivo=0): solta o microfone na hora, sem esperar os 5 s
-                if ("0".equals(par.get("vivo"))) {
-                    ultimoEventos = 0; saiu = true;
-                    synchronized (eventos) { eventos.notifyAll(); }
-                    ui.post(verificarPythonAgora);
-                }
-                return "{\"ok\":true}";
-            }
             case "/escuta": {
                 String a = par.get("ativa");
                 if (!"0".equals(a) && !"1".equals(a)) return "{\"erro\":\"use ativa=0|1\"}";
@@ -2656,21 +2648,6 @@ public class JarvisService extends Service {
                 String r = pa.calibrar();
                 prefs.edit().putFloat("dist", pa.limiar).apply();
                 return r;
-            }
-            case "/api": {  // API escolhida na tela do app; o Python lê a cada pergunta (a chave só sai com o token)
-                SharedPreferences a = getSharedPreferences(ConfiguracaoActivity.PREFS_API, MODE_PRIVATE);
-                try {
-                    return new org.json.JSONObject()
-                            .put("uso", a.getString("uso", "local"))
-                            .put("nome", a.getString("nome", ""))
-                            .put("url", a.getString("url", ""))
-                            .put("modelo", a.getString("modelo", ""))
-                            .put("chave", com.josias.jarvis.cerebro.Segredo.abrir(a.getString("chave", "")))
-                            .put("como_chave", a.getString("como_chave", ""))
-                            .put("extras", a.getString("extras", ""))
-                            .put("corpo_extra", a.getString("corpo_extra", ""))
-                            .toString();
-                } catch (org.json.JSONException e) { return "{\"uso\":\"local\"}"; }
             }
             case "/parar":  // parar de propósito: o vigia não religa
                 prefs.edit().putBoolean("ligado", false).apply();
