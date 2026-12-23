@@ -79,6 +79,7 @@ public class ConfiguracaoActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         api = getSharedPreferences(PREFS_API, MODE_PRIVATE);
+        com.josias.jarvis.cerebro.Segredo.migrar(api);  // chave salva por versões antigas: passa a ficar cifrada
         com.josias.jarvis.cerebro.Armazem.iniciar(this);  // antes dos textos: eles dizem Safira ou Jarvis (Identidade)
         getWindow().setStatusBarColor(FUNDO);
         getWindow().setNavigationBarColor(FUNDO);
@@ -249,7 +250,7 @@ public class ConfiguracaoActivity extends Activity {
         permissoes = texto("", 14, TEXTO);
         conf.addView(permissoes);
         Button pedir = botao("Conceder permissões", false);
-        pedir.setOnClickListener(v -> pedirPermissoes());
+        pedir.setOnClickListener(v -> pedirPermissoes(false));
         conf.addView(pedir, cheio(dp(10)));
         Button acess = botao("Ligar a acessibilidade do Jarvis", false);
         acess.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -338,7 +339,7 @@ public class ConfiguracaoActivity extends Activity {
         e.usoApi = api.getString("uso", "local");
         e.provedor = api.getString("nome", "");
         e.temUrl = !api.getString("url", "").trim().isEmpty();
-        e.temChave = !api.getString("chave", "").trim().isEmpty();
+        e.temChave = !com.josias.jarvis.cerebro.Segredo.abrir(api.getString("chave", "")).trim().isEmpty();
         String como = api.getString("como_chave", "").trim().toLowerCase(java.util.Locale.ROOT);
         e.semChavePorEscolha = como.equals("nenhum") || como.equals("nenhuma") || como.equals("none") || como.equals("-");
         e.safira = Identidade.safira();
@@ -750,6 +751,7 @@ public class ConfiguracaoActivity extends Activity {
         mostrarDesbloqueio();
         mostrarOrdens();
         ui.post(atualizar);
+        ligarSePediu();  // voltou da tela de sobreposição com tudo liberado: liga o que ele pediu
     }
 
     @Override
@@ -919,7 +921,7 @@ public class ConfiguracaoActivity extends Activity {
         if (JarvisService.instancia != null) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED || !Settings.canDrawOverlays(this)) {
             dica.setText("Antes de ligar: conceda o microfone e a sobreposição (botão Conceder permissões).");
-            pedirPermissoes();
+            pedirPermissoes(true);
             return;
         }
         try {
@@ -988,11 +990,41 @@ public class ConfiguracaoActivity extends Activity {
 
     private static String marca(boolean ok) { return ok ? "✓" : "✗"; }
 
-    private void pedirPermissoes() {
+    /** Quando o pedido veio do "Ligar": depois que o Jorge concede, o serviço liga sozinho (sem outro toque). */
+    private boolean ligarDepoisDasPermissoes = false;
+
+    private void pedirPermissoes(boolean ligarDepois) {
+        ligarDepoisDasPermissoes = ligarDepois;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { pedirSobreposicao(); return; }
+        // microfone primeiro; a sobreposição (outra tela, que cobriria o diálogo) vem depois da resposta
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 1);
+    }
+
+    private void pedirSobreposicao() {
         if (!Settings.canDrawOverlays(this)) {
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+        } else ligarSePediu();
+    }
+
+    private void ligarSePediu() {
+        if (!ligarDepoisDasPermissoes) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED || !Settings.canDrawOverlays(this)) return;
+        ligarDepoisDasPermissoes = false;
+        ligar();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int codigo, String[] permissoes, int[] resultados) {
+        super.onRequestPermissionsResult(codigo, permissoes, resultados);
+        if (codigo != 1) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ligarDepoisDasPermissoes = false;
+            dica.setText("Sem o microfone o Jarvis não ouve. Libere em Permissões, nos ajustes do app.");
+            if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))  // negado "de vez": só pelos ajustes
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            return;
         }
+        pedirSobreposicao();
     }
 
     // ------------------------------------------------------------------ API
@@ -1005,7 +1037,7 @@ public class ConfiguracaoActivity extends Activity {
         campoNome.setText(api.getString("nome", ""));
         campoUrl.setText(api.getString("url", ""));
         campoModelo.setText(api.getString("modelo", ""));
-        campoChave.setText(api.getString("chave", ""));
+        campoChave.setText(com.josias.jarvis.cerebro.Segredo.abrir(api.getString("chave", "")));
         campoComoChave.setText(api.getString("como_chave", ""));
         campoExtras.setText(api.getString("extras", ""));
         campoCorpo.setText(api.getString("corpo_extra", ""));
@@ -1042,7 +1074,7 @@ public class ConfiguracaoActivity extends Activity {
         campoNome.setText(nome);
         campoUrl.setText(p != null ? p.optString("url") : padrao != null ? padrao[1] : "");
         campoModelo.setText(p != null ? p.optString("modelo") : padrao != null ? padrao[2] : "");
-        campoChave.setText(p != null ? p.optString("chave") : "");
+        campoChave.setText(p != null ? com.josias.jarvis.cerebro.Segredo.abrir(p.optString("chave")) : "");
         campoComoChave.setText(p != null ? p.optString("como_chave") : "");
         campoExtras.setText(p != null ? p.optString("extras") : "");
         campoCorpo.setText(p != null ? p.optString("corpo_extra") : "");
@@ -1076,9 +1108,10 @@ public class ConfiguracaoActivity extends Activity {
             if (!p.nome.isEmpty()) { novo = perfis.optJSONObject(p.nome) == null; perfis.put(p.nome, p.comoJson()); }
         } catch (Exception e) { }
         api.edit().putString("uso", u).putString("nome", p.nome).putString("url", p.url).putString("modelo", p.modelo)
-                .putString("chave", p.chave).putString("como_chave", p.comoChave).putString("extras", p.extras)
+                .putString("chave", com.josias.jarvis.cerebro.Segredo.fechar(p.chave)).putString("como_chave", p.comoChave).putString("extras", p.extras)
                 .putString("corpo_extra", p.corpoExtra).putString("perfis", perfis.toString()).apply();
         if (novo) montarChips();
+        com.josias.jarvis.cerebro.Conversa.esquecerQueda();
         mostrarResultado("local".equals(u) ? "Salvo: conversa só no celular."
                 : "Salvo: " + p.rotulo() + " vale a partir da próxima pergunta.", VERDE);
     }

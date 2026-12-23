@@ -109,7 +109,7 @@ public class JarvisService extends Service {
     private boolean micFgs = false;
     private Notification notificacao;
     // ---- palavra de ativação
-    private PalavraAtivacao palavra;
+    private volatile PalavraAtivacao palavra;
     private volatile boolean escutaPausada = false;   // pausa MANUAL (toque longo, "para de ouvir", /escuta); persiste
     // heartbeat: o Python chama /eventos pelo menos a cada 2 s; sem isso por 5 s o app solta o microfone ("sem_python")
     static final long HEARTBEAT_MS = 5000;
@@ -309,6 +309,8 @@ public class JarvisService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // o Android dá poucos segundos para o startForeground depois do startForegroundService: vem antes de qualquer trabalho pesado
+        if (!iniciarForeground()) { stopSelf(); return; }
         instancia = this;
         com.josias.jarvis.cerebro.Armazem.iniciar(this);
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
@@ -328,9 +330,9 @@ public class JarvisService extends Service {
         km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         launcher = achaLauncher();
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
+        com.josias.jarvis.cerebro.Segredo.migrar(getSharedPreferences(ConfiguracaoActivity.PREFS_API, MODE_PRIVATE));  // chave da API cifrada
         prefs.edit().putBoolean("ligado", true).apply();  // depois de reiniciar o celular, o Jarvis oferece ligar de novo
         vibrador = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-        iniciarForeground();
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
@@ -352,10 +354,11 @@ public class JarvisService extends Service {
                 palavra.zcrMin = prefs.getFloat("zcr_min", 0.03f);
                 palavra.zcrMax = prefs.getFloat("zcr_max", 0.35f);
                 Log.i(TAG, "modelos da palavra carregados em " + palavra.carregar() + " ms");
+                if (instancia != this) { palavra.fechar(); palavra = null; return; }  // o serviço morreu durante o carregamento
                 anotarDiag(palavra.numModelos() == 0 ? "escuta carregada, mas falta gravar \"" + Identidade.nome() + "\" (tela do app)"
                         : "escuta carregada com " + palavra.numModelos() + " gravações");
                 escutaPausada = prefs.getBoolean("pausada", false);
-                ui.post(() -> { aplicarVisual(); tentarEscuta(); });
+                ui.post(() -> { if (instancia != this) return; aplicarVisual(); tentarEscuta(); });
             } catch (Throwable e) {
                 palavra = null;
                 palavraErro = String.valueOf(e);
@@ -391,6 +394,8 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.ModeloLocal.desligar();  // o servidor do modelo não fica rodando com o Jarvis desligado
         ui.removeCallbacksAndMessages(null);
         try { unregisterReceiver(telaReceiver); } catch (Exception e) { }
+        try { if (sr != null) { sr.destroy(); sr = null; } } catch (Exception e) { }
+        try { abaixarMidia(false); } catch (Exception e) { }
         try { if (redeWifi != null) ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(redeWifi); } catch (Exception e) { }
         try { if (servidor != null) servidor.close(); } catch (IOException e) { }
         pool.shutdownNow();
@@ -424,7 +429,8 @@ public class JarvisService extends Service {
         }, 10 * 60 * 1000);
     }
 
-    private void iniciarForeground() {
+    /** Sobe o serviço em primeiro plano. Falso se o Android recusou (aí o serviço deve parar, sem abrir microfone nem servidor). */
+    private boolean iniciarForeground() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("jarvis", "Jarvis", NotificationManager.IMPORTANCE_MIN));
         Bitmap b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
@@ -439,17 +445,18 @@ public class JarvisService extends Service {
                         android.app.PendingIntent.FLAG_IMMUTABLE))  // tocar na notificação abre o chat com a Safira
                 .setOngoing(true)
                 .build();
+        // com microfone; se o Android recusar (início em segundo plano pelo shell, Android 12+ lança também
+        // ForegroundServiceStartNotAllowedException), tenta só com SPECIAL_USE; se recusar de novo, desiste sem derrubar o app
         try {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             micFgs = true;
-        } catch (SecurityException e) {  // iniciado em segundo plano pelo shell: tenta de novo com a bolha visível
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } catch (IllegalStateException e) {  // Android 12+: ForegroundServiceStartNotAllowedException (início em segundo plano)
-            Log.w(TAG, "startForeground recusado: " + e);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "startForeground com microfone recusado: " + e);
             try { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); }
-            catch (RuntimeException e2) { Log.w(TAG, "startForeground (sem microfone) recusado: " + e2); stopSelf(); return; }
+            catch (RuntimeException e2) { Log.w(TAG, "startForeground recusado: " + e2); return false; }
         }
         notificacao = n;
+        return true;
     }
 
     private String achaLauncher() {
@@ -478,6 +485,7 @@ public class JarvisService extends Service {
                 bloqueado = km.isKeyguardLocked() || !interativo;
                 proximo = periodoDoCiclo(interativo);
                 reconciliar();
+                vigiarEscuta();
                 if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
                     avisouPalavra = true;
                     toast("Palavra '" + Identidade.nome() + "' indisponível");
@@ -493,6 +501,19 @@ public class JarvisService extends Service {
     /** Tela acesa: a cada 1 s. Tela apagada: a cada 5 s (o receiver da tela já reconcilia na hora quando ela acende), para o
      *  processo não acordar a CPU toda hora. */
     static long periodoDoCiclo(boolean telaInterativa) { return telaInterativa ? 1000 : 5000; }
+    // vigia da escuta: se o microfone caiu (ligação, outro app, erro de leitura) ou o iniciar() falhou, a palavra ficava
+    // morta até algum evento religar; agora o ciclo tenta de novo, com espera crescente (2, 4, 8... até 30 s)
+    private int escutaFalhas = 0;
+    private long escutaProxima = 0;
+
+    private void vigiarEscuta() {
+        PalavraAtivacao p = palavra;
+        if (p == null || p.escutando()) { escutaFalhas = 0; return; }
+        long agora = SystemClock.elapsedRealtime();
+        if (agora < escutaProxima) return;
+        tentarEscuta();
+        escutaProxima = agora + PalavraAtivacao.esperaReligar(escutaFalhas);
+    }
 
     private void consultarPrimeiroPlano() {
         long agora = System.currentTimeMillis();
@@ -709,6 +730,8 @@ public class JarvisService extends Service {
     private int recContinuacoes = 0;
     /** Já reabriu uma vez nesta fala porque o reconhecedor falhou antes de ouvir (ocupado, desconectou...). */
     private boolean recRetentou = false;
+    /** Na conversa seguida, já reabriu uma vez esperando ele começar a responder. */
+    private boolean recEsperouMais = false;
     /** Quando o reconhecedor local (no celular) travou por último; por 2 h a escuta usa o do Google online. */
     private long localTravouEm = 0;
     static final long LOCAL_PAUSA_MS = 2 * 60 * 60_000;  // 2 h
@@ -719,11 +742,20 @@ public class JarvisService extends Service {
     /** modo: "ondevice" (reconhecedor local do Google), "aiai" (Android System Intelligence explícito), "padrao" (serviço do sistema). */
     private void escutarComando(String modo) {
         if (recAtivo) return;
-        if (pedidoBloqueadoComVozPropria()) return;  // celular bloqueado: ela mesma grava, para medir a voz do pedido
+        if (vozPeloPedido()) {  // celular bloqueado: a voz do pedido também é conferida
+            if (!"0".equals(getSharedPreferences("seguranca", MODE_PRIVATE).getString("desb_junto", ""))) {
+                // o reconhecedor do Google entende o texto e, ao mesmo tempo, ela grava o mesmo áudio para medir a voz
+                if (palavra != null && palavra.escutando()) palavra.parar();
+                if (tee != null) tee.parar();
+                tee = Gravador.Continuo.iniciar(15000);
+                if (tee != null) anotarPedido("celular bloqueado: gravando junto com o reconhecedor para medir sua voz");
+            } else if (pedidoBloqueadoComVozPropria()) return;  // aqui o Android não deixa gravar junto: grava ela mesma
+        }
         recAtivo = true;
         recAcumulado = "";
         recContinuacoes = 0;
         recRetentou = false;
+        recEsperouMais = false;
         abaixarMidia(true);
         boolean localTravado = localTravouEm > 0 && SystemClock.elapsedRealtime() - localTravouEm < LOCAL_PAUSA_MS;
         abrirReconhecedor(localTravado && !"padrao".equals(modo) ? "padrao" : modo, 0);  // o local travou há pouco: usa o do Google
@@ -783,7 +815,16 @@ public class JarvisService extends Service {
                     // som que não vira nenhuma palavra (barulho, música, a própria voz dela): o reconhecedor segurava
                     // até 8 s; fala de verdade dá o primeiro pedaço de texto em menos de 1 s
                     ui.postDelayed(() -> {
-                        if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
+                        // com voz contínua (ele está falando e a primeira palavra só atrasou) espera até o dobro
+                        if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha && med.temMedida() && med.falou()) {
+                            ui.postDelayed(() -> {
+                                if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
+                                    fechouCedo = true;
+                                    anotarPedido("ouvi voz, mas nenhuma palavra em " + (2 * SOM_SEM_PALAVRA_MS / 1000) + " s: fechei");
+                                    try { if (sr != null) sr.stopListening(); } catch (Exception e) { }
+                                }
+                            }, SOM_SEM_PALAVRA_MS);
+                        } else if (parcial.isEmpty() && !fechouCedo && recAtivo && recSessao == minha) {
                             fechouCedo = true;
                             anotarPedido("ouvi som, mas nenhuma palavra em " + (SOM_SEM_PALAVRA_MS / 1000) + " s: fechei");
                             try { if (sr != null) sr.stopListening(); } catch (Exception e) { }
@@ -881,6 +922,8 @@ public class JarvisService extends Service {
     static final long TRECHO_MAX_MS = 20_000;
     /** Começou a "ouvir fala" e nenhuma palavra veio nesse tempo: é barulho, fecha. */
     static final long SOM_SEM_PALAVRA_MS = 3_000;
+    /** Depois de ela terminar, quanto até a escuta do nome voltar (eram 3 s: chamadas nesse meio se perdiam). */
+    static final long VOLTA_A_ESCUTAR_MS = 600;
     /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */
     static final long CONTINUACAO_MAX_MS = 10_000;
 
@@ -903,6 +946,16 @@ public class JarvisService extends Service {
         String novo = texto == null ? "" : texto.trim();
         // só depois de ele chamar pelo nome: na conversa seguida (ela acabou de falar), som sem palavra é barulho
         // e a conversa termina calada, sem "Não peguei"
+        if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && seguindo > 0 && !recEsperouMais
+                && erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT && recFalouSessao != sessao) {
+            // conversa seguida e ele ainda não começou a responder (o Google desiste em ~5 s): espera mais uma vez
+            recEsperouMais = true;
+            anotarPedido("conversa seguida: você ainda não tinha falado; continuei ouvindo");
+            try { if (sr != null) sr.destroy(); } catch (Exception e) { }
+            sr = null;
+            ui.postDelayed(() -> { if (recAtivo && recSessao == sessao) abrirReconhecedor(modo, 0); }, 150);
+            return;
+        }
         boolean ouviuSemTexto = seguindo == 0 && recFalouSessao == sessao && (erro == 0 || erro == -1 || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || erro == SpeechRecognizer.ERROR_NO_MATCH);
         if (!continuacao && novo.isEmpty() && recAcumulado.isEmpty() && !recRetentou && ouviuSemTexto) {
             // ele falou (o reconhecedor ouviu) e não voltou texto nenhum: antes virava "Não entendi, pode repetir?"
@@ -991,6 +1044,7 @@ public class JarvisService extends Service {
     private void terminarRec(int sessao, String texto, int erro) {
         if (!recAtivo || recSessao != sessao) return;
         recAtivo = false;
+        if (tee != null) { pcmPedido = tee.parar(); pcmPedidoEm = SystemClock.elapsedRealtime(); tee = null; }
         abaixarMidia(false);
         try { if (sr != null) sr.destroy(); } catch (Exception e) { }
         sr = null;
@@ -1062,9 +1116,40 @@ public class JarvisService extends Service {
      * mesma grava o pedido, mede a voz dele e manda o mesmo áudio para virar texto. Assim a voz é conferida no próprio
      * pedido, sem frase extra. Devolve false para seguir pelo reconhecedor normal.
      */
-    private boolean pedidoBloqueadoComVozPropria() {
+    /** Celular bloqueado com o desbloqueio pela voz do pedido ligado (e o microfone permitido). */
+    private boolean vozPeloPedido() {
         if (!bloqueado || km == null || !km.isKeyguardLocked()) return false;
         if (!com.josias.jarvis.cerebro.Desbloqueio.ativo() || !com.josias.jarvis.cerebro.Desbloqueio.diretoLigado()) return false;
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // gravação feita junto com o reconhecedor (ver escutarComando); a voz é medida só se precisar abrir
+    private Gravador.Continuo tee;
+    private volatile short[] pcmPedido;
+    private volatile long pcmPedidoEm;
+
+    /** A voz do último pedido feito com o celular bloqueado, se for recente (vale para um desbloqueio só). */
+    private float[] vozDoUltimoPedido() {
+        long agora = SystemClock.elapsedRealtime();
+        float[] v = agora - vozPedidoEm < 60_000 ? vozPedido : null;
+        vozPedido = null;
+        short[] p = agora - pcmPedidoEm < 60_000 ? pcmPedido : null;
+        pcmPedido = null;
+        if (v != null || p == null) return v;
+        SharedPreferences seg = getSharedPreferences("seguranca", MODE_PRIVATE);
+        if (Gravador.silenciada(p)) {  // o Android deu o microfone só ao reconhecedor
+            seg.edit().putString("desb_junto", "0").apply();
+            anotarDiag("gravar junto com o reconhecedor não deu (veio silêncio); da próxima vez eu mesma gravo o pedido");
+            return null;
+        }
+        seg.edit().putString("desb_junto", "1").apply();
+        v = vozDaFala(Gravador.recortarFala(p));
+        anotarDiag(String.format(java.util.Locale.ROOT, "voz do pedido (gravada junto com o reconhecedor): %.2f", nota(v)));
+        return v;
+    }
+
+    private boolean pedidoBloqueadoComVozPropria() {
+        if (!vozPeloPedido()) return false;
         boolean nuvem = getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("desb_nuvem", true);
         if (Build.VERSION.SDK_INT < 33 && !nuvem) return false;  // sem como transcrever o áudio gravado
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
@@ -1075,22 +1160,91 @@ public class JarvisService extends Service {
         anotarPedido("celular bloqueado: eu mesma gravei o pedido para medir sua voz");
         new Thread(() -> {
             String texto = "";
+            boolean falou = false;
             try {
                 short[] pcm = Gravador.gravarFala(10000, 1000, 300);
                 if (pcm != null) {
-                    tIniFala = System.currentTimeMillis();  // houve fala: texto vazio vira "não entendi", não alarme falso
+                    falou = true;
+                    tIniFala = System.currentTimeMillis();  // houve fala: texto vazio não é alarme falso
                     float[] v = vozDaFala(pcm);
                     vozPedido = v; vozPedidoEm = SystemClock.elapsedRealtime();
                     String t = transcreverPedido(pcm);
                     texto = t == null ? "" : com.josias.jarvis.cerebro.Transcricao.corrigir(t);
                     anotarDiag(String.format(java.util.Locale.ROOT, "pedido com o celular bloqueado: voz %.2f, %s", nota(v),
-                            texto.isEmpty() ? "não virou texto" : "virou texto"));
+                            texto.isEmpty() ? "não virou texto: vou abrir primeiro e perguntar de novo" : "virou texto"));
                 } else anotarDiag("pedido com o celular bloqueado: não ouvi fala");
             } catch (Throwable t) { Log.w(TAG, "pedido bloqueado: " + t, t); }
+            if (falou && texto.isEmpty()) { abrirEPerguntar(minha); return; }
             final String f = texto;
             ui.post(() -> terminarRec(minha, f, f.isEmpty() ? 7 : -1));
         }, "pedido-bloqueado").start();
         return true;
+    }
+
+    /** Ele falou com o celular bloqueado, mas a gravação não virou texto: abre primeiro (rosto, a voz do pedido ou o
+     *  código) e, aberto, pergunta e ouve de novo pelo reconhecedor normal. Roda na thread do pedido. */
+    private void abrirEPerguntar(int minha) {
+        boolean abriu = false;
+        desbloqueando = true;
+        try { abriu = abrirPorVoz(); }
+        catch (Throwable t) { Log.w(TAG, "desbloqueio: " + t, t); anotarDiag("desbloqueio por voz: erro " + t); }
+        finally { desbloqueando = false; }
+        if (abriu) falarEsperar("Abri. Quer mais alguma coisa?");
+        final boolean ab = abriu;
+        ui.post(() -> {
+            if (recSessao != minha) return;
+            recAtivo = false;
+            if (ab && !escutaPausada) {  // aberto: o pedido (se houver) vai pelo reconhecedor normal
+                seguindo = 1;
+                aplicarEstado("ouvindo", "desbloqueio");
+                escutarComando(prefs.getString("rec", "ondevice"));
+            } else {
+                seguindo = 0;
+                aplicarEstado("espera", "desbloqueio");
+            }
+        });
+    }
+
+    /** O código falado pelo reconhecedor normal do Google, ao vivo (o mesmo que entende os pedidos dele). Até 8 s. */
+    private String ouvirAoVivo() {
+        final String[] out = {null};
+        final java.util.concurrent.CountDownLatch fim = new java.util.concurrent.CountDownLatch(1);
+        final SpeechRecognizer[] rec = {null};
+        ui.post(() -> {
+            try {
+                rec[0] = SpeechRecognizer.createSpeechRecognizer(this);
+                rec[0].setRecognitionListener(new RecognitionListener() {
+                    public void onReadyForSpeech(Bundle b) { }
+                    public void onBeginningOfSpeech() { }
+                    public void onRmsChanged(float v) { }
+                    public void onBufferReceived(byte[] b) { }
+                    public void onEndOfSpeech() { }
+                    public void onEvent(int t, Bundle b) { }
+                    public void onPartialResults(Bundle b) {
+                        ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (r != null && !r.isEmpty() && !r.get(0).trim().isEmpty()) out[0] = r.get(0);
+                    }
+                    public void onResults(Bundle b) {
+                        ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (r != null && !r.isEmpty() && !r.get(0).trim().isEmpty()) out[0] = r.get(0);
+                        fim.countDown();
+                    }
+                    public void onError(int e) { anotarDiag("código ao vivo: erro " + e + " (" + erroRec(e) + ")"); fim.countDown(); }
+                });
+                Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+                it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                semCensuraComVocabulario(it);
+                rec[0].startListening(it);
+            } catch (Throwable e) { Log.w(TAG, "código ao vivo: " + e); fim.countDown(); }
+        });
+        try { fim.await(8, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        ui.post(() -> { try { if (rec[0] != null) rec[0].destroy(); } catch (Exception e) { } });
+        SystemClock.sleep(200);  // o microfone volta antes de qualquer outra gravação
+        return out[0];
     }
 
     /** O texto do pedido gravado: Google (online primeiro), depois o do aparelho, e a API de áudio se permitido. */
@@ -1100,7 +1254,7 @@ public class JarvisService extends Service {
         if ((t == null || t.trim().isEmpty()) && getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("desb_nuvem", true)) {
             java.io.File wav = new java.io.File(getCacheDir(), "pedido.wav");
             try { Gravador.escreverWav(pcm, wav); t = com.josias.jarvis.cerebro.Desbloqueio.transcreverNaNuvem(wav); }
-            catch (Exception e) { Log.w(TAG, "pedido bloqueado: transcrição pela API falhou: " + e); }
+            catch (Exception e) { Log.w(TAG, "pedido bloqueado: transcrição pela API falhou: " + e); anotarDiag("transcrever a gravação pela API de áudio: " + e.getMessage()); }
             finally { wav.delete(); }
         }
         return t;
@@ -1132,8 +1286,7 @@ public class JarvisService extends Service {
      *  "exigir a voz"). true se o celular ficou aberto. */
     private boolean abrirPorVoz() {
         if (!km.isKeyguardLocked()) return abrirComPin();  // só a tela apagada (sem bloqueio ainda): basta acender
-        float[] doPedido = SystemClock.elapsedRealtime() - vozPedidoEm < 60_000 ? vozPedido : null;
-        vozPedido = null;  // vale para um desbloqueio só
+        float[] doPedido = vozDoUltimoPedido();
         if (rostoLiberou(1800)) {
             anotarDiag("desbloqueio: o rosto já tinha liberado, abri sem código");
             return abrirComPin();
@@ -1151,16 +1304,19 @@ public class JarvisService extends Service {
         falarEsperar("Fala o código.");
         SystemClock.sleep(150);  // não grava o fim da própria fala
         aplicarEstado("ouvindo", "desbloqueio");
-        short[] pcm = Gravador.gravarFala(5000, 700, 300);
+        boolean comVoz = com.josias.jarvis.cerebro.Desbloqueio.exigeVoz();
+        // sem exigir a voz, o código vai pelo reconhecedor ao vivo (a gravação própria nem sempre vira texto)
+        short[] pcm = comVoz ? Gravador.gravarFala(5000, 700, 300) : null;
+        String texto = comVoz ? null : ouvirAoVivo();
         if (!km.isDeviceLocked()) {  // o rosto liberou enquanto ele falava
             anotarDiag("desbloqueio: o rosto liberou durante o código, abri sem conferir");
             return abrirComPin();
         }
-        if (pcm == null) { falarEsperar("Não ouvi o código. Desbloqueie normal ou tente de novo."); return false; }
+        if (comVoz ? pcm == null : texto == null) { falarEsperar("Não ouvi o código. Desbloqueie normal ou tente de novo."); return false; }
         aplicarEstado("pensando", "desbloqueio");
         float[] vozCodigo = vozDaFala(pcm);
         float nota = nota(vozCodigo);
-        String texto = transcreverCodigo(pcm);
+        if (comVoz) texto = transcreverCodigo(pcm);
         com.josias.jarvis.cerebro.Desbloqueio.Resultado r = com.josias.jarvis.cerebro.Desbloqueio.conferir(texto, nota);
         if (r == com.josias.jarvis.cerebro.Desbloqueio.Resultado.CERTO) {  // o código provou que é ele: a voz aprende
             com.josias.jarvis.cerebro.Desbloqueio.aprenderVoz(vozCodigo);
@@ -1285,7 +1441,11 @@ public class JarvisService extends Service {
                         if (r != null && !r.isEmpty()) out[0] = r.get(0);
                         fim.countDown();
                     }
-                    public void onError(int e) { Log.i(TAG, "desbloqueio: reconhecedor erro " + e); fim.countDown(); }
+                    public void onError(int e) {
+                        Log.i(TAG, "desbloqueio: reconhecedor erro " + e);
+                        anotarDiag("transcrever a gravação (" + (online ? "Google online" : "do celular") + "): erro " + e + " (" + erroRec(e) + ")");
+                        fim.countDown();
+                    }
                 });
                 Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -1300,14 +1460,21 @@ public class JarvisService extends Service {
                 rec[0].startListening(it);
             } catch (Throwable e) { Log.w(TAG, "desbloqueio: reconhecedor: " + e); fim.countDown(); }
         });
-        new Thread(() -> {  // o áudio + 1 s de silêncio, para o reconhecedor fechar a frase
+        new Thread(() -> {  // o áudio + 1 s de silêncio, em pedaços de 20 ms no dobro da velocidade (como um microfone)
             try (java.io.OutputStream o = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(escrita)) {
                 java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate((pcm.length + Gravador.TAXA) * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
                 for (short x : pcm) b.putShort(x);
-                o.write(b.array());
+                byte[] tudo = b.array();
+                int pedaco = Gravador.PEDACO * 2;
+                for (int i = 0; i < tudo.length; i += pedaco) {
+                    o.write(tudo, i, Math.min(pedaco, tudo.length - i));
+                    o.flush();
+                    SystemClock.sleep(10);
+                }
             } catch (IOException e) { /* o reconhecedor fechou o cano */ }
         }, "codigo-pcm").start();
-        try { fim.await(8, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        long espera = 7000 + pcm.length * 1000L / Gravador.TAXA / 2;
+        try { fim.await(espera, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         ui.post(() -> { try { if (rec[0] != null) rec[0].destroy(); } catch (Exception e) { } });
         try { leitura.close(); } catch (IOException e) { }
         return out[0];
@@ -1399,13 +1566,14 @@ public class JarvisService extends Service {
     private boolean escutaAnotada = false;  // "ouvindo" vai uma vez no diagnóstico (a escuta liga e desliga a toda fala)
 
     private void tentarEscuta() {
+        if (instancia != this) return;
         if (palavra == null || escutaPausada || semPython || aguardandoPython || recAtivo || desbloqueando || escutaSuspensa(estado)) return;  // recAtivo: o reconhecimento do comando está com o microfone
         if (gravandoChamada) return;
         if (!palavra.escutando()) {
             boolean ok = palavra.iniciar();
             Log.i(TAG, ok ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
-            if (!ok) anotarDiag("o microfone NÃO abriu (permissão, ou outro app usando)");
-            else if (!escutaAnotada) { escutaAnotada = true; anotarDiag("ouvindo \"" + Identidade.nome() + "\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
+            if (!ok) { escutaFalhas++; anotarDiag("o microfone NÃO abriu (permissão, ou outro app usando)"); }
+            else if (!escutaAnotada) { escutaFalhas = 0; escutaAnotada = true; anotarDiag("ouvindo \"" + Identidade.nome() + "\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
         }
     }
 
@@ -1436,7 +1604,10 @@ public class JarvisService extends Service {
         }
     }
 
-    /** Fala ouvida com o agente rodando: "para" interrompe na hora; qualquer outra coisa é ignorada e a escuta continua. */
+    /** Fala ouvida com o agente rodando (depois do nome, que já segurou o agente): "para"/"cancela" interrompe na hora;
+     *  "espera"/"calma" segura até ele falar de novo; outra frase vira instrução que corrige o rumo no próximo passo;
+     *  nada (só o nome, ou o reconhecedor não entendeu) solta o agente de volta. Pedido do Jorge 22/12: ela fazia coisa
+     *  errada e não dava para corrigir nem parar no meio. */
     private void falaDuranteAgente(String texto) {
         String t = texto == null ? "" : texto.trim();
         java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(t);
@@ -1447,7 +1618,21 @@ public class JarvisService extends Service {
             cerebro.pararAgente();
             vibrar(80);
             toast("Parando…");
+            anotarDiag("durante o agente: parou (\"" + curto(t, 40) + "\")");
             return;
+        }
+        if (com.josias.jarvis.cerebro.AgenteTela.ehEspera(semChamada.isEmpty() ? t : semChamada)) {
+            com.josias.jarvis.cerebro.AgenteTela.segurar(com.josias.jarvis.cerebro.AgenteTela.ESPERAR_MS);
+            toast("Esperando você…");
+            anotarDiag("durante o agente: esperando ele");
+        } else if (!semChamada.isEmpty()) {
+            com.josias.jarvis.cerebro.AgenteTela.instruir(semChamada);
+            vibrar(40);
+            toast("Entendi: " + curto(semChamada, 40));
+            anotarDiag("durante o agente: instrução \"" + curto(semChamada, 60) + "\"");
+        } else {
+            com.josias.jarvis.cerebro.AgenteTela.soltar();
+            anotarDiag("durante o agente: só o nome, seguiu");
         }
         if (agenteAtivo) ouvirParaDuranteAgente(); else ui.post(this::tentarEscuta);
     }
@@ -1455,8 +1640,9 @@ public class JarvisService extends Service {
     /** Palavra detectada: bolha em 'ouvindo', vibração curta, evento, e o microfone é liberado na hora. */
     private void aoDetectar(float score) {
         Log.i(TAG, "aoDetectar score=" + score + " aguardando=" + aguardandoPython + " pausada=" + escutaPausada + " estado=" + estado);
-        if (agenteAtivo) {  // agente de tela rodando: só vale "Jarvis, para"
+        if (agenteAtivo) {  // agente de tela rodando: segura o agente na hora e ouve o que ele quer (parar, esperar ou corrigir)
             if (recAtivo || escutaPausada) return;
+            com.josias.jarvis.cerebro.AgenteTela.segurar();
             if (palavra != null) palavra.parar();
             vibrar(40);
             escutaDeParada = true;
@@ -1635,9 +1821,9 @@ public class JarvisService extends Service {
             }
             if (aguardandoPython) {
                 houveEstadoPython = true;
-                if ("espera".equals(nome)) {  // terminou: volta a escutar depois de 3 s
+                if ("espera".equals(nome)) {  // terminou: volta a escutar o nome logo (a fala dela já acabou)
                     aguardandoPython = false;
-                    ui.postDelayed(this::tentarEscuta, 3000);
+                    ui.postDelayed(this::tentarEscuta, VOLTA_A_ESCUTAR_MS);
                 }
             } else if ("espera".equals(nome)) {  // sem ativação em curso: volta já
                 ui.post(this::tentarEscuta);
@@ -1757,6 +1943,17 @@ public class JarvisService extends Service {
         if (com.josias.jarvis.cerebro.AgenteTela.rodando() && com.josias.jarvis.cerebro.Cerebro.ehParar(texto)) {
             cerebro.pararAgente();
             volta.accept("Tá, parei o que eu estava fazendo na tela.");
+            return;
+        }
+        // escrito no chat com o agente trabalhando: vira instrução no meio (a fila está ocupada com ele)
+        if (com.josias.jarvis.cerebro.AgenteTela.rodando()) {
+            if (com.josias.jarvis.cerebro.AgenteTela.ehEspera(texto)) {
+                com.josias.jarvis.cerebro.AgenteTela.segurar(com.josias.jarvis.cerebro.AgenteTela.ESPERAR_MS);
+                volta.accept("Tá, esperei. Me diz o que fazer.");
+            } else {
+                com.josias.jarvis.cerebro.AgenteTela.instruir(texto);
+                volta.accept("Tá, vou seguir isso agora.");
+            }
             return;
         }
         cerebro.fila.execute(() -> {
@@ -2435,7 +2632,7 @@ public class JarvisService extends Service {
                             .put("nome", a.getString("nome", ""))
                             .put("url", a.getString("url", ""))
                             .put("modelo", a.getString("modelo", ""))
-                            .put("chave", a.getString("chave", ""))
+                            .put("chave", com.josias.jarvis.cerebro.Segredo.abrir(a.getString("chave", "")))
                             .put("como_chave", a.getString("como_chave", ""))
                             .put("extras", a.getString("extras", ""))
                             .put("corpo_extra", a.getString("corpo_extra", ""))
