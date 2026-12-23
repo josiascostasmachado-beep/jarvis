@@ -162,7 +162,7 @@ public final class Lembrancas {
     /** Nos testes: onde fica o arquivo (no app, a pasta memory). */
     static File arquivoTeste;
     /** Quem separa os fatos quando a conversa foi pela API (nos testes, uma resposta pronta). */
-    static Function<List<JSONObject>, String> modelo = msgs -> Conversa.completar(msgs, 220);
+    static Function<List<JSONObject>, String> modelo = msgs -> Conversa.completarDeFundo(msgs, 220);
 
     private static File arquivo() { return arquivoTeste != null ? arquivoTeste : Armazem.memoria(ARQUIVO); }
 

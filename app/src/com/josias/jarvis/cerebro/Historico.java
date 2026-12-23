@@ -205,7 +205,7 @@ public final class Historico {
         // um histórico enorme (a primeira vez): só as mais novas dessas entram; as anteriores ficam de fora para sempre
         if (velhas.size() > RESUMIR_MAX) velhas = velhas.subList(velhas.size() - RESUMIR_MAX, velhas.size());
         ultimaCompactacao = agora;
-        String novo = Conversa.completar(pedidoResumo(r, velhas), 500);
+        String novo = Conversa.completarDeFundo(pedidoResumo(r, velhas), 500);
         if (novo == null || novo.trim().isEmpty()) return false;
         long ate = r.ate;
         for (Memoria.Troca t : velhas) ate = Math.max(ate, t.quando);

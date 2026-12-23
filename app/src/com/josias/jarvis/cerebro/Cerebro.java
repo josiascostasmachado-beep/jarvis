@@ -426,7 +426,7 @@ public final class Cerebro {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
                 // ordem do Claude: ela sabe de quem é e que "aqui" é a conversa com o Claude, para onde a resposta vai
                 String pergunta = CANAL_CLAUDE.equals(canal) ? OrdensClaude.comContexto(texto) : texto;
-                String pedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
+                String pedida = Conversa.stream(pergunta, complexa, aviso, f::add);
                 if (geracaoConversa.get() == minhaGeracao) telaPedida = pedida;
                 f.fim();
             } catch (Throwable t) {
@@ -453,15 +453,19 @@ public final class Cerebro {
                 quando[1] = agora;
                 partes.add(s);
                 if (porVoz) { falouConversa = true; amb.estado("falando"); amb.falar(s); }
-                if (porVoz && amb.cortada()) { amb.diag("resposta cortada por você: parei de esperar o resto"); return String.join(" ", partes); }
+                if (porVoz && amb.cortada()) { amb.diag("resposta cortada por você: parei de esperar o resto"); Conversa.cancelar(gerador); return String.join(" ", partes); }
                 trecho = fila.poll(LIMITE_TOTAL_S, TimeUnit.SECONDS);
             }
             if (porVoz && !partes.isEmpty()) {
                 String f = Conversa.ultimo != null && Conversa.ultimo.startsWith("api:") ? Provedor.ultimoFormato : "";
                 amb.diag(ritmoDaResposta(partes.size(), quando[0], quando[1], System.currentTimeMillis() - t0) + (f.isEmpty() ? "" : " · " + f));
             }
-            if (trecho == null) return null;
-        } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+            if (trecho == null) {  // 45 s sem resposta: fecha a conexão, para a Luna ou o celular não ficarem presos nela
+                Conversa.cancelar(gerador);
+                if (porVoz) amb.diag("resposta demorou mais de " + LIMITE_TOTAL_S + " s: cancelei o pedido");
+                return null;
+            }
+        } catch (InterruptedException e) { Conversa.cancelar(gerador); Thread.currentThread().interrupt(); return null; }
         return partes.isEmpty() ? null : String.join(" ", partes);
     }
 

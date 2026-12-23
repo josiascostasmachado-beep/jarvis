@@ -55,6 +55,7 @@ public final class LlmLocal {
                     .put("temperature", temperatura).put("stream", true).put("cache_prompt", true);
             c = (HttpURLConnection) new URL("http://127.0.0.1:" + Conversa.PORTA_LOCAL + "/v1/chat/completions").openConnection();
             c.setConnectTimeout(3000); c.setReadTimeout(120000);
+            Conversa.abriu(c);  // conversa abandonada: fecha, e o servidor do celular (uma vaga só) fica livre
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
             String k = ModeloLocal.chave;
@@ -72,7 +73,7 @@ public final class LlmLocal {
             }
         } catch (IOException | org.json.JSONException e) {
             return entregou;
-        } finally { if (c != null) c.disconnect(); }
+        } finally { if (c != null) { Conversa.fechou(c); c.disconnect(); } }
         return entregou;
     }
 }

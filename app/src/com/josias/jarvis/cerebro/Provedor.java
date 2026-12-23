@@ -119,6 +119,7 @@ public final class Provedor {
         try { c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection(); }
         catch (java.net.MalformedURLException e) { throw new IOException("endereço da API inválido (confira se começa com https://)"); }  // sem e.getMessage(): a URL pode levar a chave
         c.setConnectTimeout(Math.min(timeoutMs, CONEXAO_MAX_MS)); c.setReadTimeout(timeoutMs);  // servidor fora: desiste logo
+        Conversa.abriu(c);  // quem desistir de esperar pode fechar ({@link Conversa#cancelar})
         c.setInstanceFollowRedirects(false);  // um redirecionamento levaria a chave (cabeçalho ou ?key) para outro endereço
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Content-Type", contentType);
@@ -202,6 +203,64 @@ public final class Provedor {
     /** Conversa com o provedor, entregando o texto aos pedaços. Devolve null se deu certo, ou a mensagem de erro
      *  (começando por {@link #PARCIAL} se parte do texto já tinha sido entregue). */
     public String conversar(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
+        long t0 = System.currentTimeMillis();
+        int voo = EM_VOO.incrementAndGet();
+        String falha = null;
+        try { return falha = conversarSemRegistro(mensagens, maxTokens, temperatura, saida); }
+        finally { EM_VOO.decrementAndGet(); registrar(t0, voo, tamanho(mensagens), falha, System.currentTimeMillis() - t0); }
+    }
+
+    // ------------------------------------------------------------------ registro das chamadas (diagnóstico)
+    /** Pedidos à API em andamento agora (de qualquer parte: conversa, agente de tela, lembranças, resumo). */
+    static final java.util.concurrent.atomic.AtomicInteger EM_VOO = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.ArrayDeque<String> REGISTRO = new java.util.ArrayDeque<>();
+    private static final java.util.ArrayDeque<Long> INICIOS = new java.util.ArrayDeque<>();
+    static final int REGISTRO_MAX = 25;
+
+    static int tamanho(List<JSONObject> mensagens) {
+        int n = 0;
+        for (JSONObject m : mensagens) n += String.valueOf(m.opt("content")).length();
+        return n;
+    }
+
+    /** Quem pediu, pelo nome da thread. */
+    static String quem(String thread) {
+        if (thread == null) return "?";
+        if (thread.startsWith("jarvis-conversa")) return "conversa";
+        if (thread.startsWith("jarvis-agente")) return "agente de tela";
+        if (thread.startsWith("jarvis-lembrancas")) return "lembranças";
+        if (thread.startsWith("jarvis-historico")) return "resumo do histórico";
+        return thread;
+    }
+
+    static String segundos(long ms) { return String.format(java.util.Locale.ROOT, "%.1f", ms / 1000.0).replace('.', ',') + " s"; }
+
+    /** Uma linha por pedido: quem pediu, quantos estavam no ar junto, quantos no último minuto, o tamanho e o que voltou. */
+    static void registrar(long t0, int emVoo, int letras, String falha, long ms) {
+        String quem = quem(Thread.currentThread().getName());
+        boolean cancelou = falha != null && Thread.currentThread().isInterrupted();
+        String hora = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date(t0));
+        synchronized (REGISTRO) {
+            INICIOS.addLast(t0);
+            while (!INICIOS.isEmpty() && INICIOS.peekFirst() < t0 - 60_000L) INICIOS.pollFirst();
+            String l = hora + "  " + quem + " · " + emVoo + " no ar · " + INICIOS.size() + " no último min · " + letras + " letras · "
+                    + (falha == null ? "respondeu em " + segundos(ms)
+                       : cancelou ? "cancelado depois de " + segundos(ms)
+                       : "falhou em " + segundos(ms) + ": " + Texto.cortar(falha.replaceAll("\\s+", " "), 90));
+            REGISTRO.addLast(l);
+            while (REGISTRO.size() > REGISTRO_MAX) REGISTRO.pollFirst();
+        }
+    }
+
+    /** O registro das últimas chamadas, a mais nova embaixo (vai no "Copiar diagnóstico"). */
+    public static String registro() {
+        synchronized (REGISTRO) {
+            if (REGISTRO.isEmpty()) return "(nenhum pedido à API ainda)";
+            return String.join("\n", REGISTRO);
+        }
+    }
+
+    private String conversarSemRegistro(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
         boolean[] entregou = {false};
         Conversa.Pedacos marca = p -> { entregou[0] = true; saida.pedaco(p); };
         String falha = tentar(mensagens, maxTokens, temperatura, true, marca);
@@ -273,7 +332,7 @@ public final class Provedor {
         } catch (IOException | JSONException e) {
             String m = semChave(String.valueOf(e.getMessage() != null ? e.getMessage() : e), chave);
             return entregou[0] ? parcial(m) : m;
-        } finally { if (c != null) c.disconnect(); }
+        } finally { if (c != null) { Conversa.fechou(c); c.disconnect(); } }
     }
 
     // ------------------------------------------------------------------ prompt de sistema (a personalidade)

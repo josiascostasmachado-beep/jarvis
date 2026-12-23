@@ -149,6 +149,8 @@ public class JarvisService extends Service {
     String diagnosticoCompleto() {
         StringBuilder sb = new StringBuilder("— depois de chamar (reconhecimento do pedido) —");
         synchronized (diagPedido) { if (diagPedido.isEmpty()) sb.append("\n(nada ainda)"); for (String l : diagPedido) sb.append('\n').append(l); }
+        sb.append("\n— pedidos à API (quem pediu · quantos no ar juntos · no último minuto · tamanho · resultado) —\n")
+                .append(com.josias.jarvis.cerebro.Provedor.registro());
         return sb.append("\n— escuta do nome —\n").append(diagnostico(40)).toString();
     }
 

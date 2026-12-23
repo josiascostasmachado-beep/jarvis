@@ -59,7 +59,7 @@ public final class Conversa {
 
     /** {@code aviso}: nota do app que vai antes da mensagem atual (por exemplo, se ela pode mexer no celular agora). */
     public static List<JSONObject> mensagens(String pergunta, boolean complexa, String aviso) {
-        List<JSONObject> out = mensagensSemAviso(pergunta, complexa);
+        List<JSONObject> out = mensagensSemAviso(pergunta, complexa, false);
         return comAviso(out, aviso);
     }
 
@@ -72,11 +72,12 @@ public final class Conversa {
         return out;
     }
 
-    private static List<JSONObject> mensagensSemAviso(String pergunta, boolean complexa) {
+    /** {@code paraCelular}: monta para o modelo do celular (prompt curto) mesmo se a API foi escolhida. */
+    private static List<JSONObject> mensagensSemAviso(String pergunta, boolean complexa, boolean paraCelular) {
         long agora = System.currentTimeMillis();
         List<Memoria.Troca> todas = Memoria.trocas(Historico.LER_MAX);
         String assunto = pergunta + (todas.isEmpty() ? "" : "\n" + todas.get(todas.size() - 1).pergunta);
-        boolean local = Armazem.contexto() != null && !usaApi(complexa);
+        boolean local = Armazem.contexto() != null && (paraCelular || vaiPeloCelular(complexa));
         Historico.Resumo resumo = Historico.resumo();
         String sistema = Personalidade.sistema(assunto, local) + "\n\n" + Historico.instrucao(resumo, agora, local);
         int orcamento = local ? Historico.ORCAMENTO_LOCAL : Historico.ORCAMENTO_API;
@@ -190,8 +191,22 @@ public final class Conversa {
      *  As marcas ([afeto:+1], [conheci], [mentira], [influencia:±coisa]) saem do texto antes da fala e mudam o que a Safira sente por Josias.
      *  Devolve o pedido da marca [tela:...] (ela vai mexer no celular), ou null. */
     public static String stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
+        return stream(mensagens, complexa, saida, () -> caberNoCelular(mensagens, 120));
+    }
+
+    /** A conversa: monta as mensagens da pergunta e responde. Se a API falhar e o modelo do celular responder, ele
+     *  recebe as mensagens montadas para ele (prompt e histórico curtos), e não as da API, que não cabem no contexto dele. */
+    public static String stream(String pergunta, boolean complexa, String aviso, Pedacos saida) {
+        boolean jaCurtas = Armazem.contexto() == null || vaiPeloCelular(complexa);
+        List<JSONObject> m = mensagens(pergunta, complexa, aviso);
+        return stream(m, complexa, saida, jaCurtas ? () -> caberNoCelular(m, 120)
+                : () -> caberNoCelular(comAviso(mensagensSemAviso(pergunta, complexa, true), aviso), 120));
+    }
+
+    private static String stream(List<JSONObject> mensagens, boolean complexa, Pedacos saida,
+                                 java.util.function.Supplier<List<JSONObject>> paraCelular) {
         Personalidade.Filtro filtro = new Personalidade.Filtro(saida);
-        responder(mensagens, complexa, filtro);
+        responder(mensagens, complexa, filtro, paraCelular);
         filtro.fim();
         // a intimidade sobe por conhecer quando ela guarda uma lembrança nova (Lembrancas), não pela marca [conheci]
         if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), false, filtro.mentira(), filtro.influencias());
@@ -204,7 +219,84 @@ public final class Conversa {
         String uso = a.getString("uso", "local");
         boolean temApi = Provedor.de(a).pronto();  // basta a URL: chave e modelo podem ficar vazios
         boolean quer = temApi && ("nuvem".equals(uso) || ("complexas".equals(uso) && complexa));
-        return quer || (temApi && !LlmLocal.disponivel());  // sem modelo no celular, a API responde mesmo no modo "local"
+        return quer || (temApi && !celular.disponivel());  // sem modelo no celular, a API responde mesmo no modo "local"
+    }
+
+    /** Quem vai responder agora é o modelo do celular (modo "local" ou a API caiu há pouco)? */
+    static boolean vaiPeloCelular(boolean complexa) {
+        return !usaApi(complexa) || (QUEDA.ativa(Provedor.de(prefs()).url, relogio.getAsLong()) && celular.disponivel());
+    }
+
+    // ---------------------------------------------------------------- modelo do celular
+    /** O modelo do celular (os testes trocam por um falso). */
+    interface Celular {
+        boolean disponivel();
+        boolean tentar(List<JSONObject> mensagens, int maxTokens, double temperatura, Pedacos saida);
+    }
+
+    static Celular celular = new Celular() {
+        public boolean disponivel() { return LlmLocal.disponivel(); }
+        public boolean tentar(List<JSONObject> m, int max, double t, Pedacos s) { return LlmLocal.tentar(m, max, t, s); }
+    };
+
+    // ---------------------------------------------------------------- cancelar
+    /** A conexão aberta agora por cada thread (a da API ou a do celular). Chave fraca: thread que acabou sai sozinha. */
+    private static final java.util.Map<Thread, HttpURLConnection> ABERTAS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    static void abriu(HttpURLConnection c) { ABERTAS.put(Thread.currentThread(), c); }
+
+    static void fechou(HttpURLConnection c) { ABERTAS.remove(Thread.currentThread(), c); }
+
+    /** Quem esperava desistiu (45 s sem resposta, fala cortada, "para" ou prazo do agente): fecha a conexão daquela thread
+     *  e a marca como interrompida. Assim a Luna ou o modelo do celular não ficam presos num pedido que ninguém vai ouvir,
+     *  e a falha do fechamento não conta como a API fora do ar. */
+    public static void cancelar(Thread t) {
+        if (t == null) return;
+        t.interrupt();
+        HttpURLConnection c = ABERTAS.remove(t);
+        if (c != null) try { c.disconnect(); } catch (RuntimeException e) { /* já fechada */ }
+    }
+
+    /** A thread atual foi cancelada? */
+    static boolean cancelada() { return Thread.currentThread().isInterrupted(); }
+
+    /** Log do Android (fora do celular, nos testes, vai para a saída de erro). */
+    static void log(String m) { try { android.util.Log.i("Conversa", m); } catch (Throwable t) { System.err.println("Conversa: " + m); } }
+
+    /** Relógio da queda (os testes avançam). */
+    static java.util.function.LongSupplier relogio = System::currentTimeMillis;
+
+    /** Caracteres por token, por baixo, no português (Qwen): para estimar o que cabe no contexto do celular. */
+    static final double CARACTERES_POR_TOKEN = 3.5;
+
+    /** O que cabe no contexto do modelo do celular ({@link ModeloLocal#CONTEXTO} tokens) deixando lugar para a resposta:
+     *  mensagens montadas para a API passam disso e o llama-server recusa. Tira primeiro as trocas mais antigas; se ainda
+     *  não couber, corta o meio do sistema (fica o começo, a personalidade, e o fim, as regras de fala); por último o
+     *  começo da pergunta. Não muda a lista recebida. */
+    static List<JSONObject> caberNoCelular(List<JSONObject> mensagens, int maxTokens) {
+        int limite = (int) ((ModeloLocal.CONTEXTO - maxTokens - 64) * CARACTERES_POR_TOKEN);
+        int total = 0;
+        for (JSONObject m : mensagens) total += m.optString("content").length();
+        if (total <= limite || mensagens.isEmpty()) return mensagens;
+        List<JSONObject> out = new ArrayList<>(mensagens);
+        int inicio = "system".equals(out.get(0).optString("role")) ? 1 : 0;
+        while (total > limite && out.size() - inicio > 1) total -= out.remove(inicio).optString("content").length();
+        if (total > limite && inicio == 1) {
+            String sis = out.get(0).optString("content");
+            int fica = Math.max(800, sis.length() - (total - limite)), fim = Math.min(700, fica / 2);
+            if (fica < sis.length()) {
+                String novo = sis.substring(0, fica - fim - 1) + "\n" + sis.substring(sis.length() - fim);
+                total += novo.length() - sis.length();
+                out.set(0, msg("system", novo));
+            }
+        }
+        if (total > limite) {
+            String ult = out.get(out.size() - 1).optString("content");
+            int fica = Math.max(200, ult.length() - (total - limite));
+            if (fica < ult.length()) out.set(out.size() - 1, msg(out.get(out.size() - 1).optString("role"), ult.substring(ult.length() - fica)));
+        }
+        return out;
     }
 
     // ---------------------------------------------------------------- API fora do ar
@@ -216,12 +308,13 @@ public final class Conversa {
         private String url = "";
         private long ate = 0;
         private int seguidas = 0;
+        private boolean avisou = false;
 
         synchronized boolean ativa(String u, long agora) { return u != null && u.equals(url) && agora < ate; }
 
         synchronized void falhou(String u, String falha, long agora) {
             if (u == null || !contaComoQueda(falha)) return;
-            if (!u.equals(url)) { url = u; seguidas = 0; }
+            if (!u.equals(url)) { url = u; seguidas = 0; avisou = false; }
             seguidas++;
             long d = Math.min(MAXIMA_MS, PRIMEIRA_MS << Math.min(seguidas - 1, 3));  // 2, 4, 8 e depois 10 min
             int espera = Provedor.segundosDeEspera(falha);
@@ -229,9 +322,18 @@ public final class Conversa {
             ate = agora + d;
         }
 
-        synchronized void deuCerto(String u) { if (u != null && u.equals(url)) { ate = 0; seguidas = 0; } }
+        synchronized void deuCerto(String u) { if (u != null && u.equals(url)) { ate = 0; seguidas = 0; avisou = false; } }
 
-        synchronized void limpar() { url = ""; ate = 0; seguidas = 0; }
+        synchronized void limpar() { url = ""; ate = 0; seguidas = 0; avisou = false; }
+
+        /** Avisar agora que ela vai pelo modelo do celular? Só a primeira vez, até a API voltar a responder. */
+        synchronized boolean avisar(String u) {
+            if (u == null) return false;
+            if (!u.equals(url)) { url = u; ate = 0; seguidas = 0; avisou = false; }
+            if (avisou) return false;
+            avisou = true;
+            return true;
+        }
     }
 
     static final Queda QUEDA = new Queda();
@@ -249,35 +351,61 @@ public final class Conversa {
 
     /** Pular a API agora: ela caiu há pouco e o modelo do celular pode responder no lugar. */
     static boolean pularApi(Provedor api) {
-        if (!QUEDA.ativa(api.url, System.currentTimeMillis()) || !LlmLocal.disponivel()) return false;
-        android.util.Log.i("Conversa", "API " + api.rotulo() + " fora do ar há pouco: direto ao modelo do celular");
+        if (!QUEDA.ativa(api.url, relogio.getAsLong()) || !celular.disponivel()) return false;
+        log("API " + api.rotulo() + " fora do ar há pouco: direto ao modelo do celular");
         return true;
     }
 
     /** Anota o resultado de um pedido à API (para saber se ela caiu). */
     static void anotar(Provedor api, String falha) {
         if (falha == null) QUEDA.deuCerto(api.url);
-        else QUEDA.falhou(api.url, falha, System.currentTimeMillis());
+        else QUEDA.falhou(api.url, falha, relogio.getAsLong());
     }
 
-    private static void responder(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
-        Provedor api = Provedor.de(prefs());
-        String erroApi = null;
-        if (usaApi(complexa) && !pularApi(api)) {
+    private static void responder(List<JSONObject> mensagens, boolean complexa, Pedacos saida,
+                                  java.util.function.Supplier<List<JSONObject>> paraCelular) {
+        responder(Provedor.de(prefs()), usaApi(complexa), mensagens, paraCelular, saida);
+    }
+
+    /** O que ela diz uma vez quando a API não respondeu e o modelo do celular vai no lugar. */
+    static String avisoReserva(Provedor api, String falha) {
+        String r = api.rotulo();
+        String quem = r.isEmpty() || r.contains("://") ? "A API" : "A " + r;
+        if (falha != null && falha.startsWith("HTTP 429")) return quem + " pediu um tempo, então vou pelo modelo do celular. ";
+        if (falha == null || contaComoQueda(falha)) return quem + " não respondeu, então vou pelo modelo do celular. ";
+        return quem + " deu erro, então vou pelo modelo do celular. ";
+    }
+
+    static void responder(Provedor api, boolean querApi, List<JSONObject> mensagens,
+                          java.util.function.Supplier<List<JSONObject>> paraCelular, Pedacos saida) {
+        String erroApi = null, falhaApi = null;
+        boolean pulou = querApi && pularApi(api);
+        if (querApi && !pulou) {
             String falha = api.conversar(mensagens, 1024, 0.7, saida);
+            if (falha != null && cancelada()) return;  // ninguém espera mais: nem anota queda nem vai ao celular
             anotar(api, falha);
             if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
             if (Provedor.ehParcial(falha)) {  // o texto já saiu pela metade: não troca de modelo (repetiria) e avisa que está cortado
                 ultimo = "api:" + api.rotulo();
-                android.util.Log.w("Conversa", "API " + api.rotulo() + ": " + falha);
+                log("API " + api.rotulo() + ": " + falha);
                 saida.pedaco(" (resposta incompleta)");
                 return;
             }
+            falhaApi = falha;
             erroApi = "Erro da API " + api.rotulo() + ": " + falha;
         }
-        if (LlmLocal.disponivel()) {
+        if (cancelada()) return;
+        if (celular.disponivel()) {
             ultimo = "1_5b";
-            LlmLocal.stream(mensagens, 120, 0.7, saida);
+            // o aviso sai junto do primeiro pedaço do celular (se ele também falhar, não diz que vai por ele)
+            String aviso = pulou || erroApi != null ? avisoReserva(api, falhaApi) : null;
+            boolean[] primeiro = {true};
+            Pedacos comAviso = aviso == null ? saida : t -> {
+                if (primeiro[0]) { primeiro[0] = false; if (QUEDA.avisar(api.url)) saida.pedaco(aviso); }
+                saida.pedaco(t);
+            };
+            if (!celular.tentar(paraCelular.get(), 120, 0.7, comAviso))
+                saida.pedaco(erroApi != null ? "Nem a API nem o modelo do celular responderam agora." : "Erro ao falar com o modelo do celular.");
             return;
         }
         ultimo = "erro";
@@ -300,13 +428,38 @@ public final class Conversa {
         StringBuilder sb = new StringBuilder();
         if (api.pronto() && !pularApi(api)) {
             String falha = api.conversar(mensagens, maxTokens, 0.3, sb::append);
+            if (falha != null && cancelada()) return null;
             anotar(api, falha);
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             sb.setLength(0);
         }
-        if (LlmLocal.disponivel() && LlmLocal.tentar(mensagens, maxTokens, 0.3, sb::append) && sb.toString().trim().length() > 0)
+        if (celular.disponivel() && celular.tentar(caberNoCelular(mensagens, maxTokens), maxTokens, 0.3, sb::append) && sb.toString().trim().length() > 0)
             return sb.toString().trim();
         return null;
+    }
+
+    /** Quanto um pedido de fundo (lembranças, resumo) espera a API ficar livre antes de desistir. */
+    static final long FUNDO_ESPERA_MS = 30_000L;
+
+    /** Pedido de fundo (guardar lembranças, resumir o histórico): nunca disputa a API com a conversa ou o agente de
+     *  tela. Espera não haver outro pedido no ar (até {@link #FUNDO_ESPERA_MS}); com a API fora do ar ou no limite, não
+     *  pede nada (nem ao celular, que tem uma vaga só e é da conversa). null se não pediu ou não deu. */
+    public static String completarDeFundo(List<JSONObject> mensagens, int maxTokens) {
+        if (apiTeste != null) return apiTeste.apply(mensagens);
+        if (Armazem.contexto() == null) return null;
+        Provedor api = Provedor.de(prefs());
+        if (!api.pronto()) return null;
+        long fim = System.currentTimeMillis() + FUNDO_ESPERA_MS;
+        while (Provedor.EM_VOO.get() > 0) {
+            if (System.currentTimeMillis() > fim) return null;
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        }
+        if (QUEDA.ativa(api.url, relogio.getAsLong())) return null;
+        StringBuilder sb = new StringBuilder();
+        String falha = api.conversar(mensagens, maxTokens, 0.3, sb::append);
+        if (falha != null && cancelada()) return null;
+        anotar(api, falha);
+        return falha == null && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
     }
 
     /** Espera máxima (s) que o agente de tela aceita quando a API pede um tempo (HTTP 429); mais que isso, desiste. */
@@ -318,10 +471,11 @@ public final class Conversa {
         for (int tentativa = 0; tentativa < 2; tentativa++) {
             StringBuilder sb = new StringBuilder();
             String falha = api.conversar(mensagens, 400, temperatura, sb::append);
+            if (falha != null && cancelada()) return null;
             if (falha == null || !falha.startsWith("HTTP 429")) anotar(api, falha);  // 429 aqui: ela espera e tenta de novo
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             int espera = Provedor.segundosDeEspera(falha);
-            android.util.Log.w("Conversa", "agente: API " + api.rotulo() + ": " + Texto.cortar(String.valueOf(falha), 120));
+            log("agente: API " + api.rotulo() + ": " + Texto.cortar(String.valueOf(falha), 120));
             if (espera <= 0 || espera > ESPERA_429_MAX || tentativa == 1) { if (espera > 0) anotar(api, falha); return null; }
             try { Thread.sleep(espera * 1000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         }
@@ -344,7 +498,7 @@ public final class Conversa {
                 if (r != null) return r;
             }
             StringBuilder sb = new StringBuilder();
-            return LlmLocal.disponivel() && LlmLocal.tentar(mensagens, 400, 0.3, sb::append) && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
+            return celular.disponivel() && celular.tentar(caberNoCelular(mensagens, 400), 400, 0.3, sb::append) && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
         }
         if (apiTeste != null) { mensagens.add(msg("user", usuario)); return apiTeste.apply(mensagens); }
         if (Armazem.contexto() == null) return null;
