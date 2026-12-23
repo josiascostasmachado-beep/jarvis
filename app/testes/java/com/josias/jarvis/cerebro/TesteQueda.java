@@ -92,12 +92,15 @@ public class TesteQueda {
                 "sistema enorme: fica o começo e as regras do fim");
 
         // conversa de verdade com uma API falsa (servidor no 127.0.0.1) e o modelo do celular falso
+        com.sun.net.httpserver.HttpServer srv = null;
         try {
-            com.sun.net.httpserver.HttpServer srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            srv.setExecutor(java.util.concurrent.Executors.newCachedThreadPool(r -> { Thread th = new Thread(r); th.setDaemon(true); return th; }));
             srv.createContext("/v1/chat/completions", h -> {
                 h.getRequestBody().readAllBytes();
                 pedidosApi.incrementAndGet();
                 int c = codigo;
+                if (c == -1) { try { Thread.sleep(8000); } catch (InterruptedException e) { } c = 200; }  // Luna travada
                 String r = c == 200 ? "{\"choices\":[{\"message\":{\"content\":\"Oi da Luna\"}}]}" : "{\"error\":\"fora\"}";
                 byte[] b = r.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 h.getResponseHeaders().add("Content-Type", "application/json");
@@ -118,7 +121,8 @@ public class TesteQueda {
                 }
             };
             Conversa.QUEDA.limpar();
-            Provedor luna = new Provedor("Luna", "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1", "gpt-6-luna", "xpl_teste", "", "", "");
+            final int porta = srv.getAddress().getPort();
+            Provedor luna = new Provedor("Luna", "http://127.0.0.1:" + porta + "/v1", "gpt-6-luna", "xpl_teste", "", "", "");
             java.util.List<org.json.JSONObject> daApi = lista("prompt grande da API", 10, "oi"), curtas = lista("prompt curto", 1, "oi");
 
             codigo = 200;
@@ -154,8 +158,26 @@ public class TesteQueda {
             Conversa.QUEDA.limpar(); celularLigado = false; codigo = 429; retryAfter = "20";
             String r5 = conversar(luna, daApi, curtas);
             confere(r5.contains("daqui a 20 segundos"), "sem modelo no celular e com limite: pede para perguntar daqui a pouco [" + r5 + "]");
-            srv.stop(0);
-        } catch (Exception e) { confere(false, "API falsa: " + e); }
+            // Luna travada (depois de uma tarefa): quem esperava desiste e cancela; não fica preso nem conta como queda
+            Conversa.QUEDA.limpar(); celularLigado = true; codigo = -1; recebidoCelular = null;
+            final StringBuilder travada = new StringBuilder();
+            Thread conversa = new Thread(() -> Conversa.responder(luna, true, daApi, () -> curtas, travada::append));
+            long t0 = System.currentTimeMillis();
+            conversa.start();
+            Thread.sleep(500);
+            Conversa.cancelar(conversa);
+            conversa.join(5000);
+            long levou = System.currentTimeMillis() - t0;
+            confere(!conversa.isAlive() && levou < 4000, "Luna travada: cancelar solta a conversa na hora (" + levou + " ms)");
+            confere(recebidoCelular == null && travada.length() == 0, "cancelada: ninguém fala nada depois");
+            confere(!Conversa.QUEDA.ativa(luna.url, agora[0]), "cancelar não conta como Luna fora do ar");
+            String reg = Provedor.registro();
+            confere(reg.contains("falhou em") && reg.contains("HTTP 503") && reg.contains("HTTP 429") && reg.contains("respondeu em")
+                    && reg.contains("cancelado depois de") && reg.contains("no último min"), "diagnóstico registra cada pedido à API");
+            confere(Provedor.EM_VOO.get() == 0, "nenhum pedido fica contado como no ar");
+            System.out.println(reg);
+        } catch (Throwable e) { e.printStackTrace(); confere(false, "API falsa: " + e);
+        } finally { if (srv != null) srv.stop(0); }
         Conversa.relogio = System::currentTimeMillis;
 
         System.out.println(falhas == 0 ? "TesteQueda: tudo certo" : "TesteQueda: " + falhas + " falha(s)");

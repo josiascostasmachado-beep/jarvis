@@ -21,6 +21,10 @@ import java.util.regex.Pattern;
  */
 public final class AgenteTela {
     public static final int MAX_PASSOS = 25;
+    /** Tempo máximo de um pedido: a Luna lenta ou no limite não pode prender o Jarvis (e a fila dos pedidos) por minutos. */
+    static final long PRAZO_MS = 4 * 60_000L;
+    /** Até quando o pedido atual pode rodar. */
+    static volatile long prazoAte = Long.MAX_VALUE;
     static final int HISTORICO_MAX = 10;
     static final String PAROU = "Pronto, parei.";
     /** Intervalo mínimo entre duas perguntas ao modelo: perguntas coladas estouram o limite por minuto do provedor. */
@@ -220,12 +224,13 @@ public final class AgenteTela {
             if (novos > 0 && r != null && !r.isEmpty()) return r.replaceAll("\\s+$", "") + " (Guardei o caminho; da próxima vez vou direto.)";
             return r;
         }
-        if (s.resultado < 0 || (r != null && (r.startsWith("Fiquei preso") || r.startsWith("Cheguei nos ")))) Caminhos.falhou(s.tentativa, agora);
+        if (s.resultado < 0 || (r != null && (r.startsWith("Fiquei preso") || r.startsWith("Cheguei nos ") || r.startsWith("Passei de ")))) Caminhos.falhou(s.tentativa, agora);
         return r;
     }
 
     private String rodar(Sessao s, boolean continuacao) {
         rodando = true;
+        prazoAte = System.currentTimeMillis() + PRAZO_MS;
         try { return fim(s, laco(s)); }
         finally {
             rodando = false;
@@ -280,6 +285,8 @@ public final class AgenteTela {
             if (pararPedido) return PAROU;
             if (!esperarEle()) return PAROU;
             pegarInstrucoes(s);
+            if (System.currentTimeMillis() > prazoAte)
+                return "Passei de " + PRAZO_MS / 60_000 + " minutos nesse pedido e parei, na tela " + appEmFoco() + ".";
             if (s.passo >= MAX_PASSOS) return "Cheguei nos " + MAX_PASSOS + " passos sem terminar o pedido. Parei na tela " + appEmFoco() + ". Quer que eu continue?";
             String aviso = ponte.recusaPorBloqueio();
             if (aviso != null) return aviso;
@@ -467,7 +474,8 @@ public final class AgenteTela {
         t.setDaemon(true);
         t.start();
         while (t.isAlive()) {
-            if (pararPedido) return null;
+            // mandou parar ou passou do prazo: fecha a conexão do modelo (senão o pedido segue ocupando a Luna ou o celular)
+            if (pararPedido || System.currentTimeMillis() > prazoAte) { Conversa.cancelar(t); return null; }
             try { t.join(80); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         }
         return caixa[0];

@@ -239,6 +239,31 @@ public final class Conversa {
         public boolean tentar(List<JSONObject> m, int max, double t, Pedacos s) { return LlmLocal.tentar(m, max, t, s); }
     };
 
+    // ---------------------------------------------------------------- cancelar
+    /** A conexão aberta agora por cada thread (a da API ou a do celular). Chave fraca: thread que acabou sai sozinha. */
+    private static final java.util.Map<Thread, HttpURLConnection> ABERTAS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    static void abriu(HttpURLConnection c) { ABERTAS.put(Thread.currentThread(), c); }
+
+    static void fechou(HttpURLConnection c) { ABERTAS.remove(Thread.currentThread(), c); }
+
+    /** Quem esperava desistiu (45 s sem resposta, fala cortada, "para" ou prazo do agente): fecha a conexão daquela thread
+     *  e a marca como interrompida. Assim a Luna ou o modelo do celular não ficam presos num pedido que ninguém vai ouvir,
+     *  e a falha do fechamento não conta como a API fora do ar. */
+    public static void cancelar(Thread t) {
+        if (t == null) return;
+        t.interrupt();
+        HttpURLConnection c = ABERTAS.remove(t);
+        if (c != null) try { c.disconnect(); } catch (RuntimeException e) { /* já fechada */ }
+    }
+
+    /** A thread atual foi cancelada? */
+    static boolean cancelada() { return Thread.currentThread().isInterrupted(); }
+
+    /** Log do Android (fora do celular, nos testes, vai para a saída de erro). */
+    static void log(String m) { try { android.util.Log.i("Conversa", m); } catch (Throwable t) { System.err.println("Conversa: " + m); } }
+
     /** Relógio da queda (os testes avançam). */
     static java.util.function.LongSupplier relogio = System::currentTimeMillis;
 
@@ -261,7 +286,7 @@ public final class Conversa {
             String sis = out.get(0).optString("content");
             int fica = Math.max(800, sis.length() - (total - limite)), fim = Math.min(700, fica / 2);
             if (fica < sis.length()) {
-                String novo = sis.substring(0, fica - fim) + "\n" + sis.substring(sis.length() - fim);
+                String novo = sis.substring(0, fica - fim - 1) + "\n" + sis.substring(sis.length() - fim);
                 total += novo.length() - sis.length();
                 out.set(0, msg("system", novo));
             }
@@ -327,7 +352,7 @@ public final class Conversa {
     /** Pular a API agora: ela caiu há pouco e o modelo do celular pode responder no lugar. */
     static boolean pularApi(Provedor api) {
         if (!QUEDA.ativa(api.url, relogio.getAsLong()) || !celular.disponivel()) return false;
-        android.util.Log.i("Conversa", "API " + api.rotulo() + " fora do ar há pouco: direto ao modelo do celular");
+        log("API " + api.rotulo() + " fora do ar há pouco: direto ao modelo do celular");
         return true;
     }
 
@@ -357,17 +382,19 @@ public final class Conversa {
         boolean pulou = querApi && pularApi(api);
         if (querApi && !pulou) {
             String falha = api.conversar(mensagens, 1024, 0.7, saida);
+            if (falha != null && cancelada()) return;  // ninguém espera mais: nem anota queda nem vai ao celular
             anotar(api, falha);
             if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
             if (Provedor.ehParcial(falha)) {  // o texto já saiu pela metade: não troca de modelo (repetiria) e avisa que está cortado
                 ultimo = "api:" + api.rotulo();
-                android.util.Log.w("Conversa", "API " + api.rotulo() + ": " + falha);
+                log("API " + api.rotulo() + ": " + falha);
                 saida.pedaco(" (resposta incompleta)");
                 return;
             }
             falhaApi = falha;
             erroApi = "Erro da API " + api.rotulo() + ": " + falha;
         }
+        if (cancelada()) return;
         if (celular.disponivel()) {
             ultimo = "1_5b";
             // o aviso sai junto do primeiro pedaço do celular (se ele também falhar, não diz que vai por ele)
@@ -401,6 +428,7 @@ public final class Conversa {
         StringBuilder sb = new StringBuilder();
         if (api.pronto() && !pularApi(api)) {
             String falha = api.conversar(mensagens, maxTokens, 0.3, sb::append);
+            if (falha != null && cancelada()) return null;
             anotar(api, falha);
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             sb.setLength(0);
@@ -408,6 +436,30 @@ public final class Conversa {
         if (celular.disponivel() && celular.tentar(caberNoCelular(mensagens, maxTokens), maxTokens, 0.3, sb::append) && sb.toString().trim().length() > 0)
             return sb.toString().trim();
         return null;
+    }
+
+    /** Quanto um pedido de fundo (lembranças, resumo) espera a API ficar livre antes de desistir. */
+    static final long FUNDO_ESPERA_MS = 30_000L;
+
+    /** Pedido de fundo (guardar lembranças, resumir o histórico): nunca disputa a API com a conversa ou o agente de
+     *  tela. Espera não haver outro pedido no ar (até {@link #FUNDO_ESPERA_MS}); com a API fora do ar ou no limite, não
+     *  pede nada (nem ao celular, que tem uma vaga só e é da conversa). null se não pediu ou não deu. */
+    public static String completarDeFundo(List<JSONObject> mensagens, int maxTokens) {
+        if (apiTeste != null) return apiTeste.apply(mensagens);
+        if (Armazem.contexto() == null) return null;
+        Provedor api = Provedor.de(prefs());
+        if (!api.pronto()) return null;
+        long fim = System.currentTimeMillis() + FUNDO_ESPERA_MS;
+        while (Provedor.EM_VOO.get() > 0) {
+            if (System.currentTimeMillis() > fim) return null;
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        }
+        if (QUEDA.ativa(api.url, relogio.getAsLong())) return null;
+        StringBuilder sb = new StringBuilder();
+        String falha = api.conversar(mensagens, maxTokens, 0.3, sb::append);
+        if (falha != null && cancelada()) return null;
+        anotar(api, falha);
+        return falha == null && sb.toString().trim().length() > 0 ? sb.toString().trim() : null;
     }
 
     /** Espera máxima (s) que o agente de tela aceita quando a API pede um tempo (HTTP 429); mais que isso, desiste. */
@@ -419,10 +471,11 @@ public final class Conversa {
         for (int tentativa = 0; tentativa < 2; tentativa++) {
             StringBuilder sb = new StringBuilder();
             String falha = api.conversar(mensagens, 400, temperatura, sb::append);
+            if (falha != null && cancelada()) return null;
             if (falha == null || !falha.startsWith("HTTP 429")) anotar(api, falha);  // 429 aqui: ela espera e tenta de novo
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             int espera = Provedor.segundosDeEspera(falha);
-            android.util.Log.w("Conversa", "agente: API " + api.rotulo() + ": " + Texto.cortar(String.valueOf(falha), 120));
+            log("agente: API " + api.rotulo() + ": " + Texto.cortar(String.valueOf(falha), 120));
             if (espera <= 0 || espera > ESPERA_429_MAX || tentativa == 1) { if (espera > 0) anotar(api, falha); return null; }
             try { Thread.sleep(espera * 1000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         }
