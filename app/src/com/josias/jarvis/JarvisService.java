@@ -482,6 +482,7 @@ public class JarvisService extends Service {
             try {
                 bloqueado = km.isKeyguardLocked() || !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
                 reconciliar();
+                vigiarEscuta();
                 if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
                     avisouPalavra = true;
                     toast("Palavra '" + Identidade.nome() + "' indisponível");
@@ -493,6 +494,20 @@ public class JarvisService extends Service {
             ui.postDelayed(this, 1000);
         }
     };
+
+    // vigia da escuta: se o microfone caiu (ligação, outro app, erro de leitura) ou o iniciar() falhou, a palavra ficava
+    // morta até algum evento religar; agora o ciclo tenta de novo, com espera crescente (2, 4, 8... até 30 s)
+    private int escutaFalhas = 0;
+    private long escutaProxima = 0;
+
+    private void vigiarEscuta() {
+        PalavraAtivacao p = palavra;
+        if (p == null || p.escutando()) { escutaFalhas = 0; return; }
+        long agora = SystemClock.elapsedRealtime();
+        if (agora < escutaProxima) return;
+        tentarEscuta();
+        escutaProxima = agora + PalavraAtivacao.esperaReligar(escutaFalhas);
+    }
 
     private void consultarPrimeiroPlano() {
         long agora = System.currentTimeMillis();
@@ -1540,8 +1555,8 @@ public class JarvisService extends Service {
         if (!palavra.escutando()) {
             boolean ok = palavra.iniciar();
             Log.i(TAG, ok ? "escuta da palavra ligada" : "escuta da palavra NÃO iniciou (microfone)");
-            if (!ok) anotarDiag("o microfone NÃO abriu (permissão, ou outro app usando)");
-            else if (!escutaAnotada) { escutaAnotada = true; anotarDiag("ouvindo \"" + Identidade.nome() + "\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
+            if (!ok) { escutaFalhas++; anotarDiag("o microfone NÃO abriu (permissão, ou outro app usando)"); }
+            else if (!escutaAnotada) { escutaFalhas = 0; escutaAnotada = true; anotarDiag("ouvindo \"" + Identidade.nome() + "\"" + (palavra.numModelos() == 0 ? " (sem gravação: não vai disparar)" : "")); }
         }
     }
 
