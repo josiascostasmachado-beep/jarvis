@@ -34,7 +34,7 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [ ] B3 `mostrarJanela` repete `addView` com exceção a cada 1 s sem permissão de sobreposição.
 
 ### Permissões
-- [ ] P1 `ConfiguracaoActivity`: sem `onRequestPermissionsResult` (depois de conceder, o serviço não liga); microfone e sobreposição pedidos ao mesmo tempo.
+- [x] P1 `ConfiguracaoActivity`: sem `onRequestPermissionsResult` (depois de conceder, o serviço não liga); microfone e sobreposição pedidos ao mesmo tempo.
 - [ ] P2 Aviso "toque para ligar" depois do boot engolido sem `POST_NOTIFICATIONS`; avisar na tela.
 - [ ] P3 Alarme depende só da notificação (canal silenciado, sem permissão, sem tela cheia = não toca); tocar som por `Ringtone` USAGE_ALARM de reserva.
 - [x] P4 `InicioReceiver` com `exported="true"` desnecessário.
