@@ -426,7 +426,7 @@ public final class Cerebro {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
                 // ordem do Claude: ela sabe de quem é e que "aqui" é a conversa com o Claude, para onde a resposta vai
                 String pergunta = CANAL_CLAUDE.equals(canal) ? OrdensClaude.comContexto(texto) : texto;
-                String pedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
+                String pedida = Conversa.stream(pergunta, complexa, aviso, f::add);
                 if (geracaoConversa.get() == minhaGeracao) telaPedida = pedida;
                 f.fim();
             } catch (Throwable t) {
