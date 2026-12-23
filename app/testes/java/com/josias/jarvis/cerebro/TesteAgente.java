@@ -69,7 +69,7 @@ public class TesteAgente {
     }
 
     /** Modelo roteirizado: devolve as respostas em ordem e guarda o que recebeu. */
-    static final class Roteiro implements AgenteTela.Modelo {
+    static class Roteiro implements AgenteTela.Modelo {
         final LinkedList<String> respostas = new LinkedList<>();
         final List<String> recebido = new ArrayList<>();
         final List<String> imagens = new ArrayList<>();
@@ -101,8 +101,56 @@ public class TesteAgente {
         laco();
         novidades();
         cicloDaBusca();
+        ouvirNoMeio();
         System.out.println(falhas == 0 ? "TUDO CERTO" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
+    }
+
+    // ------------------------------------------------------------------ ouvir enquanto age (pedido do Jorge, 22/12)
+    static void ouvirNoMeio() {
+        // ele corrige no meio: a ação que o modelo escolheu antes da instrução não é feita, e a instrução vai no próximo passo
+        Celular cel = celularML(); cel.atual = "ml"; cel.pacote = "com.mercadolibre"; Amb amb = new Amb();
+        Roteiro m = new Roteiro() {
+            int n;
+            @Override public String responder(String sistema, String usuario, String imagem) {
+                String r = super.responder(sistema, usuario, imagem);
+                if (++n == 1) AgenteTela.instruir("não, clica no Carrinho");
+                return r;
+            }
+        };
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar\",\"indice\":1}", "{\"acao\":\"concluir\",\"resposta\":\"ok\"}"));
+        Cerebro cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
+        String r = cb.processar("abre o Mercado Livre e procura algo");
+        confere(cel.feito.isEmpty(), "a ação de antes da instrução não é feita: " + cel.feito);
+        confere(m.recebido.size() == 2 && m.recebido.get(1).contains("O USUÁRIO FALOU DURANTE O TRABALHO") && m.recebido.get(1).contains("não, clica no Carrinho"),
+                "a instrução dele vai para o próximo passo");
+        confere(AgenteTela.SISTEMA.contains("O USUÁRIO FALOU DURANTE O TRABALHO"), "o prompt manda seguir o que ele disse no meio");
+
+        // ele chamou pelo nome: segura o toque até ouvir; sem instrução, segue de onde estava
+        cel = celularML(); cel.atual = "ml"; cel.pacote = "com.mercadolibre"; amb = new Amb();
+        final long[] tocouEm = {0};
+        Roteiro m2 = new Roteiro() {
+            int n;
+            @Override public String responder(String sistema, String usuario, String imagem) {
+                String r2 = super.responder(sistema, usuario, imagem);
+                if (++n == 1) AgenteTela.segurar(300);
+                return r2;
+            }
+        };
+        m2.respostas.addAll(Arrays.asList("{\"acao\":\"tocar\",\"indice\":1}", "{\"acao\":\"tocar\",\"indice\":1}", "{\"acao\":\"concluir\",\"resposta\":\"ok\"}"));
+        cb = new Cerebro(amb, cel, null, m2); cb.agente().ritmoPct = 0;
+        long t0 = System.currentTimeMillis();
+        cb.processar("abre o Mercado Livre e procura algo");
+        confere(cel.feito.size() == 1 && System.currentTimeMillis() - t0 >= 280, "chamou pelo nome: esperou ele e depois tocou uma vez só: " + cel.feito);
+
+        // parar, esperar
+        for (String f : new String[]{"Safira, cancela", "Safira cancela isso", "não, para", "para tudo Safira", "cancela", "chega", "esquece"})
+            confere(Cerebro.ehParar(f), "\"" + f + "\" para o agente");
+        for (String f : new String[]{"para de tocar a música", "não, clica no outro", "abre o chrome", "volta uma tela"})
+            confere(!Cerebro.ehParar(f), "\"" + f + "\" não para o agente");
+        for (String f : new String[]{"espera", "Safira, calma", "pera aí", "não, espera"})
+            confere(AgenteTela.ehEspera(f), "\"" + f + "\" segura o agente");
+        confere(!AgenteTela.ehEspera("espera o vídeo carregar e clica em play"), "instrução com espera não é só esperar");
     }
 
     // ------------------------------------------------------------------ resumo da árvore

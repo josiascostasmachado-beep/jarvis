@@ -10,6 +10,93 @@ public class TesteIntencao {
 
     static final String CONVERSA = "modelo:1_5b";
 
+    /** Print de 22/12, 17:47 a 18:11: as falas reais dele depois de ela oferecer, que ficavam em loop de "quer que eu faça?";
+     *  "digita isso" que digitou as palavras "isso..."; "Cláudio Duarte" virando contato; e "me avisa quando chegar
+     *  notificação do Claude". */
+    static void print2212() {
+        long agora = 1_800_000_000_000L, min = 60_000L;
+        String[][] ofertas = {
+                {"Ah, agora entendi: é no aplicativo Claude, aba Jarvis for Android. Quer que eu faça isso agora no celular? É só dizer \"pode\".", "por favor pode dar sequência"},
+                {"Você quer que eu continue no aplicativo Claude, entre no Cloud e abra a aba Jarvis for Android?", "exatamente isso pode fazer isso"},
+                {"Ah, certo. Quer que eu siga até Cloud > Jarvis for Android por lá?", "sim pode ir"},
+                {"Você quer que eu apague o texto que está na barra de mensagens?", "o que que foi que eu disse foi isso então que só faz"},
+                {"Você perguntou se eu ia apagar o que está na barra; quer que eu apague o texto dela?", "eu quero"},
+                {"Você quer que eu apague o texto que está na barra de mensagem?", "eu quero isso"},
+                {"Josias, você quer que eu apague agora o texto da barra de mensagem?", "eu quero que tu Apague a desgraça do texto que está na porra da barra de mensagem"},
+                {"Ah, você quis dizer pra eu digitar literalmente o texto das alterações na barra de mensagem? Quer que eu faça isso agora?", "tu vai apagar o que tá na barra de mensagens agora"},
+        };
+        for (String[] o : ofertas) {
+            java.util.List<Memoria.Troca> h = new java.util.ArrayList<>();
+            h.add(new Memoria.Troca("antes", o[0], agora - min, "api:Luna"));
+            confere(Oferta.confirma(o[1], h, agora), "depois da oferta, \"" + o[1] + "\" faz");
+        }
+        String[][] naoFaz = {
+                {"Quer que eu apague o texto da barra?", "não sua filha eu já tô aqui com aberto eu só tô fazendo requisição por mensagem"},
+                {"Quer que eu apague o texto da barra?", "perfeito muito obrigado"},
+                {"Quer que eu abra o Claude agora?", "Por que no emulador?"},
+                {"Quer que eu abra o Claude agora?", "gosto de tudo nele, a série é linda"},
+        };
+        for (String[] o : naoFaz) {
+            java.util.List<Memoria.Troca> h = new java.util.ArrayList<>();
+            h.add(new Memoria.Troca("antes", o[0], agora - min, "api:Luna"));
+            confere(!Oferta.confirma(o[1], h, agora), "depois da oferta, \"" + o[1] + "\" não faz");
+        }
+        confere("apague o texto que está na barra de mensagens".equals(Oferta.pedidoDaOferta("Você quer que eu apague o texto que está na barra de mensagens?")),
+                "o pedido sai da pergunta dela");
+        confere(Oferta.pedidoDaOferta("Quer que eu faça isso agora no celular? É só dizer \"pode\".") == null, "\"faça isso\" não diz o quê");
+        java.util.List<Memoria.Troca> apaga = new java.util.ArrayList<>();
+        apaga.add(new Memoria.Troca("tu vai apagar?", "Josias, você quer que eu apague agora o texto da barra de mensagem?", agora - min, "api:Luna"));
+        confere("apague agora o texto da barra de mensagem".equals(Oferta.acaoAceita("eu quero isso", apaga, agora)), "\"eu quero isso\" faz o que ela ofereceu");
+        confere(Router.pedeAcao("eu quero que tu Apague a desgraça do texto que está na porra da barra de mensagem"), "\"quero que tu apague\" é pedido");
+
+        // "digita isso aqui pra mim": o texto que ela escreveu, não as palavras "isso aqui pra mim"
+        for (String f : new String[]{"digita isso aqui pra mim", "digita isso na barra de mensagens por favor", "escreve o texto que você fez",
+                "digita literalmente essas palavras", "cola essa mensagem aí"}) {
+            Router.Rota r = Router.classificar(f);
+            confere("acao:tela".equals(r.nome) && "digitar".equals(r.parametros.get("op")) && "1".equals(r.parametros.get("anterior")),
+                    "\"" + f + "\" digita o texto dela: " + r.nome + " " + r.parametros);
+        }
+        Router.Rota bomDia = Router.classificar("digita Bom dia, Maria!");
+        confere(!bomDia.parametros.containsKey("anterior") && "Bom dia, Maria".equals(bomDia.parametros.get("texto")), "\"digita Bom dia\" continua digitando o que ele disse");
+        java.util.List<String> resp = java.util.Arrays.asList("Oi, Josias.",
+                "Tá, entendi. Manda isso: \u201cClaude, analise o projeto Jarvis for Android e implemente o recebimento de notificações futuras.\u201d",
+                "Ah, porra, entendi.");
+        confere("Claude, analise o projeto Jarvis for Android e implemente o recebimento de notificações futuras.".equals(Oferta.textoParaDigitar(resp)),
+                "acha o texto entre aspas que ela escreveu antes");
+        confere("Oi pessoal, chego às 8 hoje".equals(Oferta.textoParaDigitar(java.util.Arrays.asList("A mensagem: Oi pessoal, chego às 8 hoje"))),
+                "acha o texto depois de \"A mensagem:\"");
+        confere(Oferta.textoParaDigitar(java.util.Arrays.asList("Boa noite, Josias.")) == null, "sem texto, não inventa");
+
+        // "Claude" na fala
+        confere(Transcricao.nomeDoClaude("manda uma mensagem para o Cláudio Duarte").equals("manda uma mensagem para o Claude Duet"), "Cláudio Duarte vira Claude Duet");
+        confere(Transcricao.nomeDoClaude("entra no cloud e vai na aba").equals("entra no Claude e vai na aba"), "Cloud vira Claude");
+        confere(Transcricao.nomeDoClaude("o link do cloud.amformaturas.net").contains("cloud.amformaturas.net"), "endereço com cloud fica");
+        confere("com.anthropic.claude".equals(Ponte.MAPA_APPS.get("claude")), "abrir o Claude acha o app");
+
+        // "me avisa quando chegar notificação do Claude": avisa uma vez, no aviso automático
+        try { Avisos.arquivoTeste = java.io.File.createTempFile("avisos", ".json"); Avisos.arquivoTeste.delete(); }
+        catch (java.io.IOException e) { throw new RuntimeException(e); }
+        for (String f : new String[]{"me avisa quando chegar notificação do Claude avisando que saiu o APK novo",
+                "assim que sair a notificação nova do Claude Duet me avisa", "Safira, me avisa quando chegar uma mensagem do Pedro"}) {
+            Router.Rota r = Router.classificar(f);
+            confere("acao:avisos".equals(r.nome) && "esperar".equals(r.parametros.get("op")), "\"" + f + "\" -> " + r.nome + " " + r.parametros);
+        }
+        long t0 = System.currentTimeMillis();
+        java.util.Map<String, String> par = new java.util.HashMap<>();
+        par.put("op", "esperar"); par.put("nome", Router.classificar("assim que sair a notificação nova do Claude Duet me avisa").parametros.get("nome"));
+        String resposta = Avisos.responder(par, t0);
+        confere(resposta.startsWith("Combinado: assim que chegar notificação de Claude duet"), "confirma a espera: " + resposta);
+        org.json.JSONObject item = new org.json.JSONObject();
+        try { item.put("fonte", "notificacao").put("app", "com.anthropic.claude").put("app_nome", "Claude").put("conversa", "Claude")
+                .put("remetente", "").put("texto", "Saiu o APK novo do Jarvis").put("quando", t0); }
+        catch (org.json.JSONException e) { throw new RuntimeException(e); }
+        Avisos.Candidato c = Avisos.classificar(item, t0);
+        confere(c.nivel == Avisos.Nivel.ALTA && Avisos.MOTIVO_ESPERA.equals(c.motivo), "a notificação do Claude vira aviso: " + c.nivel + " " + c.motivo);
+        Avisos.tirarEspera(item, t0);  // o que Avisos.chegou faz quando avisa
+        confere(Avisos.esperaQueCasa(Avisos.config(), item, t0 + 1000) == null, "avisa uma vez só");
+        Avisos.arquivoTeste = null;
+    }
+
     /** Caso real (22/12): ela ofereceu abrir a playlist e "por favor pode fazer isso" não contava como pedido; e dizia
      *  "Vou abrir..." e logo depois "Não mexi no celular". */
     static void oferta() {
@@ -137,6 +224,7 @@ public class TesteIntencao {
                 "o prompt só pede [tela:] com pedido claro");
 
         oferta();
+        print2212();
 
         System.out.println(falhas == 0 ? "TesteIntencao: tudo certo" : "TesteIntencao: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
