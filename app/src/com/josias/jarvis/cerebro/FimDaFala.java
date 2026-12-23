@@ -70,7 +70,7 @@ public final class FimDaFala {
      *  segundos) e para não contar barulho curto como "voltou a falar". Sem eventos de volume, não decide nada. */
     public static final class Medidor {
         /** Silêncio depois da fala que fecha o pedido; mais se a frase parece cortada no meio. */
-        public static final long SILENCIO_FIM_MS = 900, SILENCIO_FIM_INCOMPLETA_MS = 1800;
+        public static final long SILENCIO_FIM_MS = 1300, SILENCIO_FIM_INCOMPLETA_MS = 2300;  // 0,9 s cortava pausa de pensar
         /** Voz contínua mínima para contar como fala (e não estalo ou barulho). */
         public static final long VOZ_MIN_MS = 250;
         private float piso = Float.NaN;

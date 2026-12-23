@@ -39,6 +39,8 @@ public final class Ponte {
         MAPA_APPS.put("tiktok", "com.zhiliaoapp.musically");
         MAPA_APPS.put("mercado livre", "com.mercadolibre");
         MAPA_APPS.put("shopee", "com.shopee.br");
+        MAPA_APPS.put("claude", "com.anthropic.claude");
+        MAPA_APPS.put("claude duet", "com.anthropic.claude");
     }
 
     static final String TELA_CARREGANDO = "Inicializando o aplicativo Netflix";
@@ -580,7 +582,9 @@ public final class Ponte {
     public String digitarPorVoz(String texto) {
         String aviso = podeMexerNaTela();
         if (aviso != null) return aviso;
-        return c.digitar(texto) ? "Pronto, digitei. Não enviei nada." : "Não achei um campo de texto aberto para digitar.";
+        // diz o que digitou, para ela (e o histórico) saberem de verdade o que foi parar no campo
+        return c.digitar(texto) ? "Pronto, digitei \u201c" + Texto.cortar(texto.replaceAll("\\s+", " ").trim(), 60) + "\u201d. Não enviei nada."
+                : "Não achei um campo de texto aberto para digitar.";
     }
 
     /** Fala os textos da tela, sem repetir, até {@code max}. */

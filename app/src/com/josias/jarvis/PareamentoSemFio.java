@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
 public final class PareamentoSemFio {
     private static final String TAG = "JarvisAdb";
     private static final String CANAL = "jarvis_pareamento";
-    private static final int NOTIF = 31;
+    private static final int NOTIF = 32;  // 31 é a notificação da atualização
     private static final long ESPERA_MS = 4 * 60 * 1000;
     private static final Pattern CODIGO = Pattern.compile("^\\s*(\\d{6})\\s*$");
     private static final Pattern IP_PORTA = Pattern.compile("(\\d{1,3}(?:\\.\\d{1,3}){3}):(\\d{2,5})");
