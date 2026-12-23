@@ -76,6 +76,18 @@ public class TesteProvedor {
         rota(s, "/exigente/chat/completions", 200, "application/json", "{\"choices\":[{\"message\":{\"content\":\"sem extras\"}}]}", true);
         rota(s, "/erro/chat/completions", 200, "application/json", "{\"error\":{\"message\":\"modelo nao existe\"}}", false);
         rota(s, "/proibido/chat/completions", 401, "application/json", "{\"error\":\"chave ruim\"}", false);
+        java.util.concurrent.atomic.AtomicInteger visitouAlvo = new java.util.concurrent.atomic.AtomicInteger();
+        s.createContext("/redir/chat/completions", h -> {
+            h.getRequestBody().readAllBytes();
+            h.getResponseHeaders().add("Location", "/alvo/chat/completions");
+            h.sendResponseHeaders(307, -1); h.close();
+        });
+        s.createContext("/alvo/chat/completions", h -> {
+            visitouAlvo.incrementAndGet(); h.getRequestBody().readAllBytes();
+            byte[] b = "{\"choices\":[{\"message\":{\"content\":\"alvo\"}}]}".getBytes(StandardCharsets.UTF_8);
+            h.getResponseHeaders().add("Content-Type", "application/json"); h.sendResponseHeaders(200, b.length);
+            try (OutputStream o = h.getResponseBody()) { o.write(b); }
+        });
         s.start();
         String base = "http://127.0.0.1:" + s.getAddress().getPort();
 
@@ -115,6 +127,12 @@ public class TesteProvedor {
         confere("k".equals(ultimoCabecalho.get("x-api-key")) && "2023-06-01".equals(ultimoCabecalho.get("anthropic-version")), "x-api-key");
         confere(pergunta(new Provedor("", base + "/texto", "m", "", "", "", "")).equals("so texto"), "texto puro");
         confere(pergunta(new Provedor("", base + "/exigente", "m", "", "", "", "")).equals("sem extras"), "tenta de novo sem max_tokens");
+        String redir = pergunta(new Provedor("", base + "/redir", "m", "segredo123", "", "", ""));
+        confere(redir.startsWith("ERRO") && redir.contains("redirecionou") && visitouAlvo.get() == 0 && !redir.contains("segredo123"),
+                "redirecionamento: não segue (a chave não vai para outro endereço): " + redir);
+        confere(Provedor.semChave("falhou https://x/v1?key=ab%2Bc&z=1", "ab+c").equals("falhou https://x/v1?key=***&z=1")
+                && Provedor.semChave("sem chave aqui", "").equals("sem chave aqui") && Provedor.semChave(null, "k") == null,
+                "chave sai da mensagem de erro (como veio e codificada na URL)");
         String r = pergunta(new Provedor("", base + "/erro", "m", "", "", "", ""));
         confere(r.startsWith("ERRO") && r.contains("modelo nao existe"), "erro do provedor vira mensagem: " + r);
         // a conexão cai no meio do streaming: servidor cru que manda um pedaço (chunked) e fecha sem terminar
