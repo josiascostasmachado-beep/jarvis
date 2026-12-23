@@ -90,7 +90,7 @@ public final class Guia {
         l.add(cerebro(e));
 
         l.add(new Item(NOTIFICACOES, rec, "Notificações do Jarvis", e.notificacoes,
-                e.notificacoes ? "Liberadas." : "Precisa delas para os avisos e o código do desbloqueio por voz.", "Liberar"));
+                e.notificacoes ? "Liberadas." : "Precisa delas para os avisos, o \"toque para ligar\" depois de reiniciar e o código do desbloqueio por voz.", "Liberar"));
         l.add(new Item(ALARME_EXATO, rec, "Alarmes na hora exata", e.alarmeExato,
                 e.alarmeExato ? "Lembretes e alarmes tocam na hora certa." : "Sem isso o Android pode atrasar os lembretes e alarmes alguns minutos.", "Abrir"));
         l.add(new Item(TELA_CHEIA, rec, "Alarme em tela cheia", e.telaCheia,
