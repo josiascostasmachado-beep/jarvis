@@ -51,15 +51,26 @@ public class VigiaJob extends JobService {
         if (a == Acao.NADA) return false;
         Log.i(TAG, "o Jarvis devia estar ligado e não está: " + a);
         if (a == Acao.AVISAR) { avisar(app); return false; }
+        final boolean jaRestaurando = DepuracaoSemFio.restaurando();  // outra restauração em curso: o callback abaixo roda na hora, sem esperar
         DepuracaoSemFio.restaurar(app, () -> {
             boolean ok = JarvisService.instancia != null
                     || (DepuracaoSemFio.temShell(app) && DepuracaoSemFio.iniciarServico(app));
             Log.i(TAG, "religar pelo shell: " + ok);
-            if (ok) ((android.app.NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).cancel(InicioReceiver.NOTIF_LIGAR);
-            else avisar(app);
-            jobFinished(p, false);
+            Resultado r = depoisDeRestaurar(ok, jaRestaurando);
+            if (r == Resultado.RELIGOU) ((android.app.NotificationManager) app.getSystemService(NOTIFICATION_SERVICE)).cancel(InicioReceiver.NOTIF_LIGAR);
+            else if (r == Resultado.AVISAR) avisar(app);
+            jobFinished(p, r == Resultado.TENTAR_DE_NOVO);  // true: o Android refaz o job depois, sem aviso falso
         });
         return true;
+    }
+
+    enum Resultado { RELIGOU, AVISAR, TENTAR_DE_NOVO }
+
+    /** Religou: tira o aviso. Não religou: se havia outra restauração em andamento o shell ainda não estava pronto, então
+     *  tenta de novo mais tarde (e não avisa à toa); senão avisa para tocar. */
+    static Resultado depoisDeRestaurar(boolean religou, boolean jaRestaurando) {
+        if (religou) return Resultado.RELIGOU;
+        return jaRestaurando ? Resultado.TENTAR_DE_NOVO : Resultado.AVISAR;
     }
 
     static final long AVISO_DE_NOVO_MS = 2 * 60 * 60 * 1000L;

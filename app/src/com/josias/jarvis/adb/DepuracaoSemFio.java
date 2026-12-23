@@ -225,6 +225,9 @@ public final class DepuracaoSemFio {
 
     /** Depois de reiniciar ou reconectar no Wi-Fi: liga a depuração sem fio, conecta e põe o Jarvis em ordem
      *  (permissões, acessibilidade, notificações, serviço). Roda em segundo plano; chamar de novo enquanto roda não faz nada. */
+    /** Já tem uma restauração em andamento (outro pedido não espera por ela: o callback dele roda na hora). */
+    public static boolean restaurando() { return restaurando; }
+
     public static void restaurar(final Context ctx, final Runnable fim) {
         final Context app = ctx.getApplicationContext();
         // o callback pode chamar shell/rede (temShell, iniciarServico): nunca na thread de quem pediu (os jobs rodam na principal)
