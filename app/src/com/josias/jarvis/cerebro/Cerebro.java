@@ -50,7 +50,7 @@ public final class Cerebro {
     private static final java.util.Set<String> PERMITIDAS_BLOQUEADO = new java.util.HashSet<>(java.util.Arrays.asList(
             "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima", "acao:avisos"));
 
-    public static final int SEGUIR_MAX = 5;
+    public static final int SEGUIR_MAX = 40;  // a conversa segue enquanto ele responder (eram 5 falas e ela parava de ouvir no meio)
     public static final int SEGUIR_ESPERA_S = 15;
 
     public final ReentrantLock ocupado = new ReentrantLock();  // um atendimento por vez
@@ -80,7 +80,8 @@ public final class Cerebro {
 
     /** "Jarvis, para": a fala é só um pedido para parar (e não outro comando)? */
     private static final Pattern PARAR_AGENTE = Pattern.compile(
-            "^(?:" + NOMES + "\\s+)?(?:para|pare|parar|chega|cancela|cancele|stop|interrompe|interrompa|aborta|pode parar)(?:\\s+(?:tudo|isso|agora|ai|ja|por favor))*$");
+            "^(?:" + NOMES + "\\s+)?(?:(?:nao|ei|opa|ja|chega)\\s+)?(?:" + NOMES + "\\s+)?(?:para|pare|parar|chega|cancela|cancele|cancelar|stop|interrompe|interrompa|aborta|pode parar|deixa|deixa pra la|esquece)"
+            + "(?:\\s+(?:tudo|isso|agora|ai|ja|por favor|com isso|de mexer|de fazer isso|" + NOMES + "))*$");
 
     public static boolean ehParar(String fala) { return PARAR_AGENTE.matcher(Texto.normalizar(fala == null ? "" : fala)).find(); }
 
@@ -203,14 +204,20 @@ public final class Cerebro {
         Router.Rota rota = Router.classificar(texto);
         if (rota.nome.startsWith("acao:")) return lembrar(texto, rota.nome, executarAcao(rota, texto));
         long agora = System.currentTimeMillis();
-        boolean podeAgir = marcaValida(origem, texto);
-        // o "pode" dele logo depois da oferta dela: vale a ação oferecida, mesmo se a conversa não marcar de novo
-        String oferecida = Oferta.ehConfirmacao(texto) ? Oferta.pendente(agora) : null;
-        String resposta = conversar(texto, rota.complexa, podeAgir ? Oferta.AVISO_COM_ACAO : Oferta.AVISO_SEM_ACAO);
+        // o sim dele logo depois da oferta dela: vale a ação oferecida, mesmo se a conversa não marcar de novo
+        boolean aceitou = Oferta.confirmaAgora(texto);
+        String oferecida = aceitou ? Oferta.acaoAceitaAgora(texto) : null;
+        boolean podeAgir = aceitou || marcaValida(origem, texto);
+        String resposta = conversar(texto, rota.complexa,
+                aceitou ? Oferta.AVISO_ACEITOU : podeAgir ? Oferta.AVISO_COM_ACAO : Oferta.AVISO_SEM_ACAO);
         if (resposta == null) return AVISO_DEMOROU;
         String tela = telaPedida;
         telaPedida = null;
-        if (tela == null && oferecida != null) tela = oferecida;
+        if (tela == null && oferecida != null) {
+            tela = oferecida;
+            // ela perguntou de novo em vez de fazer: não fica a pergunta repetida no histórico
+            if (Oferta.falaDeAcao(resposta) && resposta.contains("?")) resposta = "Tá, fazendo.";
+        }
         if (tela != null && podeAgir) Oferta.limpar();
         else if (!Oferta.ehConfirmacao(texto)) Oferta.limpar();
         if (tela != null) {
@@ -315,7 +322,14 @@ public final class Cerebro {
             case "rolar": r = ponte.rolarPorVoz(par.get("direcao")); passo = Caminhos.simples(Acao.ROLAR, par.get("direcao")); break;
             case "voltar": r = ponte.voltarPorVoz(); passo = Caminhos.simples(Acao.VOLTAR, null); break;
             case "inicio": r = ponte.inicioPorVoz(); passo = Caminhos.simples(Acao.INICIO, null); break;
-            case "digitar": r = ponte.digitarPorVoz(par.get("texto")); passo = Caminhos.digitacao(t, par.get("texto"), null, false); break;
+            case "digitar": {
+                String txt = par.get("texto");
+                if (par.containsKey("anterior")) {  // "digita isso": o texto que ela escreveu antes na conversa
+                    txt = Oferta.textoParaDigitar(Oferta.respostasRecentes());
+                    if (txt == null) return "Não achei o texto que era pra digitar. Me diz o que digitar.";
+                }
+                r = ponte.digitarPorVoz(txt); passo = Caminhos.digitacao(t, txt, null, false); break;
+            }
             case "ler": return ponte.lerTelaPorVoz(12);
             default: return "Não entendi o comando de tela.";
         }
@@ -407,19 +421,23 @@ public final class Cerebro {
      *  em 45 s desiste e devolve null. */
     /** O pedido da marca [tela:...] da última conversa: ela disse que ia mexer no celular. */
     private volatile String telaPedida;
+    /** Número da conversa em andamento: a thread de uma conversa abandonada (45 s ou fala cortada) não pode gravar o pedido de tela dela na conversa nova. */
+    private final java.util.concurrent.atomic.AtomicInteger geracaoConversa = new java.util.concurrent.atomic.AtomicInteger();
 
     private String conversar(String texto, boolean complexa) { return conversar(texto, complexa, null); }
 
     /** {@code aviso}: diz a ela se esta mensagem pode virar ação no celular (vai junto da mensagem, não fica no histórico). */
     private String conversar(String texto, boolean complexa, String aviso) {
         telaPedida = null;
+        final int minhaGeracao = geracaoConversa.incrementAndGet();
         BlockingQueue<Object> fila = new LinkedBlockingQueue<>();
         Thread gerador = new Thread(() -> {
             try {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
                 // ordem do Claude: ela sabe de quem é e que "aqui" é a conversa com o Claude, para onde a resposta vai
                 String pergunta = CANAL_CLAUDE.equals(canal) ? OrdensClaude.comContexto(texto) : texto;
-                telaPedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
+                String pedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
+                if (geracaoConversa.get() == minhaGeracao) telaPedida = pedida;
                 f.fim();
             } catch (Throwable t) {
                 Log.w(TAG, "conversa: " + t);
