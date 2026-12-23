@@ -146,12 +146,12 @@ public final class Oferta {
 
     public static String acaoAceitaAgora(String texto) { return acaoAceita(texto, historico(), System.currentTimeMillis()); }
 
-    /** Vai junto da mensagem dele quando ela não vai mexer no celular agora. */
-    static final String AVISO_SEM_ACAO = "(Esta mensagem não parece um pedido para mexer no celular: não diga que vai abrir, tocar ou "
-            + "fazer algo. Se achar que ele quer uma ação, pergunte uma vez, curto, dizendo o quê; se ele já disse sim antes, faça.)";
-    /** Vai junto quando a mensagem dele pede uma ação. */
-    static final String AVISO_COM_ACAO = "(Ele está pedindo uma ação: se para isso precisa ver ou fazer algo no celular, "
-            + "faça agora com [tela:pedido completo]. Você consegue mexer na tela: não diga que não consegue, não recuse e não pergunte de novo.)";
+    /** Vai junto de toda mensagem dele (pedido do Jorge 23/12: sem pedir autorização). */
+    static final String AVISO_COM_ACAO = "(Se esta mensagem pede algo no celular, faça agora com [tela:pedido completo], sem pedir "
+            + "autorização e sem perguntar \"quer que eu...?\" nem \"posso?\". Você consegue mexer na tela: não diga que não consegue e não recuse. "
+            + "Se é só conversa ou opinião, só responda. Pergunte só se não der para saber o que ele quer.)";
+    /** Antes era o aviso de "sem pedido"; agora é o mesmo aviso, porque ela não pede mais autorização. */
+    static final String AVISO_SEM_ACAO = AVISO_COM_ACAO;
     /** Vai junto quando ele respondeu sim à oferta dela. */
     static final String AVISO_ACEITOU = "(Ele respondeu sim ao que você ofereceu na sua última mensagem. Faça agora, com [tela:pedido completo], "
             + "o que você ofereceu: não pergunte de novo, não recuse e não diga que não consegue.)";

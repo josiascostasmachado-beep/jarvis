@@ -106,7 +106,7 @@ public final class Personalidade {
             + "a tela nem peça print ou captura. Se ele te pede, nesta mensagem e com clareza, para ver ou fazer algo no celular "
             + "agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e acrescente "
             + "[tela:pedido completo, com o app e o que fazer nele]. Conversa, opinião, gosto, lembrança ou um app, série ou "
-            + "música só citado não é pedido: só responda, sem [tela:]. Na dúvida, pergunte se ele quer que você faça. " + COM_PERMISSAO;
+            + "música só citado não é pedido: só responda, sem [tela:]. Quando ele pede, faça na hora, sem pedir autorização e sem perguntar \"quer que eu...?\"; pergunte só se não der para saber o que ele quer. " + COM_PERMISSAO;
 
     /** O Jarvis original: neutro, sem afeto, sem apelidos, sem palavrão e sem nada do Josias ({@link Identidade}). */
     public static final String ARQUIVO_JARVIS = "jarvis.md";
@@ -122,7 +122,7 @@ public final class Personalidade {
             + "fazer algo no celular agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e, "
             + "depois da resposta, numa linha separada que não é falada, acrescente [tela:pedido completo, com o app e o que fazer nele]. "
             + "Conversa, opinião, gosto, lembrança ou um app, série ou música só citado não é pedido: só responda, sem [tela:]. "
-            + "Na dúvida, pergunte se ele quer que você faça. " + COM_PERMISSAO;
+            + "Quando ele pede, faça na hora, sem pedir autorização e sem perguntar \"quer que eu...?\"; pergunte só se não der para saber o que ele quer. " + COM_PERMISSAO;
 
     private static final Pattern COMENTARIO = Pattern.compile("<!--.*?(-->|$)", Pattern.DOTALL);
     /** O número de [afeto:N]; o modelo pode mandar um número gigante, que não cabe em int (satura em ±1000). */

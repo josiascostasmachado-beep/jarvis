@@ -131,8 +131,8 @@ public class TesteIntencao {
         confere(Cerebro.SEM_PEDIDO.trim().endsWith("\"pode\".") && Cerebro.SEM_PEDIDO.startsWith("Quer que eu")
                 && !Cerebro.SEM_PEDIDO.contains("Não mexi"), "sem pedido ela pergunta, não diz que não mexeu: " + Cerebro.SEM_PEDIDO);
         confere(Oferta.falaDeAcao(Cerebro.SEM_PEDIDO), "a pergunta dela conta como oferta");
-        confere(Oferta.AVISO_SEM_ACAO.contains("não diga que vai") && Oferta.AVISO_COM_ACAO.contains("não diga que não consegue"),
-                "o aviso do app diz se ela pode agir agora");
+        confere(Oferta.AVISO_COM_ACAO.contains("sem pedir autorização") && Oferta.AVISO_COM_ACAO.contains("não diga que não consegue")
+                && Oferta.AVISO_COM_ACAO.contains("só conversa ou opinião, só responda"), "o aviso do app: pedido ela faz sem pedir autorização, conversa só responde");
         java.util.List<org.json.JSONObject> ms = new java.util.ArrayList<>();
         ms.add(Conversa.msg("system", "s"));
         ms.add(Conversa.msg("user", "minha playlist de rock"));
@@ -220,7 +220,7 @@ public class TesteIntencao {
         confere(Historico.oQueFez("api:Luna").isEmpty(), "conversa não ganha nota de ação");
         String instr = Historico.instrucao(new Historico.Resumo("", 0), System.currentTimeMillis(), false);
         confere(instr.contains("aconteceu de verdade") && instr.contains("nunca um pedido novo"), "não nega o que fez nem repete ação antiga");
-        confere(Personalidade.MARCA.contains("só citado não é pedido") && Personalidade.MARCA.contains("Na dúvida, pergunte"),
+        confere(Personalidade.MARCA.contains("só citado não é pedido") && Personalidade.MARCA.contains("sem pedir autorização") && !Personalidade.MARCA.contains("Na dúvida, pergunte"),
                 "o prompt só pede [tela:] com pedido claro");
 
         oferta();

@@ -207,9 +207,8 @@ public final class Cerebro {
         // o sim dele logo depois da oferta dela: vale a ação oferecida, mesmo se a conversa não marcar de novo
         boolean aceitou = Oferta.confirmaAgora(texto);
         String oferecida = aceitou ? Oferta.acaoAceitaAgora(texto) : null;
-        boolean podeAgir = aceitou || marcaValida(origem, texto);
-        String resposta = conversar(texto, rota.complexa,
-                aceitou ? Oferta.AVISO_ACEITOU : podeAgir ? Oferta.AVISO_COM_ACAO : Oferta.AVISO_SEM_ACAO);
+        // pedido dele: ela faz na hora, sem pedir autorização (pedido do Jorge 23/12); conversa continua só conversa pelo prompt
+        String resposta = conversar(texto, rota.complexa, aceitou ? Oferta.AVISO_ACEITOU : Oferta.AVISO_COM_ACAO);
         if (resposta == null) return AVISO_DEMOROU;
         String tela = telaPedida;
         telaPedida = null;
@@ -218,20 +217,11 @@ public final class Cerebro {
             // ela perguntou de novo em vez de fazer: não fica a pergunta repetida no histórico
             if (Oferta.falaDeAcao(resposta) && resposta.contains("?")) resposta = "Tá, fazendo.";
         }
-        if (tela != null && podeAgir) Oferta.limpar();
-        else if (!Oferta.ehConfirmacao(texto)) Oferta.limpar();
-        if (tela != null) {
-            // a marca [tela:...] só vale com pedido dele nesta mensagem: conversa, opinião ou gosto não vira ação no celular
-            // (nem uma ação antiga do histórico). As rotinas que ele criou continuam podendo.
-            if (podeAgir) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
-            else {
-                // não faz sem pedido, mas pergunta (nunca "vou abrir" e depois nada): o "pode" dele faz esta ação
-                Log.i(TAG, "marca [tela:] sem pedido, vira pergunta: " + Texto.cortar(tela, 80));
-                Oferta.guardar(tela, agora);
-                if (porVoz) { amb.estado("falando"); amb.falar(SEM_PEDIDO); }
-                resposta = (resposta + " " + SEM_PEDIDO).trim();
-            }
-        }
+        Oferta.limpar();
+        // a marca [tela:...] roda direto: ela não pede autorização para o que ele pediu (pedido do Jorge 23/12: "ela não pedir
+        // mais autorização pra nada que eu pedir"). O que separa conversa de pedido é o roteador (só verbo dirigido a ela) e o
+        // prompt; as confirmações do agente para pagar, enviar, apagar e senha continuam no cartão.
+        if (tela != null) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
         Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo, System.currentTimeMillis(), canal);
         Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
         Historico.compactarDepois();

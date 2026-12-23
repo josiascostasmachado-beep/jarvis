@@ -62,6 +62,7 @@ O que **faltava**: encadear passos. Cada comando de tela era isolado, sem o mode
 - "me avisa quando chegar notificação do Claude": espera de uma vez (24 h) nos avisos automáticos (`Avisos`, op `esperar`).
 - Na fala dele, "Cloud" e "Cláudio Duarte" viram "Claude"/"Claude Duet" (`Transcricao.nomeDoClaude`); "abre o Claude" acha o app.
 - Ouvir enquanto age (22/12): com o agente rodando, chamar "Safira" segura o próximo toque (até 12 s) e abre o microfone. "para", "cancela", "chega", "esquece" (com ou sem o nome, "não, para") param na hora; "espera"/"calma" seguram até ele falar de novo (até 60 s); qualquer outra frase vira instrução que corrige o rumo no próximo passo (a ação que o modelo tinha escolhido antes dela não é feita, e o caminho guardado deixa de valer). Escrito no chat com o agente rodando também vira instrução. Testes em `TesteAgente.ouvirNoMeio`.
+- Sem pedir autorização (23/12, pedido do Jorge): a marca `[tela:]` da conversa roda direto, sem "Quer que eu faça? É só dizer pode". O prompt manda fazer na hora o que ele pede e só perguntar se não der para saber o que ele quer; conversa e opinião continuam só conversa (roteador e prompt). As confirmações do agente para pagar, enviar, apagar e senha continuam no cartão.
 - Testes: `TesteIntencao` (no `teste_caixa.sh`).
 
 ## 2d. Caminhos aprendidos (aprende com a primeira vez)

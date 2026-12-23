@@ -36,7 +36,7 @@ public class TesteIdentidade {
         confere(!p.contains("[afeto") && !p.contains("[mentira]") && !p.contains("[influencia") && !p.contains("apaixon")
                 && !p.contains("intimidade") && !p.contains("O que você sabe"), "sem afeto, intimidade, influência nem lembranças");
         confere(!p.toLowerCase().contains("palavrão é liberado") && p.contains("sem palavrão"), "sem palavrão");
-        confere(p.contains("[tela:") && p.contains("Nunca diga que não vê") && p.contains("Na dúvida, pergunte"),
+        confere(p.contains("[tela:") && p.contains("Nunca diga que não vê") && p.contains("sem pedir autorização"),
                 "continua mexendo no celular só com pedido claro");
         confere(p.endsWith(Personalidade.FALA_JARVIS + " " + Personalidade.TELA_JARVIS), "regras de fala no fim");
         confere(Personalidade.sistemaJarvis("Você é o Jarvis, mais sério.\n<!-- nota -->", "").startsWith("Você é o Jarvis, mais sério."),
