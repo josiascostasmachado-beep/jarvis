@@ -282,8 +282,8 @@ public final class DepuracaoSemFio {
         if (!ligado) return r.toString();
         if (!acessibilidadeLigada(ctx)) {
             String atual = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            String nova = (atual == null || atual.isEmpty() || "null".equals(atual)) ? ACESSIBILIDADE : atual + ":" + ACESSIBILIDADE;
-            ConexaoAdb.Resultado a = shell(ctx, "settings put secure enabled_accessibility_services '" + nova.replace("'", "") + "'"
+            String nova = listaComAcessibilidade(atual);
+            ConexaoAdb.Resultado a = shell(ctx, "settings put secure enabled_accessibility_services '" + nova + "'"
                     + " && settings put secure accessibility_enabled 1", 10000);
             r.append(a != null && a.ok() ? "; acessibilidade religada" : "; não consegui religar a acessibilidade");
         }
@@ -293,6 +293,15 @@ public final class DepuracaoSemFio {
             r.append(a != null && a.ok() ? "; notificações religadas" : "; não consegui religar as notificações");
         }
         return r.toString();
+    }
+
+    /** A lista de serviços de acessibilidade com o do Jarvis incluído, para ir dentro de aspas simples do shell. Só aceita
+     *  nomes de componente (letras, números e _ . $ / :); se a lista atual tiver outra coisa, não aproveita e deixa só o do Jarvis. */
+    public static String listaComAcessibilidade(String atual) {
+        boolean vazia = atual == null || atual.isEmpty() || "null".equals(atual);
+        if (vazia || !atual.matches("[A-Za-z0-9_.$/:]+")) return ACESSIBILIDADE;
+        for (String s : atual.split(":")) if (s.equals(ACESSIBILIDADE)) return atual;
+        return atual + ":" + ACESSIBILIDADE;
     }
 
     /** O serviço de acessibilidade do Jarvis está na lista de ligados? */

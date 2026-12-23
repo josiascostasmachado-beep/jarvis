@@ -61,8 +61,8 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [ ] S2 `Provedor`: `setInstanceFollowRedirects(false)` (chave em cabeçalho/URL num redirecionamento); remover a chave das mensagens de erro (SSLException/UnknownHost chegam ao chat).
 - [x] S3 `Armazem.importarZip` sem limite de tamanho (zip bomb derruba o app).
 - [ ] S4 Rota `/api` devolve a chave em claro (depende do S1; remover o campo se o Python legado não usar).
-- [ ] S5 `Tarefas.java:216` grava o texto do passo no log; `Cerebro` e `registrarErro` gravam exceções completas.
-- [ ] S6 `DepuracaoSemFio.java:282` monta shell por concatenação; validar com regex.
+- [x] S5 `Tarefas.java:216` grava o texto do passo no log; `Cerebro` e `registrarErro` gravam exceções completas.
+- [x] S6 `DepuracaoSemFio.java:282` monta shell por concatenação; validar com regex.
 - [ ] S7 `JarvisService` aceita trocar o token a qualquer `start` com extra.
 
 ## 3. Modelo do celular assume quando a Luna cai

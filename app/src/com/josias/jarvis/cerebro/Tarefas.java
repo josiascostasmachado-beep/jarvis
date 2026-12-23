@@ -222,7 +222,7 @@ public final class Tarefas {
                 JSONObject passo = passos.getJSONObject(indice);
                 if ("feito".equals(passo.getString("estado"))) continue;
                 String texto = passo.getString("texto");
-                android.util.Log.i("Tarefas", "tarefa " + id + " passo " + (indice + 1) + "/" + passos.length() + ": " + texto);
+                android.util.Log.i("Tarefas", "tarefa " + id + " passo " + (indice + 1) + "/" + passos.length() + ": " + Texto.paraLog(texto, false));  // o passo pode ter código ou dado pessoal: só o tamanho vai ao logcat
                 String resposta;
                 if (ehComando(texto)) resposta = "Não executo comando de tarefa dentro de uma tarefa.";
                 else {
