@@ -66,7 +66,7 @@ Média: `JarvisNotificacoes`, `ControleAcessibilidade`, `Aprendizado`, `Mapas`, 
 Feito (PR aberto): perda de dados em falha de leitura (PR 90), modelo local preso em "Baixando", aviso de versão nova mudo, instalação dupla e id de notificação repetido (PR 91), restauração da depuração na thread principal e segundo alarme na tela (PR 92).
 
 Aberto, por impacto:
-- [ ] Q1 `Cerebro.conversar`: a thread abandonada (45 s ou fala cortada) ainda grava `telaPedida` e pode disparar a ação do pedido anterior no novo; falta cancelar o stream (`LlmLocal` sem cancelamento) e dar um token por conversa.
+- [x] Q1 `Cerebro.conversar`: a thread abandonada (45 s ou fala cortada) ainda grava `telaPedida` e pode disparar a ação do pedido anterior no novo; falta cancelar o stream (`LlmLocal` sem cancelamento) e dar um token por conversa.
 - [ ] Q2 `AgenteTela` TOCAR_XY: o `alvo` que o modelo escreve decide se pede confirmação; num app de dinheiro (Pix) uma imagem maliciosa pode levar a um toque sem cartão. Exigir confirmação por toque sempre que o app for de dinheiro/segurança.
 - [ ] Q3 `Desbloqueio`: com a abertura direta por voz (0,7) a falha de voz não conta erro e não há limite por hora; `aprenderVoz` mistura 15% da fala atual no perfil depois de cada acerto (quem sabe o código pode puxar o perfil). Decisão do Jorge (abaixo).
 - [ ] Q4 `ModeloLocal`: o pid do llama-server só é salvo no SDK 33+ (servidor órfão ocupa a porta 8081); servidor vivo mas travado nunca é reiniciado; HTTP 416 no download não retoma.

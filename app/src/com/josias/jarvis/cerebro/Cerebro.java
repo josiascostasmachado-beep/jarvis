@@ -421,19 +421,23 @@ public final class Cerebro {
      *  em 45 s desiste e devolve null. */
     /** O pedido da marca [tela:...] da última conversa: ela disse que ia mexer no celular. */
     private volatile String telaPedida;
+    /** Número da conversa em andamento: a thread de uma conversa abandonada (45 s ou fala cortada) não pode gravar o pedido de tela dela na conversa nova. */
+    private final java.util.concurrent.atomic.AtomicInteger geracaoConversa = new java.util.concurrent.atomic.AtomicInteger();
 
     private String conversar(String texto, boolean complexa) { return conversar(texto, complexa, null); }
 
     /** {@code aviso}: diz a ela se esta mensagem pode virar ação no celular (vai junto da mensagem, não fica no histórico). */
     private String conversar(String texto, boolean complexa, String aviso) {
         telaPedida = null;
+        final int minhaGeracao = geracaoConversa.incrementAndGet();
         BlockingQueue<Object> fila = new LinkedBlockingQueue<>();
         Thread gerador = new Thread(() -> {
             try {
                 Conversa.Fatiador f = new Conversa.Fatiador(fila::add);
                 // ordem do Claude: ela sabe de quem é e que "aqui" é a conversa com o Claude, para onde a resposta vai
                 String pergunta = CANAL_CLAUDE.equals(canal) ? OrdensClaude.comContexto(texto) : texto;
-                telaPedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
+                String pedida = Conversa.stream(Conversa.mensagens(pergunta, complexa, aviso), complexa, f::add);
+                if (geracaoConversa.get() == minhaGeracao) telaPedida = pedida;
                 f.fim();
             } catch (Throwable t) {
                 Log.w(TAG, "conversa: " + t);
