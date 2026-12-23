@@ -22,6 +22,11 @@ public class TesteLembrancas {
         return false;
     }
 
+    static boolean temIlegivel(File arq) {
+        String[] l = arq.getParentFile().list((d, n) -> n.startsWith(arq.getName() + ".ilegivel"));
+        return l != null && l.length > 0;
+    }
+
     public static void main(String[] a) throws Exception {
         // cofre de teste: AES-GCM com chave em memória (no celular a chave fica no Android Keystore)
         KeyGenerator g = KeyGenerator.getInstance("AES");
@@ -151,9 +156,9 @@ public class TesteLembrancas {
         File arq = Lembrancas.arquivoTeste;
         Files.write(arq.toPath(), new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20});
         confere(Lembrancas.todas().isEmpty(), "arquivo corrompido: caderno vazio, sem travar");
-        confere(new File(arq.getPath() + ".ilegivel").exists(), "arquivo corrompido fica guardado (.ilegivel)");
+        confere(temIlegivel(arq), "arquivo corrompido fica guardado (.ilegivel)");
         confere(Lembrancas.aprender("eu adoro pizza de calabresa", "", false, hoje + 3) == 1, "depois do corrompido, volta a guardar");
-        confere(new File(arq.getPath() + ".ilegivel").exists(), "o ilegível continua lá depois de gravar");
+        confere(temIlegivel(arq), "o ilegível continua lá depois de gravar");
 
         System.out.println(falhas == 0 ? "TesteLembrancas: tudo certo" : "TesteLembrancas: " + falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);

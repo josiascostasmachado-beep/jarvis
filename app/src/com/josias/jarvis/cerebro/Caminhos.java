@@ -509,6 +509,9 @@ public final class Caminhos {
             return Lista.de(new String(arquivoTeste != null ? b : Lembrancas.cofre.abrir(b), StandardCharsets.UTF_8));
         } catch (Exception e) {
             aviso("não consegui abrir os caminhos: " + e);
+            // a próxima gravação sobrescreveria o arquivo: guarda uma cópia antes (pode ter sido só uma falha passageira)
+            try { java.nio.file.Files.copy(f.toPath(), new File(f.getPath() + ".ilegivel-" + System.currentTimeMillis() / 1000).toPath()); }
+            catch (Exception ignorada) { }
             return new Lista();
         }
     }
