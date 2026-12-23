@@ -1,3 +1,0 @@
-#!/bin/sh
-export RISH_APPLICATION_ID=com.termux
-exec /system/bin/app_process -Djava.class.path=/data/data/com.termux/files/home/jarvis/rish_shizuku.dex /system/bin --nice-name=rish rikka.shizuku.shell.ShizukuShellLoader "$@"
