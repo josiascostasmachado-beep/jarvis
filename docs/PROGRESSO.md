@@ -26,7 +26,7 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [x] E4 `startRecording()` sem conferir `RECORDING` (microfone ocupado vira "escuta ligada").
 - [ ] E5 `parar()`/`iniciar()` `synchronized` bloqueiam a thread principal enquanto `calibrar()` roda (risco de ANR); `fio.join` zera a thread mesmo sem ela terminar (duas threads leem o mesmo estado).
 - [x] E6 Buffer do AudioRecord de ~320 ms estoura durante o gate (ONNX+DTW) e perde o áudio logo depois do nome; aumentar.
-- [ ] E7 "Safira, que horas são" (nome e pedido na mesma frase) é rejeitado como "longo demais" (`durMax` 1,5 s): provável causa de "não ouviu Safira". Avaliar só o começo do trecho.
+- [x] E7 "Safira, que horas são" de uma vez: o começo do som comprido é conferido (PR 94) e, achando o nome, ela grava até você calar e transcreve nome + pedido juntos (Jorge autorizou em 2026-12-23). Com o celular bloqueado segue o caminho do desbloqueio.
 - [x] E8 Intervalo surdo de calibração a cada religada da escuta (0,2 s a 1,2 s); com piso salvo, não calibrar.
 - [ ] E9 Corte da escuta cedo: silêncio de 0,9 s fecha o pedido sem reabrir; piso do `FimDaFala` sobe durante fala contínua; `SOM_SEM_PALAVRA_MS` 3 s corta pedido legítimo em rede lenta.
 - [x] E10 `Gravador`: `catch` não cobre RuntimeException; piso inicial mede a própria fala; sem conferir estado de gravação.

@@ -1716,6 +1716,7 @@ public class JarvisService extends Service {
         long t0 = SystemClock.elapsedRealtime();
         tDet = System.currentTimeMillis(); tIniRec = tPronto = tIniFala = tFimFala = 0;
         origemEstado = "app:deteccao";
+        short[] frase = palavra != null ? palavra.pegarFrase() : null;  // "Safira, que horas são" dito de uma vez
         if (palavra != null) palavra.parar();
         vibrar(40);
         estado = "ouvindo";
@@ -1724,7 +1725,9 @@ public class JarvisService extends Service {
         houveEstadoPython = AUTONOMO;   // sem Python: quem assume é o cérebro do app (não precisa do timeout de 8 s)
         seguindo = 0;
         enfileirar("{\"tipo\":\"ativacao\",\"ts\":" + tDet + ",\"score\":" + score + ",\"auto\":true}");
-        escutarComando(prefs.getString("rec", "ondevice"));  // o app ouve o comando já, sem passar o microfone adiante
+        // com o celular bloqueado o pedido passa pelo desbloqueio (mede a voz na gravação dele): aí segue o caminho de sempre
+        if (frase != null && AUTONOMO && !bloqueado && Build.VERSION.SDK_INT >= 33) atenderFrase(frase);
+        else escutarComando(prefs.getString("rec", "ondevice"));  // o app ouve o comando já, sem passar o microfone adiante
         Log.i(TAG, "ATIVAÇÃO score=" + score + " (liberou o microfone em " + (SystemClock.elapsedRealtime() - t0) + " ms)");
         anotarDiag("chamada aceita: ouvindo o pedido");
         ui.postDelayed(() -> {  // ninguém assumiu em 8 s: volta a escutar
@@ -1734,6 +1737,36 @@ public class JarvisService extends Service {
             if (aguardandoPython) { aguardandoPython = false; estado = "espera"; origemEstado = "app:trava_120s"; aplicarVisual(); tentarEscuta(); }
         }, 120000);
     }
+
+    /** Nome e pedido vieram no mesmo som: transcreve a gravação (nome + pedido) e atende; se depois do nome não sobrar
+     *  pedido (era só o nome com barulho, ou a transcrição falhou), ouve o pedido como sempre. */
+    private void atenderFrase(short[] frase) {
+        final String modo = prefs.getString("rec", "ondevice");
+        final int sessaoChamada = ++fraseSessao;
+        new Thread(() -> {
+            String t = reconhecerPcm(frase, "padrao".equals(modo));
+            if ((t == null || t.trim().isEmpty()) && !"padrao".equals(modo)) t = reconhecerPcm(frase, true);  // o do celular às vezes não transcreve
+            final String texto = t == null ? "" : com.josias.jarvis.cerebro.Transcricao.corrigir(t).trim();
+            java.util.regex.Matcher m = com.josias.jarvis.cerebro.Cerebro.CHAMADA.matcher(texto);
+            // sem o nome no texto não atende: pode ter sido a TV falando, e aí ela faria o que a TV disse
+            final String pedido = m.find() ? texto.substring(m.end()).replaceFirst("^[\\s,.!?:;-]+", "").trim() : "";
+            ui.post(() -> {
+                if (sessaoChamada != fraseSessao || !aguardandoPython || recAtivo || escutaPausada) return;  // outra chamada assumiu
+                if (pedido.length() >= 2) {
+                    anotarPedido(com.josias.jarvis.cerebro.Texto.sensivel(pedido) ? "pedido junto com o nome (tem código ou senha: escondido aqui)"
+                            : "pedido junto com o nome: \"" + texto + "\"");
+                    tIniFala = System.currentTimeMillis();
+                    atenderAutonomo(texto);
+                } else {
+                    anotarDiag(texto.isEmpty() ? "chamada com fala junto: não consegui transcrever, ouvindo o pedido"
+                            : "chamada com fala junto: não achei pedido depois do nome no texto, ouvindo o pedido");
+                    escutarComando(modo);
+                }
+            });
+        }, "frase-chamada").start();
+    }
+
+    private int fraseSessao = 0;
 
     private void pausarEscuta(boolean pausar) {
         escutaPausada = pausar;
