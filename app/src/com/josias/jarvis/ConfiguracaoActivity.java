@@ -79,6 +79,7 @@ public class ConfiguracaoActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         api = getSharedPreferences(PREFS_API, MODE_PRIVATE);
+        com.josias.jarvis.cerebro.Segredo.migrar(api);  // chave salva por versões antigas: passa a ficar cifrada
         com.josias.jarvis.cerebro.Armazem.iniciar(this);  // antes dos textos: eles dizem Safira ou Jarvis (Identidade)
         getWindow().setStatusBarColor(FUNDO);
         getWindow().setNavigationBarColor(FUNDO);
@@ -338,7 +339,7 @@ public class ConfiguracaoActivity extends Activity {
         e.usoApi = api.getString("uso", "local");
         e.provedor = api.getString("nome", "");
         e.temUrl = !api.getString("url", "").trim().isEmpty();
-        e.temChave = !api.getString("chave", "").trim().isEmpty();
+        e.temChave = !com.josias.jarvis.cerebro.Segredo.abrir(api.getString("chave", "")).trim().isEmpty();
         String como = api.getString("como_chave", "").trim().toLowerCase(java.util.Locale.ROOT);
         e.semChavePorEscolha = como.equals("nenhum") || como.equals("nenhuma") || como.equals("none") || como.equals("-");
         e.safira = Identidade.safira();
@@ -1005,7 +1006,7 @@ public class ConfiguracaoActivity extends Activity {
         campoNome.setText(api.getString("nome", ""));
         campoUrl.setText(api.getString("url", ""));
         campoModelo.setText(api.getString("modelo", ""));
-        campoChave.setText(api.getString("chave", ""));
+        campoChave.setText(com.josias.jarvis.cerebro.Segredo.abrir(api.getString("chave", "")));
         campoComoChave.setText(api.getString("como_chave", ""));
         campoExtras.setText(api.getString("extras", ""));
         campoCorpo.setText(api.getString("corpo_extra", ""));
@@ -1042,7 +1043,7 @@ public class ConfiguracaoActivity extends Activity {
         campoNome.setText(nome);
         campoUrl.setText(p != null ? p.optString("url") : padrao != null ? padrao[1] : "");
         campoModelo.setText(p != null ? p.optString("modelo") : padrao != null ? padrao[2] : "");
-        campoChave.setText(p != null ? p.optString("chave") : "");
+        campoChave.setText(p != null ? com.josias.jarvis.cerebro.Segredo.abrir(p.optString("chave")) : "");
         campoComoChave.setText(p != null ? p.optString("como_chave") : "");
         campoExtras.setText(p != null ? p.optString("extras") : "");
         campoCorpo.setText(p != null ? p.optString("corpo_extra") : "");
@@ -1076,9 +1077,10 @@ public class ConfiguracaoActivity extends Activity {
             if (!p.nome.isEmpty()) { novo = perfis.optJSONObject(p.nome) == null; perfis.put(p.nome, p.comoJson()); }
         } catch (Exception e) { }
         api.edit().putString("uso", u).putString("nome", p.nome).putString("url", p.url).putString("modelo", p.modelo)
-                .putString("chave", p.chave).putString("como_chave", p.comoChave).putString("extras", p.extras)
+                .putString("chave", com.josias.jarvis.cerebro.Segredo.fechar(p.chave)).putString("como_chave", p.comoChave).putString("extras", p.extras)
                 .putString("corpo_extra", p.corpoExtra).putString("perfis", perfis.toString()).apply();
         if (novo) montarChips();
+        com.josias.jarvis.cerebro.Conversa.esquecerQueda();
         mostrarResultado("local".equals(u) ? "Salvo: conversa só no celular."
                 : "Salvo: " + p.rotulo() + " vale a partir da próxima pergunta.", VERDE);
     }

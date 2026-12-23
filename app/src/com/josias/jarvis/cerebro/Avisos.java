@@ -208,6 +208,45 @@ public final class Avisos {
         return false;
     }
 
+    // ------------------------------------------------------------------ "me avisa quando chegar notificação de X" (uma vez)
+    static final String MOTIVO_ESPERA = "você pediu para avisar";
+    /** Quanto tempo ela fica esperando a notificação pedida. */
+    static final long ESPERA_MS = 24 * 3600_000L;
+
+    /** O nome da espera que casa com o item (app, conversa, remetente ou texto), ou null. */
+    static String esperaQueCasa(JSONObject c, JSONObject i, long agora) {
+        JSONArray es = c.optJSONArray("esperas");
+        if (es == null) return null;
+        String onde = Texto.normalizar(i.optString("app_nome") + " " + i.optString("conversa") + " " + i.optString("remetente") + " "
+                + i.optString("texto") + " " + i.optString("assunto"));
+        String app = Texto.normalizar(i.optString("app_nome"));
+        for (int k = 0; k < es.length(); k++) {
+            JSONObject e = es.optJSONObject(k);
+            if (e == null || e.optLong("ate") < agora) continue;
+            String n = Texto.normalizar(e.optString("nome"));
+            if (n.isEmpty()) continue;
+            if (Pattern.compile("\\b" + Pattern.quote(n) + "\\b").matcher(onde).find()
+                    || (!app.isEmpty() && Pattern.compile("\\b" + Pattern.quote(app) + "\\b").matcher(n).find())) return e.optString("nome");
+        }
+        return null;
+    }
+
+    static void tirarEspera(JSONObject item, long agora) {
+        synchronized (Avisos.class) {
+            JSONObject c = config();
+            String nome = esperaQueCasa(c, item, agora);
+            JSONArray es = c.optJSONArray("esperas"), fica = new JSONArray();
+            if (es == null) return;
+            for (int k = 0; k < es.length(); k++) {
+                JSONObject e = es.optJSONObject(k);
+                if (e == null || e.optLong("ate") < agora || e.optString("nome").equals(nome)) continue;
+                fica.put(e);
+            }
+            try { c.put("esperas", fica); } catch (JSONException e) { return; }
+            salvarConfig(c);
+        }
+    }
+
     /** O nível do item e o motivo. Nunca null. */
     public static Candidato classificar(JSONObject i, long agora) {
         String fonte = i.optString("fonte"), remetente = i.optString("remetente"), conversa = i.optString("conversa");
@@ -216,6 +255,7 @@ public final class Avisos {
         String t = Texto.normalizar(texto);
         if (SENSIVEL.matcher(t).find()) return new Candidato(i, Nivel.NADA, "código ou senha", agora);
         JSONObject c = config();
+        if (esperaQueCasa(c, i, agora) != null) return new Candidato(i, Nivel.ALTA, MOTIVO_ESPERA, agora);
         boolean urgente = URGENCIA.matcher(t).find();
         boolean vip = contem(lista(c, "vips"), conversa, remetente);
         atualizarCache(agora);
@@ -257,6 +297,7 @@ public final class Avisos {
         if (quando > 0 && agora - quando > ANTIGA_MS) return;  // estava na barra fazia tempo (Jarvis religado)
         Candidato cand = classificar(item, agora);
         if (cand.nivel == Nivel.NADA) return;
+        if (MOTIVO_ESPERA.equals(cand.motivo)) tirarEspera(item, agora);  // avisa uma vez só
         synchronized (FILA) {
             if (FILA.size() >= MAX_NA_FILA) FILA.remove(0);  // bolha desligada por muito tempo: guarda só os últimos
             FILA.add(cand);
@@ -489,6 +530,12 @@ public final class Avisos {
     private static final Pattern RETOMAR = Pattern.compile("^(?:" + Cerebro.NOMES + " )?(?:(?:liga|ligar|ligue|ativa|ativar|ative|reativa|volta|voltar|volte)(?: com)?(?: os| as| a)? (?:avisos?|notificacoes)"
             + "|(?:pode )?(?:volta|voltar|volte) a me avisar|pode me avisar(?: de novo)?)\\b");
     private static final Pattern VIP = Pattern.compile("^(?:" + Cerebro.NOMES + " )?sempre me avis[ae]\\w* (?:quando (?:chegar|vier) (?:mensagem|algo) )?(?:d[aeo]s?|quando)\\s+(.+)$");
+    /** "me avisa quando chegar notificação do Claude", "assim que sair a notificação nova do Claude me avisa". */
+    private static final String NOTIFICACAO = "(?:a |uma )?(?:notificacao|notificacoes|mensagem|aviso)(?: nova)?(?: do app| do aplicativo)?\\s+(?:d[aeo]s?\\s+)?";
+    private static final Pattern ESPERAR = Pattern.compile(
+            "^(?:" + Cerebro.NOMES + " )?(?:me |)(?:avis[ae]\\w*|fala|chama)\\s+(?:me\\s+)?(?:assim que|quando|logo que)\\s+(?:chegar|vier|sair|aparecer|tiver)\\s+" + NOTIFICACAO + "(.+)$"
+            + "|^(?:" + Cerebro.NOMES + " )?(?:assim que|quando|logo que)\\s+(?:chegar|vier|sair|aparecer|tiver)\\s+" + NOTIFICACAO + "(.+?)\\s+(?:me\\s+)?(?:avis[ae]\\w*|fala|chama)(?:\\s+(?:me|ta|ai|pra mim))*$");
+    private static final Pattern CORTA_NOME = Pattern.compile("\\s+(?:avisando|falando|dizendo|que|sobre|com|me avis\\w*|pra|para|ta|ai|por favor|no celular)\\b.*$");
     private static final Pattern DURACAO = Pattern.compile("\\bpor (\\d+|um|uma|dois|duas|tres|meia) (minutos?|min|horas?|h)\\b");
     private static final Pattern ATE_AMANHA = Pattern.compile("\\bate amanha\\b");
 
@@ -498,6 +545,12 @@ public final class Avisos {
         Router.Rota r;
         if (DESLIGAR.matcher(q).find()) { r = new Router.Rota("acao:avisos"); r.parametros.put("op", "desligar"); return r; }
         if (RETOMAR.matcher(q).find()) { r = new Router.Rota("acao:avisos"); r.parametros.put("op", "retomar"); return r; }
+        Matcher es = ESPERAR.matcher(q);
+        if (es.find()) {
+            String nome = CORTA_NOME.matcher(es.group(1) != null ? es.group(1) : es.group(2)).replaceFirst("")
+                    .replaceAll("^(?:o |a |os |as )", "").replaceAll("^(?:app|aplicativo) (?:d[aeo] )?", "").trim();
+            if (!nome.isEmpty()) { r = new Router.Rota("acao:avisos"); r.parametros.put("op", "esperar"); r.parametros.put("nome", nome); return r; }
+        }
         Matcher v = VIP.matcher(q);
         if (v.find()) { r = new Router.Rota("acao:avisos"); r.parametros.put("op", "vip"); r.parametros.put("nome", v.group(1).trim()); return r; }
         Matcher p = PAUSAR.matcher(q);
@@ -528,6 +581,22 @@ public final class Avisos {
             case "retomar":
                 mudar("ligado", true); mudar("pausa_ate", 0);
                 return "Avisos ligados. Te aviso só do que for importante.";
+            case "esperar": {
+                String nome = String.valueOf(par.get("nome")).trim();
+                synchronized (Avisos.class) {
+                    JSONObject c = config();
+                    JSONArray es = c.optJSONArray("esperas");
+                    if (es == null) es = new JSONArray();
+                    try {
+                        es.put(new JSONObject().put("nome", nome).put("ate", agora + ESPERA_MS));
+                        c.put("esperas", es);
+                        if (!c.optBoolean("ligado", true)) c.put("ligado", true);  // sem os avisos ligados ela não ouviria a notificação
+                    } catch (JSONException e) { return "Não consegui guardar."; }
+                    salvarConfig(c);
+                }
+                String bonito = nome.isEmpty() ? nome : Character.toUpperCase(nome.charAt(0)) + nome.substring(1);
+                return "Combinado: assim que chegar notificação de " + bonito + ", eu te aviso. Fico de olho até amanhã nesse horário.";
+            }
             case "vip": {
                 String nome = Router.normalizarSimples(String.valueOf(par.get("nome"))).replaceAll("[^\\p{L}\\p{N} ]", "").trim();
                 if (nome.isEmpty()) return "Não entendi de quem você quer aviso.";

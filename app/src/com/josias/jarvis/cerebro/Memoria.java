@@ -41,22 +41,48 @@ public final class Memoria {
         return Armazem.contexto() == null ? null : Armazem.memoria("historico.jsonl");
     }
 
-    /** As últimas {@code n} trocas válidas inteiras (sem cortar a resposta), com a hora e quem respondeu. */
+    /** Primeiro pedaço lido do fim do histórico; cresce ×4 até achar as trocas pedidas ou chegar ao começo. */
+    static final int JANELA_INICIAL = 64 * 1024;
+
+    /** As últimas {@code n} trocas válidas inteiras (sem cortar a resposta), com a hora e quem respondeu.
+     *  Lê só o fim do arquivo: o histórico cresce para sempre e isto roda a cada pergunta. */
     public static synchronized List<Troca> trocas(int n) {
         List<Troca> validas = new ArrayList<>();
         File f = historico();
-        String conteudo = f == null ? null : Armazem.ler(f);
-        if (conteudo == null) return validas;
-        String[] linhas = conteudo.split("\n");
-        for (int i = linhas.length - 1; i >= 0 && validas.size() < n; i--) {
-            try {
-                JSONObject r = new JSONObject(linhas[i]);
-                String pergunta = r.getString("pergunta"), resposta = r.getString("resposta");
-                if (resposta.startsWith("Erro:") || resposta.startsWith("Erro ao ")) continue;
-                validas.add(0, new Troca(pergunta, resposta, instante(r.optString("ts")), r.optString("modelo"), r.optString("via")));
-            } catch (JSONException e) { /* linha inválida */ }
+        if (f == null || n <= 0 || !f.isFile()) return validas;
+        long tam = f.length();
+        long janela = Math.min(tam, JANELA_INICIAL);
+        if (tam > Integer.MAX_VALUE - 8L) tam = Integer.MAX_VALUE - 8L;  // nunca: 2 GB de conversa
+        while (true) {
+            validas.clear();
+            String trecho = lerFim(f, tam, janela);
+            if (trecho == null) return validas;
+            if (janela < tam) {  // começou no meio de uma linha: ela fica de fora
+                int nl = trecho.indexOf('\n');
+                trecho = nl < 0 ? "" : trecho.substring(nl + 1);
+            }
+            String[] linhas = trecho.split("\n");
+            for (int i = linhas.length - 1; i >= 0 && validas.size() < n; i--) {
+                try {
+                    JSONObject r = new JSONObject(linhas[i]);
+                    String pergunta = r.getString("pergunta"), resposta = r.getString("resposta");
+                    if (resposta.startsWith("Erro:") || resposta.startsWith("Erro ao ")) continue;
+                    validas.add(0, new Troca(pergunta, resposta, instante(r.optString("ts")), r.optString("modelo"), r.optString("via")));
+                } catch (JSONException e) { /* linha inválida */ }
+            }
+            if (validas.size() >= n || janela >= tam) return validas;
+            janela = Math.min(Math.min(tam, Integer.MAX_VALUE - 8L), janela * 4);
         }
-        return validas;
+    }
+
+    /** Os últimos {@code janela} bytes (de um arquivo com {@code tam} bytes), em texto; null se não deu para ler. */
+    private static String lerFim(File f, long tam, long janela) {
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            byte[] b = new byte[(int) janela];
+            r.seek(tam - janela);
+            r.readFully(b);
+            return new String(b, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException | RuntimeException e) { return null; }
     }
 
     static long instante(String ts) {

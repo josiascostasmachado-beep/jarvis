@@ -252,7 +252,7 @@ public final class Router {
             + "configura|configure|compra|compre|adiciona|adicione|segue|curte|responde|responda|escreve|escreva|digita|digite|fecha|feche|ve|veja|"
             + "confere|confira|checa|verifica|verifique|acha|ache|encontra|encontre|salva|baixa|instala|cria|crie|apaga|exclui|posta|publica|compartilha|"
             + "diz|fala|conta|resume|aumenta|diminui|sobe|desce|escolhe|escolha|seleciona|selecione|faz|faca|loga|logue|paga|pague|transfere|transfira|cadastra|cadastre|marca|desmarca|copia|cola|"
-            + "mexe|mexa|tira|tire|grava|grave|edita|edite|altera|altere|troca|troque|renomeia|renomeie|anota|anote|pausa|pula|olha|olhe|pega|limpa|limpe|arquiva|deleta|exclua|ativa|desliga|" + INFINITIVOS_AGENTE;
+            + "mexe|mexa|tira|tire|grava|grave|edita|edite|altera|altere|troca|troque|renomeia|renomeie|anota|anote|pausa|pula|olha|olhe|pega|limpa|limpe|arquiva|deleta|exclua|ativa|desliga|apague|coloque|bote|delete|remova|remove|" + INFINITIVOS_AGENTE;
     /** "apaga a última foto da galeria", "desliga o Bluetooth nas configurações": verbo no começo e o app no fim. Sem "toca" (música)
      *  nem "liga pra" (ligação), que têm rotas próprias. O app precisa ser conhecido ({@link #ehApp}). */
     private static final Pattern VERBO_NO_APP = Pattern.compile(
@@ -314,6 +314,12 @@ public final class Router {
             + "|^(desce|descer|sobe|subir)\\s+(?:a tela|a pagina|mais)\\b");
     private static final Pattern VOLTAR = Pattern.compile("^(?:volta|voltar|volte)(?:\\s+(?:uma tela|pra tras|para tras|a tela|uma pagina))?$");
     private static final Pattern INICIO = Pattern.compile("^(?:vai|volta|ir|voltar|va)\\s+(?:pra|para|pro|para o)\\s+(?:a\\s+)?(?:tela inicial|inicio|home)$|^tela inicial$");
+    /** "digita isso aqui pra mim", "escreve o texto que você fez", "cola essa mensagem": o texto é o que ela escreveu antes
+     *  na conversa, não as palavras "isso aqui pra mim" (caso real 22/12: digitou "isso na barra de mensagens por favor"). */
+    private static final Pattern DIGITAR_ISSO = Pattern.compile(
+            "^(?:me\\s+)?(?:digita|digite|digitar|escreve|escreva|escrever|cola|cole|colar|coloca|coloque|bota|bote|poe|ponha)\\s+(?:(?:literalmente|exatamente|ai|la|aqui)\\s+)?"
+            + "(?:(?:o|esse|este|aquele|teu|seu|aquele)\\s+texto|isso|isto|aquilo|essa mensagem|esta mensagem|a mensagem|essas palavras|"
+            + "o que (?:voce|vc|tu) (?:escreveu|disse|falou|mandou|fez)|ele|ela)\\b(?!\\s*[:\\-]\\s*\\S)");
     private static final Pattern DIGITAR = Pattern.compile("^(?:digita|digite|digitar|escreve (?:ai|aqui|no campo)|escreva (?:ai|aqui|no campo))\\s*:?\\s+(.+)$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern LER_TELA = Pattern.compile(
@@ -340,6 +346,9 @@ public final class Router {
         if (VOLTAR.matcher(q).find()) { Rota r = new Rota("acao:tela"); r.parametros.put("op", "voltar"); return r; }
         if (INICIO.matcher(q).find()) { Rota r = new Rota("acao:tela"); r.parametros.put("op", "inicio"); return r; }
         if (LER_TELA.matcher(q).find()) { Rota r = new Rota("acao:tela"); r.parametros.put("op", "ler"); return r; }
+        if (DIGITAR_ISSO.matcher(q).find()) {
+            Rota r = new Rota("acao:tela"); r.parametros.put("op", "digitar"); r.parametros.put("anterior", "1"); return r;
+        }
         // digitar: o texto vai como foi dito (com maiúsculas e acentos), só sem o verbo
         m = DIGITAR.matcher(Texto.semAcento(query.trim()));
         if (m.find()) {
