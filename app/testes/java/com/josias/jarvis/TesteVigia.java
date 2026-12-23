@@ -12,6 +12,11 @@ public class TesteVigia {
         confere(VigiaJob.decidir(true, true, true) == VigiaJob.Acao.NADA, "ligado e vivo: nada");
         confere(VigiaJob.decidir(true, false, true) == VigiaJob.Acao.SHELL, "ligado, morto e pareado: religa pelo shell");
         confere(VigiaJob.decidir(true, false, false) == VigiaJob.Acao.AVISAR, "ligado, morto e sem pareamento: avisa para tocar");
+        int base = JarvisAcessibilidade.eventosPara(false), ordens = JarvisAcessibilidade.eventosPara(true);
+        confere(base == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "acessibilidade sem ordens do Claude: só troca de janela");
+        confere((ordens & android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) != 0
+                && (ordens & android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED) != 0 && (ordens & base) == base,
+                "acessibilidade com ordens do Claude: troca de janela, conteúdo e rolagem");
         confere(VigiaJob.A_CADA_MS == 15 * 60 * 1000L, "a cada 15 min (o mínimo do Android)");
         long h = 60 * 60 * 1000L, agora = 100 * h;
         confere(VigiaJob.avisarDeNovo(false, 0, agora), "primeiro aviso: avisa");

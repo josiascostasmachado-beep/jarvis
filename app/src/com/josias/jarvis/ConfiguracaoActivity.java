@@ -1338,7 +1338,7 @@ public class ConfiguracaoActivity extends Activity {
         ligado.setTextColor(TEXTO);
         ligado.setTextSize(15);
         ligado.setChecked(com.josias.jarvis.cerebro.OrdensClaude.ligado());
-        ligado.setOnCheckedChangeListener((b, sim) -> com.josias.jarvis.cerebro.OrdensClaude.ligar(sim));
+        ligado.setOnCheckedChangeListener((b, sim) -> { com.josias.jarvis.cerebro.OrdensClaude.ligar(sim); JarvisAcessibilidade.ordensMudaram(); });
         c.addView(ligado, cheio(dp(10)));
         Switch desb = new Switch(this);
         desb.setText("Pode desbloquear o celular para cumprir (usa o PIN do cartão Desbloqueio por voz, sem voz, e trava de novo no fim)");
