@@ -207,11 +207,65 @@ public final class Conversa {
         return quer || (temApi && !LlmLocal.disponivel());  // sem modelo no celular, a API responde mesmo no modo "local"
     }
 
+    // ---------------------------------------------------------------- API fora do ar
+    /** A API caiu (sem rede, tempo esgotado, erro 5xx ou limite 429)? Por alguns minutos a conversa vai direto ao
+     *  modelo do celular, sem esperar a API falhar de novo a cada pergunta. Erro de configuração (chave errada, 4xx)
+     *  não conta: ali o modelo do celular responde, mas a API é tentada de novo na próxima. */
+    static final class Queda {
+        static final long PRIMEIRA_MS = 2 * 60_000L, MAXIMA_MS = 10 * 60_000L, MINIMA_429_MS = 30_000L;
+        private String url = "";
+        private long ate = 0;
+        private int seguidas = 0;
+
+        synchronized boolean ativa(String u, long agora) { return u != null && u.equals(url) && agora < ate; }
+
+        synchronized void falhou(String u, String falha, long agora) {
+            if (u == null || !contaComoQueda(falha)) return;
+            if (!u.equals(url)) { url = u; seguidas = 0; }
+            seguidas++;
+            long d = Math.min(MAXIMA_MS, PRIMEIRA_MS << Math.min(seguidas - 1, 3));  // 2, 4, 8 e depois 10 min
+            int espera = Provedor.segundosDeEspera(falha);
+            if (falha.startsWith("HTTP 429")) d = Math.max(MINIMA_429_MS, espera * 1000L);  // limite por minuto: o tempo que ela pediu
+            ate = agora + d;
+        }
+
+        synchronized void deuCerto(String u) { if (u != null && u.equals(url)) { ate = 0; seguidas = 0; } }
+
+        synchronized void limpar() { url = ""; ate = 0; seguidas = 0; }
+    }
+
+    static final Queda QUEDA = new Queda();
+
+    /** API trocada ou salva de novo na tela: tenta ela já na próxima pergunta. */
+    public static void esquecerQueda() { QUEDA.limpar(); }
+
+    /** Falha que mostra a API fora do ar (e não um erro de configuração ou uma resposta cortada). */
+    static boolean contaComoQueda(String falha) {
+        if (falha == null || Provedor.ehParcial(falha) || falha.startsWith("a resposta veio sem texto")) return false;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^HTTP (\\d{3})").matcher(falha);
+        if (m.find()) { int c = Integer.parseInt(m.group(1)); return c >= 500 || c == 429 || c == 408; }
+        return !falha.startsWith("endereço da API inválido");  // sem rede, servidor fora, tempo esgotado
+    }
+
+    /** Pular a API agora: ela caiu há pouco e o modelo do celular pode responder no lugar. */
+    static boolean pularApi(Provedor api) {
+        if (!QUEDA.ativa(api.url, System.currentTimeMillis()) || !LlmLocal.disponivel()) return false;
+        android.util.Log.i("Conversa", "API " + api.rotulo() + " fora do ar há pouco: direto ao modelo do celular");
+        return true;
+    }
+
+    /** Anota o resultado de um pedido à API (para saber se ela caiu). */
+    static void anotar(Provedor api, String falha) {
+        if (falha == null) QUEDA.deuCerto(api.url);
+        else QUEDA.falhou(api.url, falha, System.currentTimeMillis());
+    }
+
     private static void responder(List<JSONObject> mensagens, boolean complexa, Pedacos saida) {
         Provedor api = Provedor.de(prefs());
         String erroApi = null;
-        if (usaApi(complexa)) {
+        if (usaApi(complexa) && !pularApi(api)) {
             String falha = api.conversar(mensagens, 1024, 0.7, saida);
+            anotar(api, falha);
             if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
             if (Provedor.ehParcial(falha)) {  // o texto já saiu pela metade: não troca de modelo (repetiria) e avisa que está cortado
                 ultimo = "api:" + api.rotulo();
@@ -244,8 +298,9 @@ public final class Conversa {
         if (Armazem.contexto() == null) return null;
         Provedor api = Provedor.de(prefs());
         StringBuilder sb = new StringBuilder();
-        if (api.pronto()) {
+        if (api.pronto() && !pularApi(api)) {
             String falha = api.conversar(mensagens, maxTokens, 0.3, sb::append);
+            anotar(api, falha);
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             sb.setLength(0);
         }
@@ -263,10 +318,11 @@ public final class Conversa {
         for (int tentativa = 0; tentativa < 2; tentativa++) {
             StringBuilder sb = new StringBuilder();
             String falha = api.conversar(mensagens, 400, temperatura, sb::append);
+            if (falha == null || !falha.startsWith("HTTP 429")) anotar(api, falha);  // 429 aqui: ela espera e tenta de novo
             if (falha == null && sb.toString().trim().length() > 0) return sb.toString().trim();
             int espera = Provedor.segundosDeEspera(falha);
             android.util.Log.w("Conversa", "agente: API " + api.rotulo() + ": " + Texto.cortar(String.valueOf(falha), 120));
-            if (espera <= 0 || espera > ESPERA_429_MAX || tentativa == 1) return null;
+            if (espera <= 0 || espera > ESPERA_429_MAX || tentativa == 1) { if (espera > 0) anotar(api, falha); return null; }
             try { Thread.sleep(espera * 1000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
         }
         return null;
@@ -283,7 +339,7 @@ public final class Conversa {
             if (apiTeste != null) return apiTeste.apply(mensagens);
             if (Armazem.contexto() == null) return null;
             Provedor api = Provedor.de(prefs());
-            if (api.pronto()) {
+            if (api.pronto() && !pularApi(api)) {
                 String r = completarComEspera(api, mensagens, 0.3);
                 if (r != null) return r;
             }

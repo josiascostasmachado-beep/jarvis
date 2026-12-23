@@ -43,6 +43,12 @@ public final class Atualizador {
     private Atualizador() { }
 
     /** O que a Release oferece. */
+    /** Identifica a versão já avisada. O commit pode vir vazio (Release criada sem alvo): aí vale a hora e o versionCode,
+     *  senão "" igual a "" fazia o aviso de versão nova nunca aparecer. */
+    public static String chaveDeAviso(Release r) {
+        return r.commit != null && !r.commit.isEmpty() ? r.commit : "v" + r.versionCode + "@" + r.publicadaMs;
+    }
+
     public static final class Release {
         public final String commit, urlAsset, sha256;
         public final long publicadaMs, versionCode, tamanho;

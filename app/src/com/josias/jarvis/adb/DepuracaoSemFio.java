@@ -230,7 +230,8 @@ public final class DepuracaoSemFio {
 
     public static void restaurar(final Context ctx, final Runnable fim) {
         final Context app = ctx.getApplicationContext();
-        if (!pareado(app) || restaurando) { if (fim != null) fim.run(); return; }
+        // o callback pode chamar shell/rede (temShell, iniciarServico): nunca na thread de quem pediu (os jobs rodam na principal)
+        if (!pareado(app) || restaurando) { if (fim != null) new Thread(fim, "depuracao-fim").start(); return; }
         restaurando = true;
         new Thread(() -> {
             try {
