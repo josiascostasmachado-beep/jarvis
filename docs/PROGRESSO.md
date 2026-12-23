@@ -23,7 +23,7 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [ ] E7 "Safira, que horas são" (nome e pedido na mesma frase) é rejeitado como "longo demais" (`durMax` 1,5 s): provável causa de "não ouviu Safira". Avaliar só o começo do trecho.
 - [ ] E8 Intervalo surdo de calibração a cada religada da escuta (0,2 s a 1,2 s); com piso salvo, não calibrar.
 - [ ] E9 Corte da escuta cedo: silêncio de 0,9 s fecha o pedido sem reabrir; piso do `FimDaFala` sobe durante fala contínua; `SOM_SEM_PALAVRA_MS` 3 s corta pedido legítimo em rede lenta.
-- [ ] E10 `Gravador`: `catch` não cobre RuntimeException; piso inicial mede a própria fala; sem conferir estado de gravação.
+- [x] E10 `Gravador`: `catch` não cobre RuntimeException; piso inicial mede a própria fala; sem conferir estado de gravação.
 - [ ] E11 `FimDaFala`/`Transcricao`: palavras de ligação ("um", "uma", "se") atrasam o fim; `juntar` descarta repetição legítima; "sua filha" no fim vira ", Safira".
 - [ ] E12 Custo do `melhorDistancia` (recalcula `featSeq` a cada quadro): GC e bateria.
 - [ ] E13 `negSeqs`/`negMins` sem lock (ConcurrentModificationException na calibração); `SessionOptions` e sessões ONNX sem `try/finally`.
