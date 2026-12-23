@@ -23,7 +23,19 @@ public final class Transcricao {
     /** Palavras para o reconhecedor puxar (EXTRA_BIASING_STRINGS, Android 13+) e para escolher entre as alternativas. */
     public static final List<String> VOCABULARIO = Arrays.asList(
             "Safira", "Jarvis", "Luna", "API", "Josias",
-            "WhatsApp", "Mercado Livre", "Shopee", "YouTube", "Spotify", "Brave", "Instagram", "Netflix", "Bling");
+            "WhatsApp", "Mercado Livre", "Shopee", "YouTube", "Spotify", "Brave", "Instagram", "Netflix", "Bling", "Claude", "Claude Duet");
+
+    /** "Cláudio Duarte", "Cláudio Dua", "Cloud Duet" -> "Claude Duet"; "Cloud" solto -> "Claude" (o app de IA dele). Caso real
+     *  22/12: virou contato e ela procurou "Cláudio Duarte" no WhatsApp em loop. Endereços ("cloud.algo") ficam. */
+    private static final Pattern CLAUDE_DUET = Pattern.compile(
+            "\\b(?:cl[aá]udio|cloud|clouds|clode|claude)\\s+(?:duarte|duet|dueto|duete|dua|duo)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern CLOUD = Pattern.compile("\\b(?:cloud|clouds|clode)\\b(?![.\\w])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** Acerta o nome do Claude na fala. */
+    public static String nomeDoClaude(String texto) {
+        if (texto == null) return null;
+        return CLOUD.matcher(CLAUDE_DUET.matcher(texto).replaceAll("Claude Duet")).replaceAll("Claude");
+    }
 
     // primeira letra + tamanho -> palavra; só o que não deixa dúvida (c5 cuzão/corno, b6 babaca/buceta, p7 punheta/putaria ficam)
     private static final Map<String, String> PALAVRAO = new HashMap<>();
@@ -74,7 +86,7 @@ public final class Transcricao {
     /** Desmascara e acerta o nome dela. */
     public static String corrigir(String texto) {
         if (texto == null) return null;
-        return nomeDela(desmascarar(texto)).trim();
+        return nomeDoClaude(nomeDela(desmascarar(texto))).trim();
     }
 
     /** Das alternativas do reconhecedor (a primeira é a mais provável), a que tem mais palavras do vocabulário;

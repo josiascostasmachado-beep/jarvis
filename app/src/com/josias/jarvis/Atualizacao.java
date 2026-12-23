@@ -165,11 +165,11 @@ public final class Atualizacao {
         if (!temToken(c)) return;
         try {
             Atualizador.Release r = verificar(c);
-            if (r == null || r.commit.equals(p(c).getString("avisado", ""))) return;
+            if (r == null || com.josias.jarvis.cerebro.Atualizador.chaveDeAviso(r).equals(p(c).getString("avisado", ""))) return;
             Intent abrir = new Intent(c, ConfiguracaoActivity.class).putExtra("atualizar", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             notificar(c, "Versão nova do Jarvis", r.descricao() + ". Toque para ver e instalar.",
                     PendingIntent.getActivity(c, 3, abrir, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            p(c).edit().putString("avisado", r.commit).apply();
+            p(c).edit().putString("avisado", com.josias.jarvis.cerebro.Atualizador.chaveDeAviso(r)).apply();
         } catch (IOException e) {
             Log.w(TAG, "verificação: " + e.getMessage());
         }
@@ -177,7 +177,7 @@ public final class Atualizacao {
 
     // ------------------------------------------------------------------ instalar (só depois do toque do Jorge)
     /** Baixa, confere e instala em segundo plano. Chamar só a partir do toque em "Instalar" ou em "Confirmar". */
-    static boolean instalar(final Context ctx, final Atualizador.Release r) {
+    static synchronized boolean instalar(final Context ctx, final Atualizador.Release r) {  // synchronized: o toque em Instalar e o Confirmar por voz não iniciam dois downloads
         if (instalando || r == null) return false;
         instalando = true;
         final Context app = ctx.getApplicationContext();
