@@ -12,6 +12,11 @@ public class TesteVigia {
         confere(VigiaJob.decidir(true, true, true) == VigiaJob.Acao.NADA, "ligado e vivo: nada");
         confere(VigiaJob.decidir(true, false, true) == VigiaJob.Acao.SHELL, "ligado, morto e pareado: religa pelo shell");
         confere(VigiaJob.decidir(true, false, false) == VigiaJob.Acao.AVISAR, "ligado, morto e sem pareamento: avisa para tocar");
+        int ALTA = android.app.NotificationManager.IMPORTANCE_HIGH;
+        confere(!Despertador.precisaTocarReserva(true, ALTA, true), "alarme: notificação normal toca sozinha, sem som de reserva");
+        confere(Despertador.precisaTocarReserva(false, ALTA, true), "alarme: notificações desligadas, toca o som de reserva");
+        confere(Despertador.precisaTocarReserva(true, android.app.NotificationManager.IMPORTANCE_LOW, true), "alarme: canal silenciado, toca o som de reserva");
+        confere(Despertador.precisaTocarReserva(true, ALTA, false), "alarme: canal sem som, toca o som de reserva");
         confere(JarvisService.periodoDoCiclo(true) == 1000 && JarvisService.periodoDoCiclo(false) == 5000, "ciclo do serviço: 1 s com a tela acesa, 5 s apagada");
         int base = JarvisAcessibilidade.eventosPara(false), ordens = JarvisAcessibilidade.eventosPara(true);
         confere(base == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "acessibilidade sem ordens do Claude: só troca de janela");
