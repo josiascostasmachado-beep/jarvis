@@ -203,6 +203,12 @@ public class TesteAtualizador {
         confere(instalada[0] == r && depois.startsWith("Baixando"), "Confirmar instala a Release mostrada");
         Atualizador.acoes = null;
 
+        Atualizador.Release comCommit = new Atualizador.Release("abc1234def", 1000L, 55L, "https://github.com/x/y/a.apk", 10L, "");
+        Atualizador.Release semCommit = new Atualizador.Release("", 1000L, 55L, "https://github.com/x/y/a.apk", 10L, "");
+        Atualizador.Release semCommit2 = new Atualizador.Release("", 2000L, 56L, "https://github.com/x/y/a.apk", 10L, "");
+        confere(Atualizador.chaveDeAviso(comCommit).equals("abc1234def"), "aviso: com commit, a chave é o commit");
+        confere(!Atualizador.chaveDeAviso(semCommit).isEmpty() && !Atualizador.chaveDeAviso(semCommit).equals(Atualizador.chaveDeAviso(semCommit2)),
+                "aviso: sem commit a chave não é vazia e muda a cada versão");
         System.out.println(falhas == 0 ? "TUDO CERTO (atualizador)" : falhas + " FALHA(S) (atualizador)");
         if (falhas > 0) System.exit(1);
     }
