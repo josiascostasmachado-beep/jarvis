@@ -35,6 +35,9 @@ Origem dos achados: auditoria do código em 2026-12-22 (arquivo:linha na época)
 - [x] E13 `negSeqs`/`negMins` sem lock (ConcurrentModificationException na calibração); `SessionOptions` e sessões ONNX sem `try/finally`.
 
 ### Bateria
+- [ ] B1 `acessibilidade.xml` assina `typeWindowContentChanged` de todos os apps; restringir (só com as ordens do Claude ligadas) e subir o timeout.
+- [x] B2 Ciclo de 1 s roda com a tela apagada; pausar no `SCREEN_OFF`.
+- [x] B3 `mostrarJanela` repete `addView` com exceção a cada 1 s sem permissão de sobreposição.
 - [x] B1 `acessibilidade.xml` assina `typeWindowContentChanged` de todos os apps; restringir (só com as ordens do Claude ligadas) e subir o timeout.
 - [ ] B2 Ciclo de 1 s roda com a tela apagada; pausar no `SCREEN_OFF`.
 - [ ] B3 `mostrarJanela` repete `addView` com exceção a cada 1 s sem permissão de sobreposição.

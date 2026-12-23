@@ -12,6 +12,7 @@ public class TesteVigia {
         confere(VigiaJob.decidir(true, true, true) == VigiaJob.Acao.NADA, "ligado e vivo: nada");
         confere(VigiaJob.decidir(true, false, true) == VigiaJob.Acao.SHELL, "ligado, morto e pareado: religa pelo shell");
         confere(VigiaJob.decidir(true, false, false) == VigiaJob.Acao.AVISAR, "ligado, morto e sem pareamento: avisa para tocar");
+        confere(JarvisService.periodoDoCiclo(true) == 1000 && JarvisService.periodoDoCiclo(false) == 5000, "ciclo do serviço: 1 s com a tela acesa, 5 s apagada");
         int base = JarvisAcessibilidade.eventosPara(false), ordens = JarvisAcessibilidade.eventosPara(true);
         confere(base == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "acessibilidade sem ordens do Claude: só troca de janela");
         confere((ordens & android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) != 0
