@@ -83,6 +83,18 @@ public class PalavraAtivacao {
 
     public short[] ultimoTrecho() { return ultimoTrecho; }
 
+    /** "Safira, que horas são" de uma vez: quando o nome vem num som comprido, a detecção espera a frase acabar e
+     *  guarda o áudio inteiro (nome + pedido) para o serviço transcrever, em vez de perder o pedido. */
+    static final float DUR_FRASE = 1.0f;     // som acima disto pode ter o pedido junto do nome
+    static final int FRASE_SIL = 35;         // 0,7 s de silêncio fecham a frase
+    static final int FRASE_MAX = 300;        // 6 s de frase no máximo
+    private volatile boolean emFrase = false;
+    private float detFrase = -1f;
+    private volatile short[] frase = null;
+
+    /** Áudio da última chamada que veio com o pedido junto (ou null); só pode ser lido uma vez. */
+    public short[] pegarFrase() { short[] f = frase; frase = null; return f; }
+
     /** Carrega os 3 modelos (assets). Devolve o tempo gasto em ms. */
     public long carregar() throws Exception {
         long t0 = SystemClock.elapsedRealtime();
@@ -244,7 +256,8 @@ public class PalavraAtivacao {
         short[] cap = new short[TAXA * 8];
         int ncap = 0, tch = 0, lastV = 0, silG = 0, zn = 0;
         double zsum = 0;
-        boolean capt = false, rejeitando = false;
+        boolean capt = false, rejeitando = false, fraseCapt = false;
+        int fraseChunks = 0;
         int zeros = 0;
         while (rodando) {
             AudioRecord r = rec;
@@ -302,14 +315,33 @@ public class PalavraAtivacao {
                         if (confereComeco) { rejeitando = true; silG = 0; }  // o resto do som não é chamada nova
                         long t0 = System.nanoTime();
                         resetarPipeline(); seq.clear(); voz.clear(); nivel.clear(); minTrecho = 9f;
+                        emFrase = confereComeco || dur >= DUR_FRASE; detFrase = -1f; frase = null;
                         short[] blk = new short[QUADRO];
                         for (int off = 0; off + QUADRO <= ncap && rodando; off += QUADRO) { System.arraycopy(cap, off, blk, 0, QUADRO); quadro(blk, lim); }
                         cpuNs += System.nanoTime() - t0;
                         fimDoTrecho();
+                        emFrase = false;
+                        if (detFrase >= 0) {  // ouviu o nome num som comprido: segue gravando até ele calar
+                            rejeitando = false; fraseCapt = true; fraseChunks = 0;
+                            if (silG >= GATE_SIL) silG = GATE_SIL;  // já houve uma pausa curta: conta a partir dela
+                            anotar("ouvi o nome com mais fala junto: gravando o pedido até você calar");
+                        }
                     } else {
                         if (!okDur) rejDur++; else rejEsp++;
                         if (longo) { rejeitando = true; silG = 0; }
                     }
+                }
+                continue;
+            }
+            if (fraseCapt) {  // nome + pedido de uma vez: grava até 0,7 s de silêncio (ou 6 s) e só então avisa
+                if (ncap + CHUNK <= cap.length) { System.arraycopy(c, 0, cap, ncap, CHUNK); ncap += CHUNK; }
+                fraseChunks++;
+                if (forte) silG = 0; else silG++;
+                if (silG >= FRASE_SIL || fraseChunks >= FRASE_MAX || ncap + CHUNK > cap.length) {
+                    fraseCapt = false;
+                    frase = java.util.Arrays.copyOf(cap, ncap);
+                    float sc = detFrase; detFrase = -1f;
+                    ouvinte.aoDetectar(sc);
                 }
                 continue;
             }
@@ -608,7 +640,9 @@ public class PalavraAtivacao {
             ultimaDistancia = d; ultimaDeteccaoEm = System.currentTimeMillis();
             Log.i(JarvisService.TAG, "palavra: distância " + d + (calibracao ? " (calibração)" : ""));
             anotar(String.format(java.util.Locale.ROOT, "ouvi a palavra (distância %.2f, até %.2f)", d, limiar) + (calibracao ? " [calibração]" : duranteFala ? " enquanto ela falava" : ""));
-            if (!calibracao) ouvinte.aoDetectar(1f - d);
+            if (calibracao) return;
+            if (emFrase) detFrase = 1f - d;  // o aviso sai quando a frase acabar (lacoDeAudio)
+            else { frase = null; ouvinte.aoDetectar(1f - d); }
         }
     }
 
