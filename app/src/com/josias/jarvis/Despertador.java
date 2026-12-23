@@ -88,6 +88,7 @@ public final class Despertador implements Lembretes.Agenda {
     @Override public void cancelar(int id) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         am.cancel(disparo(id));
+        pararReserva();
         ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIF_BASE + id);
     }
 
@@ -170,7 +171,44 @@ public final class Despertador implements Lembretes.Agenda {
                         "Soneca " + Lembretes.SONECA_MIN + " min", acao(c, ACAO_ADIAR, it, 300_000 + id)).build())
                 .build();
         n.flags |= Notification.FLAG_INSISTENT;
-        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTIF_BASE + id, n);
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify(NOTIF_BASE + id, n);
+        // o som do alarme vem da notificação; se ela está bloqueada ou o canal foi silenciado, o alarme tocaria mudo
+        NotificationChannel canal = nm.getNotificationChannel(CANAL_ALARME);
+        if (precisaTocarReserva(nm.areNotificationsEnabled(), canal == null ? NotificationManager.IMPORTANCE_HIGH : canal.getImportance(),
+                canal == null || canal.getSound() != null)) tocarReserva(c);
+    }
+
+    /** O som pela própria notificação não vai sair: notificações desligadas, canal abaixo de HIGH (sem som) ou sem som. */
+    static boolean precisaTocarReserva(boolean notificacoesLigadas, int importancia, boolean temSom) {
+        return !notificacoesLigadas || importancia < NotificationManager.IMPORTANCE_HIGH || !temSom;
+    }
+
+    private static android.media.Ringtone toque;
+    private static android.os.Handler mao;  // criado na primeira vez que toca (não na carga da classe)
+    private static final Runnable pararPorTempo = Despertador::pararReserva;
+
+    /** Toca o alarme padrão em volume de alarme, em repetição, até desligar, adiar ou 10 minutos. */
+    static synchronized void tocarReserva(Context c) {
+        try {
+            pararReserva();
+            Uri som = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (som == null) som = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+            toque = RingtoneManager.getRingtone(c.getApplicationContext(), som);
+            if (toque == null) return;
+            toque.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            toque.setLooping(true);
+            toque.play();
+            if (mao == null) mao = new android.os.Handler(android.os.Looper.getMainLooper());
+            mao.removeCallbacks(pararPorTempo);
+            mao.postDelayed(pararPorTempo, 10 * 60_000L);
+        } catch (RuntimeException e) { Log.w(TAG, "som de reserva do alarme", e); }
+    }
+
+    static synchronized void pararReserva() {
+        if (mao != null) mao.removeCallbacks(pararPorTempo);
+        if (toque != null) { try { toque.stop(); } catch (RuntimeException e) { /* já parado */ } toque = null; }
     }
 
     /** O celular estava desligado na hora: avisa sem tocar. */
@@ -192,6 +230,7 @@ public final class Despertador implements Lembretes.Agenda {
     }
 
     static void tirarNotificacao(Context c, int id) {
+        pararReserva();
         ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIF_BASE + id);
     }
 }

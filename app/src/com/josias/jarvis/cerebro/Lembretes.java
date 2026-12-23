@@ -69,16 +69,22 @@ public final class Lembretes {
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
+    private static String ultimoBom;  // o último conteúdo lido ou gravado com sucesso
+
     static JSONObject carregar() {
         synchronized (TRAVA) {
             File f = arquivo();
             if (f.exists()) {
                 String s = Armazem.ler(f);
+                if (s == null) {
+                    // falha de leitura (não é arquivo estragado): não renomeia nem recomeça do zero, senão os alarmes marcados
+                    // perderiam o id e o próximo salvar apagaria tudo. Usa o último conteúdo bom.
+                    try { if (ultimoBom != null) return new JSONObject(ultimoBom); } catch (JSONException e) { /* cai no vazio */ }
+                    return vazio();
+                }
                 try {
-                    if (s != null) {
-                        JSONObject d = new JSONObject(s);
-                        if (d.optJSONArray("itens") != null) return d;
-                    }
+                    JSONObject d = new JSONObject(s);
+                    if (d.optJSONArray("itens") != null) { ultimoBom = s; return d; }
                 } catch (JSONException e) { /* corrompido */ }
                 f.renameTo(new File(f.getPath() + ".corrompido-" + System.currentTimeMillis() / 1000));
             }
@@ -88,7 +94,7 @@ public final class Lembretes {
 
     private static void salvar(JSONObject d) {
         synchronized (TRAVA) {
-            try { Armazem.gravar(arquivo(), d.toString(1)); } catch (JSONException e) { throw new IllegalStateException(e); }
+            try { String t = d.toString(1); if (Armazem.gravar(arquivo(), t)) ultimoBom = t; } catch (JSONException e) { throw new IllegalStateException(e); }
         }
     }
 

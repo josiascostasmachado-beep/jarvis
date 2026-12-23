@@ -122,27 +122,47 @@ public final class Armazem {
         } catch (IOException e) { Log.w("Armazem", "anexar " + f + ": " + e); }
     }
 
-    public static byte[] lerTudo(InputStream in) throws IOException {
+    /** Limite do que se lê de uma vez da rede ou de um arquivo: um servidor ou arquivo gigante não estoura a memória do app. */
+    static final long MAX_LEITURA = 64L << 20;
+    /** Limites da importação de zip: por arquivo, no total e na quantidade de entradas (zip bomb). */
+    static final long MAX_ENTRADA_ZIP = 50L << 20, MAX_TOTAL_ZIP = 200L << 20;
+    static final int MAX_ENTRADAS_ZIP = 5000;
+
+    public static byte[] lerTudo(InputStream in) throws IOException { return lerTudo(in, MAX_LEITURA); }
+
+    /** Lê tudo, mas falha com IOException se passar de {@code max} bytes. */
+    static byte[] lerTudo(InputStream in, long max) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
-        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        while ((n = in.read(buf)) > 0) {
+            if (b.size() + (long) n > max) throw new IOException("arquivo grande demais (mais de " + (max >> 20) + " MB)");
+            b.write(buf, 0, n);
+        }
         return b.toByteArray();
     }
 
     /** Importa um zip de backup (memory/historico.jsonl, memory/tarefas.json, memory/coletas/*). Só aceita esses caminhos. */
     public static int importarZip(InputStream in) throws IOException {
-        int n = 0;
+        return importarZip(in, raiz, MAX_ENTRADA_ZIP, MAX_TOTAL_ZIP, MAX_ENTRADAS_ZIP);
+    }
+
+    static int importarZip(InputStream in, File destinoRaiz, long maxEntrada, long maxTotal, int maxEntradas) throws IOException {
+        int n = 0, vistas = 0;
+        long total = 0;
         try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(in)) {
             java.util.zip.ZipEntry e;
             while ((e = z.getNextEntry()) != null) {
+                if (++vistas > maxEntradas) throw new IOException("zip com entradas demais");
                 String nome = e.getName();
                 boolean ok = !e.isDirectory() && !nome.contains("..") && (nome.equals("memory/historico.jsonl")
                         || nome.equals("memory/tarefas.json") || (nome.startsWith("memory/coletas/") && nome.indexOf('/', 15) < 0));
                 if (!ok) continue;
-                File destino = new File(raiz, nome);
+                byte[] dados = lerTudo(z, Math.min(maxEntrada, maxTotal - total));  // o tamanho declarado no zip não vale: conta o que sai
+                total += dados.length;
+                File destino = new File(destinoRaiz, nome);
                 destino.getParentFile().mkdirs();
-                gravar(destino, lerTudo(z));
+                gravar(destino, dados);
                 n++;
             }
         }
