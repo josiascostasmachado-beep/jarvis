@@ -94,6 +94,14 @@ public final class Provedor {
         return new String[]{u.replaceAll("/+$", ""), q};
     }
 
+    /** Tira a chave de uma mensagem de erro (a chave pode estar na URL, e a mensagem de rede costuma repetir a URL). */
+    static String semChave(String texto, String chave) {
+        if (texto == null || chave == null || chave.isEmpty()) return texto;
+        String r = texto.replace(chave, "***");
+        try { r = r.replace(URLEncoder.encode(chave, "UTF-8"), "***"); } catch (java.io.UnsupportedEncodingException e) { /* UTF-8 existe */ }
+        return r;
+    }
+
     /** A URL final, com a chave na query quando "Como mandar a chave" pede (?key). */
     String comChaveNaUrl(String endereco) {
         if (chave.isEmpty() || !comoChave.startsWith("?")) return endereco;
@@ -111,6 +119,7 @@ public final class Provedor {
         try { c = (HttpURLConnection) new URL(comChaveNaUrl(endereco)).openConnection(); }
         catch (java.net.MalformedURLException e) { throw new IOException("endereço da API inválido (confira se começa com https://)"); }  // sem e.getMessage(): a URL pode levar a chave
         c.setConnectTimeout(Math.min(timeoutMs, CONEXAO_MAX_MS)); c.setReadTimeout(timeoutMs);  // servidor fora: desiste logo
+        c.setInstanceFollowRedirects(false);  // um redirecionamento levaria a chave (cabeçalho ou ?key) para outro endereço
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Content-Type", contentType);
         c.setRequestProperty("Accept", "application/json, text/event-stream, */*");
@@ -224,6 +233,7 @@ public final class Provedor {
             c = abrir(endereco, "application/json", TIMEOUT_MS);
             try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
             int cod = c.getResponseCode();
+            if (cod / 100 == 3) return "HTTP " + cod + ": a API redirecionou para outro endereço; confira o endereço nas configurações (a chave não é enviada para outro lugar)";
             if (cod / 100 != 2) {
                 String erro = lerTudo(c.getErrorStream());
                 String espera = cod == 429 ? esperaPedida(c.getHeaderField("Retry-After")) : "";
@@ -261,7 +271,8 @@ public final class Provedor {
         } catch (ErroDoProvedor e) {
             return entregou[0] ? parcial(e.getMessage()) : e.getMessage();
         } catch (IOException | JSONException e) {
-            return entregou[0] ? parcial(String.valueOf(e.getMessage() != null ? e.getMessage() : e)) : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
+            String m = semChave(String.valueOf(e.getMessage() != null ? e.getMessage() : e), chave);
+            return entregou[0] ? parcial(m) : m;
         } finally { if (c != null) c.disconnect(); }
     }
 

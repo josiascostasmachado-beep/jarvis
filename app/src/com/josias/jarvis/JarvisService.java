@@ -479,8 +479,11 @@ public class JarvisService extends Service {
     // ------------------------------------------------------------------ ciclo de 1 s: contexto
     private final Runnable ciclo = new Runnable() {
         @Override public void run() {
+            long proximo = 1000;
             try {
-                bloqueado = km.isKeyguardLocked() || !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+                boolean interativo = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+                bloqueado = km.isKeyguardLocked() || !interativo;
+                proximo = periodoDoCiclo(interativo);
                 reconciliar();
                 vigiarEscuta();
                 if (!palavraErro.isEmpty() && !avisouPalavra && !bloqueado) {  // com a tela bloqueada o aviso espera
@@ -491,10 +494,13 @@ public class JarvisService extends Service {
             } catch (Exception e) {
                 Log.w(TAG, "ciclo: " + e);
             }
-            ui.postDelayed(this, 1000);
+            ui.postDelayed(this, proximo);
         }
     };
 
+    /** Tela acesa: a cada 1 s. Tela apagada: a cada 5 s (o receiver da tela já reconcilia na hora quando ela acende), para o
+     *  processo não acordar a CPU toda hora. */
+    static long periodoDoCiclo(boolean telaInterativa) { return telaInterativa ? 1000 : 5000; }
     // vigia da escuta: se o microfone caiu (ligação, outro app, erro de leitura) ou o iniciar() falhou, a palavra ficava
     // morta até algum evento religar; agora o ciclo tenta de novo, com espera crescente (2, 4, 8... até 30 s)
     private int escutaFalhas = 0;
@@ -583,8 +589,19 @@ public class JarvisService extends Service {
         reconciliar();
     }
 
+    private boolean semSobreposicaoAvisada = false;
+
     private void mostrarJanela() {
         if (visivel || raiz == null) return;
+        if (!android.provider.Settings.canDrawOverlays(this)) {  // sem a permissão o addView lança a cada tentativa (1 por segundo)
+            if (!semSobreposicaoAvisada) {
+                semSobreposicaoAvisada = true;
+                Log.w(TAG, "sem permissão de sobreposição: a bolha não aparece");
+                anotarDiag("a bolha não aparece: falta a permissão \"aparecer sobre outros apps\" (tela do app)");
+            }
+            return;
+        }
+        semSobreposicaoAvisada = false;
         try {
             int[] p = new int[2];
             alvoPosicao(modoAtual, p);
@@ -904,7 +921,7 @@ public class JarvisService extends Service {
 
     static final long TRECHO_MAX_MS = 20_000;
     /** Começou a "ouvir fala" e nenhuma palavra veio nesse tempo: é barulho, fecha. */
-    static final long SOM_SEM_PALAVRA_MS = 3_000;
+    static final long SOM_SEM_PALAVRA_MS = 5_000;  // reconhecedor online em rede lenta demora para o primeiro texto parcial: 3 s cortava pedido de verdade
     /** Depois de ela terminar, quanto até a escuta do nome voltar (eram 3 s: chamadas nesse meio se perdiam). */
     static final long VOLTA_A_ESCUTAR_MS = 600;
     /** Continuação: música ou TV no fundo fazem o reconhecedor achar que ele ainda fala; não segura mais que isso. */

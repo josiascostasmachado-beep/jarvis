@@ -48,8 +48,15 @@ public final class Tarefas {
                 salvar(dados);
                 return dados;
             }
+            String lido = Armazem.ler(f);
+            if (lido == null) {  // falha de leitura (não é arquivo estragado): não renomeia nem recomeça do zero
+                try { if (ultimoBom != null) return new JSONObject(ultimoBom); } catch (Exception e) { /* cai no vazio */ }
+                return vazio();
+            }
             try {
-                return new JSONObject(Armazem.ler(f));
+                JSONObject d = new JSONObject(lido);
+                ultimoBom = lido;
+                return d;
             } catch (Exception e) {  // corrompido: guarda cópia e recomeça
                 f.renameTo(new File(f.getPath() + ".corrompido-" + System.currentTimeMillis() / 1000));
                 return vazio();
@@ -57,9 +64,11 @@ public final class Tarefas {
         }
     }
 
+    private static String ultimoBom;  // o último conteúdo lido ou gravado com sucesso
+
     static void salvar(JSONObject dados) {
         synchronized (TRAVA) {
-            try { Armazem.gravar(arquivo(), dados.toString(1)); } catch (JSONException e) { throw new IllegalStateException(e); }
+            try { String t = dados.toString(1); if (Armazem.gravar(arquivo(), t)) ultimoBom = t; } catch (JSONException e) { throw new IllegalStateException(e); }
         }
     }
 
@@ -213,7 +222,7 @@ public final class Tarefas {
                 JSONObject passo = passos.getJSONObject(indice);
                 if ("feito".equals(passo.getString("estado"))) continue;
                 String texto = passo.getString("texto");
-                android.util.Log.i("Tarefas", "tarefa " + id + " passo " + (indice + 1) + "/" + passos.length() + ": " + texto);
+                android.util.Log.i("Tarefas", "tarefa " + id + " passo " + (indice + 1) + "/" + passos.length() + ": " + Texto.paraLog(texto, false));  // o passo pode ter código ou dado pessoal: só o tamanho vai ao logcat
                 String resposta;
                 if (ehComando(texto)) resposta = "Não executo comando de tarefa dentro de uma tarefa.";
                 else {
