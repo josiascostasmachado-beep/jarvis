@@ -291,13 +291,15 @@ public class JarvisAcessibilidade extends AccessibilityService {
     // ------------------------------------------------------------------ texto, interruptores
     boolean digitar(String texto) { return escreverCampo(texto, false); }
 
-    /** Escreve no campo em foco (ou no primeiro editável): acrescenta, ou troca tudo com {@code substituir}. Campo de senha: recusa. */
+    /** Escreve no campo em foco (ou no primeiro editável): acrescenta, ou troca tudo com {@code substituir}. Campo de senha: só
+     *  num pedido dele com "Fazer sem confirmar" ligado (o agente só digita senha que ele mesmo falou no pedido). */
     boolean escreverCampo(String texto, boolean substituir) {
         AccessibilityNodeInfo r = raiz();
         if (r == null) return false;
         AccessibilityNodeInfo campo = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (campo == null || !campo.isEditable()) campo = primeiroEditavel(r, 0);
-        if (campo == null || campo.isPassword()) return false;  // o Jarvis nunca escreve em campo de senha
+        if (campo == null) return false;
+        if (campo.isPassword() && com.josias.jarvis.cerebro.Confirmacao.modo() != com.josias.jarvis.cerebro.Confirmacao.Modo.DIRETO) return false;
         CharSequence atual = campo.getText();
         String novo = (!substituir && atual != null && !campo.isShowingHintText() ? atual.toString() : "") + texto;
         Bundle args = new Bundle();

@@ -208,6 +208,7 @@ public class ConfiguracaoActivity extends Activity {
 
         // ---- ordens do Claude por notificação
         montarOrdens(raiz);
+        montarAutonomia(raiz);
 
         // ---- áudios e fotos do WhatsApp
         LinearLayout zap = cartao(raiz, "Áudios e fotos do WhatsApp");
@@ -750,6 +751,7 @@ public class ConfiguracaoActivity extends Activity {
         guiaAssinatura = "";
         mostrarDesbloqueio();
         mostrarOrdens();
+        mostrarAutoanalise();
         ui.post(atualizar);
         ligarSePediu();  // voltou da tela de sobreposição com tudo liberado: liga o que ele pediu
     }
@@ -1362,6 +1364,60 @@ public class ConfiguracaoActivity extends Activity {
         ultimasOrdens = texto("", 12, SUAVE);
         c.addView(ultimasOrdens, cheio(dp(6)));
         mostrarOrdens();
+    }
+
+    // ------------------------------------------------------------------ autonomia (cerebro/Confirmacao.java, cerebro/Autoanalise.java)
+    private TextView ultimaAutoanalise;
+
+    private void montarAutonomia(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Autonomia");
+        c.addView(texto("O que você pede, " + Identidade.ela() + " faz direto, sem cartão de confirmação: mandar mensagem, pagar, apagar e "
+                + "digitar a senha que você falar no pedido. Ordens do Claude e os testes da madrugada continuam sem fazer nada disso.", 13, SUAVE), cheio(dp(6)));
+        Switch direto = new Switch(this);
+        direto.setText("Fazer sem confirmar");
+        direto.setTextColor(TEXTO);
+        direto.setTextSize(15);
+        direto.setChecked(getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("sem_cartao", true));
+        direto.setOnCheckedChangeListener((b, sim) -> {
+            getSharedPreferences("seguranca", MODE_PRIVATE).edit().putBoolean("sem_cartao", sim).apply();
+            com.josias.jarvis.cerebro.Confirmacao.ligarSemCartao(sim);
+        });
+        c.addView(direto, cheio(dp(10)));
+        c.addView(texto("Autoanálise: todo dia às 01:30 " + Identidade.ela() + " revê o dia, desbloqueia com o PIN do cartão Desbloqueio por voz, "
+                + "testa de novo o que falhou (com a mídia no mudo, sem mandar nem tocar nada), trava de novo e pede ao Claude as mudanças "
+                + "no código como issues do GitHub. Usa o mesmo token do cartão Atualizar o Jarvis: no GitHub, edite esse token e "
+                + "acrescente \"Issues: Read and write\".", 13, SUAVE), cheio(dp(12)));
+        Switch noite = new Switch(this);
+        noite.setText("Autoanálise toda noite às 01:30");
+        noite.setTextColor(TEXTO);
+        noite.setTextSize(15);
+        noite.setChecked(AutoanaliseNoite.ligada(this));
+        noite.setOnCheckedChangeListener((b, sim) -> AutoanaliseNoite.ligar(this, sim));
+        c.addView(noite, cheio(dp(8)));
+        TextView aviso = texto("", 13, SUAVE);
+        Button agora = botao("Rodar agora", false);
+        agora.setOnClickListener(v -> {
+            JarvisService s = JarvisService.instancia;
+            if (s == null) { avisar(aviso, "Ligue " + Identidade.oNome() + " primeiro.", false); return; }
+            if (AutoanaliseNoite.rodandoAgora()) { avisar(aviso, "Já está rodando.", true); return; }
+            s.rodarAutoanalise(true);
+            avisar(aviso, "Rodando: " + Identidade.ela() + " vai mexer na tela por uns minutos. O relatório aparece aqui.", true);
+        });
+        c.addView(agora, cheio(dp(10)));
+        c.addView(aviso, cheio(dp(8)));
+        ultimaAutoanalise = texto("", 12, SUAVE);
+        c.addView(ultimaAutoanalise, cheio(dp(6)));
+        mostrarAutoanalise();
+    }
+
+    private void mostrarAutoanalise() {
+        if (ultimaAutoanalise == null) return;
+        com.josias.jarvis.cerebro.CodigoVoz.Guarda g = AutoanaliseNoite.guarda(this);
+        String r = com.josias.jarvis.cerebro.Autoanalise.ultimo(g);
+        long q = com.josias.jarvis.cerebro.Autoanalise.ultimoQuando(g);
+        if (r == null || q == 0) { ultimaAutoanalise.setText("Ainda não rodou."); return; }
+        String quando = new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(q));
+        ultimaAutoanalise.setText("Última (" + quando + "):\n" + (r.length() > 1500 ? r.substring(0, 1499) + "…" : r));
     }
 
     private void mostrarOrdens() {

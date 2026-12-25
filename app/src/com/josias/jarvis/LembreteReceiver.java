@@ -15,6 +15,7 @@ public class LembreteReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         String acao = i.getAction();
         if (acao == null) return;
+        if (AutoanaliseNoite.ACAO.equals(acao)) { AutoanaliseNoite.disparou(c); return; }  // 01:30: autoanálise da Safira
         Despertador.iniciar(c);
         int id = i.getIntExtra(Despertador.EXTRA_ID, -1);
         try {

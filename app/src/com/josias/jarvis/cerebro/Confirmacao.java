@@ -31,6 +31,45 @@ public final class Confirmacao {
 
     private Confirmacao() { }
 
+    // ------------------------------------------------------------------ sem cartão (pedido do Jorge 25/12)
+    /** Como tratar agora um passo que mandaria, pagaria, apagaria ou mexeria em senha. */
+    public enum Modo {
+        /** Mostra o cartão e espera o Confirmar (como sempre foi). */
+        CARTAO,
+        /** Faz na hora: o pedido é dele e "Fazer sem confirmar" está ligado. */
+        DIRETO,
+        /** Autoanálise da madrugada: não faz e não mostra cartão (ninguém para tocar); só anota onde parou. */
+        ENSAIO
+    }
+
+    /** "Fazer sem confirmar" (cartão Autonomia). No celular começa ligado (pedido do Jorge 25/12: "o que eu peço seja feito,
+     *  sem pedir permissão"); fora do celular (testes) começa desligado. */
+    private static volatile boolean semCartao;
+    /** O pedido em andamento é dele: voz, chat do app ou rotina que ele criou. Ordem do Claude e autoanálise não são. */
+    private static volatile boolean doDono;
+    private static volatile boolean ensaio;
+
+    public static void ligarSemCartao(boolean sim) { semCartao = sim; }
+    public static boolean semCartaoLigado() { return semCartao; }
+
+    /** Marca de quem é o pedido que vai rodar; devolve a marca anterior (para restaurar no fim). */
+    static boolean marcarDono(boolean dele) { boolean antes = doDono; doDono = dele; return antes; }
+    /** Liga/desliga o ensaio (autoanálise); devolve o anterior. */
+    static boolean marcarEnsaio(boolean sim) { boolean antes = ensaio; ensaio = sim; return antes; }
+
+    public static Modo modo() {
+        if (ensaio) return Modo.ENSAIO;
+        return semCartao && doDono ? Modo.DIRETO : Modo.CARTAO;
+    }
+
+    /** Roda já a ação no modo direto (sem cartão), protegendo de exceção como o {@link #confirmar}. */
+    public static String fazerDireto(Supplier<String> acao) {
+        try { return acao.get(); }
+        catch (RuntimeException e) { return "Não consegui terminar: " + e.getMessage(); }
+    }
+
+    static final String ENSAIO_PAROU = "Na autoanálise eu não faço isso (mandar, pagar, apagar ou senha): parei antes de ";
+
     /** Guarda a ação (substitui um pedido anterior) e devolve o pedido para o cartão mostrar. */
     public static synchronized Pedido pedir(String descricao, boolean porCodigo, Supplier<String> acao, long agoraMs) {
         long id;

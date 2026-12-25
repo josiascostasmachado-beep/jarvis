@@ -539,6 +539,11 @@ public final class Ponte {
         final int x = e.x, y = e.y;
         String app = foco.contains("/") ? foco.substring(0, foco.indexOf('/')) : foco;
         String descricao = "Tocar em \"" + rotulo + "\"" + (app.isEmpty() ? "" : " no " + app) + ".";
+        switch (Confirmacao.modo()) {
+            case DIRETO: return Confirmacao.fazerDireto(() -> tocarConfirmado(foco, rotulo, x, y));  // pedido dele: sem cartão
+            case ENSAIO: return Confirmacao.ENSAIO_PAROU + "tocar em \"" + rotulo + "\".";
+            default:
+        }
         Confirmacao.Pedido p = Confirmacao.pedir(descricao, porCodigo, () -> tocarConfirmado(foco, rotulo, x, y), System.currentTimeMillis());
         amb.pedirConfirmacao(p);
         String r = "Pra tocar em \"" + rotulo + "\" preciso do seu ok: toca em Confirmar no cartão do Jarvis";
@@ -698,10 +703,16 @@ public final class Ponte {
         if (enviar == null) return "Escrevi a mensagem para " + nome + ", mas não achei o botão Enviar. Ficou escrita, sem enviar.";
         final String foco = c.foco(), rotulo = enviar.texto;
         final int x = enviar.x, y = enviar.y;
-        Confirmacao.Pedido p = Confirmacao.pedir("Mandar no WhatsApp para " + nome + ": \u201C" + texto + "\u201D", true, () -> {
+        java.util.function.Supplier<String> mandar = () -> {
             String r = tocarConfirmado(foco, rotulo, x, y);
             return r.startsWith("Pronto") ? "Pronto, mandei para " + nome + " no WhatsApp." : r;
-        }, System.currentTimeMillis());
+        };
+        switch (Confirmacao.modo()) {
+            case DIRETO: return Confirmacao.fazerDireto(mandar);
+            case ENSAIO: return Confirmacao.ENSAIO_PAROU + "mandar para " + nome + " (ficou escrito, sem enviar).";
+            default:
+        }
+        Confirmacao.Pedido p = Confirmacao.pedir("Mandar no WhatsApp para " + nome + ": \u201C" + texto + "\u201D", true, mandar, System.currentTimeMillis());
         amb.pedirConfirmacao(p);
         return (sugerido ? "Sugiro mandar para " : "Escrevi para ") + nome + ": " + texto + ". " + WhatsApp.comoConfirmar();
     }

@@ -27,9 +27,9 @@ public final class Memoria {
             this.via = via == null ? "" : via;
         }
         /** Foi um comando executado no celular (e não conversa)? */
-        boolean acao() { return modelo.startsWith("acao:") || modelo.startsWith("rotina:"); }
-        /** Feita sozinha (recorrência das tarefas), sem ele pedir. */
-        public boolean rotina() { return modelo.startsWith("rotina:"); }
+        boolean acao() { return modelo.startsWith("acao:") || rotina(); }
+        /** Feita sozinha (recorrência das tarefas ou o teste da autoanálise da madrugada), sem ele pedir. */
+        public boolean rotina() { return modelo.startsWith("rotina:") || modelo.startsWith(Autoanalise.ORIGEM + ":"); }
     }
 
     /** Só para os testes: o histórico fora do celular. */

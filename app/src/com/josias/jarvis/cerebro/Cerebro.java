@@ -132,7 +132,8 @@ public final class Cerebro {
     /** Classifica, executa e devolve a resposta para ser falada. */
     public String processar(String texto) { return processarComo(null, texto); }
 
-    /** Quem pediu o que está rodando: "acao" (Josias) ou "rotina" (recorrência das tarefas). Só muda com {@link #ocupado}. */
+    /** Quem pediu o que está rodando: "acao" (Josias), "rotina" (recorrência das tarefas) ou "autoanalise" (a revisão da
+     *  madrugada, {@link Autoanalise}). Só muda com {@link #ocupado}. */
     private String origem = "acao";
 
     /** Como {@link #processar}, marcando no histórico de onde veio o pedido ({@code null}: mantém o atual). */
@@ -148,7 +149,7 @@ public final class Cerebro {
     /** Guarda no histórico o comando executado no celular (o agente de tela, abrir app, lembrete...), para a Safira
      *  lembrar na conversa o que ela fez e o que achou. */
     private String lembrar(String texto, String rota, String resposta) {
-        if (resposta == null || resposta.trim().isEmpty()) return resposta;
+        if (resposta == null || resposta.trim().isEmpty() || Autoanalise.ORIGEM.equals(origem)) return resposta;  // o ensaio não entra no histórico
         Memoria.salvarTroca(texto, resposta, origem + ":" + rota.replaceFirst("^acao:", ""), System.currentTimeMillis(), canal);
         Historico.compactarDepois();
         return resposta;
@@ -189,7 +190,43 @@ public final class Cerebro {
         finally { ocupado.unlock(); }
     }
 
+    /** Autoanálise da madrugada ({@link Autoanalise}): roda de novo um pedido que falhou, sem nada sensível
+     *  ({@link Confirmacao.Modo#ENSAIO}), sem falar e sem entrar no histórico nem na conversa. Ação direta (abrir app...) vai
+     *  pelas ações; o resto, pelo agente de tela. Chamar na thread de {@link #fila}. */
+    public String ensaiar(String pedido) {
+        ocupado.lock();
+        String antesOrigem = origem, antesCanal = canal;
+        boolean antesEnsaio = Confirmacao.marcarEnsaio(true), antesDono = Confirmacao.marcarDono(false);
+        try {
+            origem = Autoanalise.ORIGEM;
+            canal = CANAL_TEXTO;  // como escrito: sem falar e sem pedir o desbloqueio por voz (o celular já foi aberto)
+            Router.Rota rota = Router.classificar(pedido);
+            if ("acao:abrir_app".equals(rota.nome)) return executarAcao(rota, pedido);
+            String r = agente.executar(pedido + Autoanalise.AVISO_ENSAIO);
+            try { controle.home(); } catch (RuntimeException e) { /* sem acessibilidade: fica onde está */ }
+            return r == null || r.isEmpty() ? "Não consegui fazer no celular." : r;
+        } catch (RuntimeException e) {
+            return "Deu um erro: " + e.getMessage();
+        } finally {
+            Confirmacao.marcarEnsaio(antesEnsaio);
+            Confirmacao.marcarDono(antesDono);
+            origem = antesOrigem; canal = antesCanal;
+            ocupado.unlock();
+        }
+    }
+
+    /** O pedido é dele (voz, chat do app ou rotina que ele criou)? Ordem do Claude e a autoanálise não: aí o que manda, paga
+     *  ou apaga continua no cartão (ou, na autoanálise, não é feito). */
+    boolean pedidoDoDono() { return !CANAL_CLAUDE.equals(canal) && !Autoanalise.ORIGEM.equals(origem); }
+
+    /** Marca para as confirmações ({@link Confirmacao#modo}) de quem é o pedido, e desfaz a marca no fim. */
     private String processarSemTrava(String texto) {
+        boolean antes = Confirmacao.marcarDono(pedidoDoDono());
+        try { return processarMarcado(texto); }
+        finally { Confirmacao.marcarDono(antes); }
+    }
+
+    private String processarMarcado(String texto) {
         if (ehCodigo(texto)) return lembrar("(falei o código de voz)", "confirmacao", confirmarPorCodigo(texto));  // o código nunca vai para o histórico
         if (Confirmacao.pendente(System.currentTimeMillis()) != null) {
             String t = Texto.normalizar(texto);
@@ -222,7 +259,7 @@ public final class Cerebro {
         // mais autorização pra nada que eu pedir"). O que separa conversa de pedido é o roteador (só verbo dirigido a ela) e o
         // prompt; as confirmações do agente para pagar, enviar, apagar e senha continuam no cartão.
         if (tela != null) resposta = (resposta + " " + mexerNoCelular(tela)).trim();
-        Memoria.salvarTroca(texto, resposta, "rotina".equals(origem) ? "rotina:conversa" : Conversa.ultimo, System.currentTimeMillis(), canal);
+        Memoria.salvarTroca(texto, resposta, "acao".equals(origem) ? Conversa.ultimo : origem + ":conversa", System.currentTimeMillis(), canal);
         Lembrancas.aprenderDepois(texto, resposta, Conversa.ultimo);  // ela guarda o que ele contou de novo
         Historico.compactarDepois();
         return resposta;
