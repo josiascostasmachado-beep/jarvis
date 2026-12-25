@@ -45,7 +45,7 @@ public final class AgenteTela {
             "Você controla um celular Android para o usuário, um passo por vez, lendo a tela e tocando nela. "
             + "A cada passo você recebe o PEDIDO, os PASSOS ANTERIORES e a TELA ATUAL (lista numerada: [n] tipo \"texto\"). "
             + "Responda com UM único objeto JSON e nada além dele. Ações:\n"
-            + "{\"acao\":\"abrir_app\",\"app\":\"Mercado Livre\"}\n"
+            + "{\"acao\":\"abrir_app\",\"app\":\"<nome do app que o pedido ou o usuário citou>\"}\n"
             + "{\"acao\":\"tocar\",\"indice\":3}\n"
             + "{\"acao\":\"segurar\",\"indice\":3}  (toque longo: abre o menu de um item, seleciona uma mensagem)\n"
             + "{\"acao\":\"ler\",\"indice\":5}  (traz o texto inteiro desse item; use quando ele aparece cortado com …)\n"
@@ -283,11 +283,27 @@ public final class AgenteTela {
         String i;
         while ((i = INSTRUCOES.poll()) != null) {
             s.instrucoes.add(i);
-            s.anotar("O USUÁRIO DISSE AGORA: \"" + i + "\" (siga isso)");
+            String aberto = abrirDireto(i);
+            s.anotar("O USUÁRIO DISSE AGORA: \"" + i + "\"" + (aberto != null ? " (já abri o " + aberto + " direto; siga daí)" : " (siga isso)"));
             veio = true;
         }
         if (veio) s.seguindo = false;
         return veio;
+    }
+
+    /** "abre o Brave" no meio do trabalho: abre o app na hora, sem o modelo (caso real 25/12: ele pediu o Brave e o modelo
+     *  abriu o Mercado Livre, o app do exemplo do prompt). Devolve o nome aberto, ou null se não é isso ou não deu. */
+    static final Pattern ABRE_NO_MEIO = Pattern.compile("^(?:" + Cerebro.NOMES + "\\s+)?(?:nao\\s+)?(?:abre|abra|abrir|abri|entra no|entra na|vai no|vai na|volta pro|volta pra|volta para o)\\s+(?:o |a )?([a-z0-9 ]{2,30}?)(?:\\s+(?:pra mim|por favor|ai|agora))*$");
+
+    String abrirDireto(String instrucao) {
+        java.util.regex.Matcher m = ABRE_NO_MEIO.matcher(Texto.normalizar(instrucao == null ? "" : instrucao).replaceAll("[.!?,]", " ").trim());
+        if (!m.find()) return null;
+        String nome = m.group(1).trim();
+        if (nome.isEmpty() || nome.split("\\s+").length > 3) return null;
+        String pacote = ponte.resolverPacote(nome);
+        if (pacote == null || !c.abrir(pacote)) return null;
+        for (int k = 0; k < 8 && !c.foco().startsWith(pacote + "/"); k++) if (!pausa(500)) break;
+        return nome;
     }
 
     private String laco(Sessao s) {
@@ -502,6 +518,7 @@ public final class AgenteTela {
                 return a.resposta;
 
             case Acao.ABRIR_APP: {
+                if (Texto.normalizar(a.app).contains("nome do app")) { s.anotar("abrir_app: escreva o nome de verdade do app que o pedido cita"); return null; }
                 mostrar(s, "abrindo " + a.app);
                 String pacote = ponte.resolverPacote(a.app);
                 if (pacote == null) { s.anotar("abrir_app " + a.app + ": não achei esse app no celular"); return null; }

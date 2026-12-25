@@ -1,0 +1,397 @@
+package com.josias.jarvis.cerebro;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Padrões: pedidos de sempre feitos por uma sequência fixa de passos, sem IA, sempre do mesmo jeito (pedido do Jorge
+ * 25/12: "não precisa ser diferente, pode seguir o mesmo padrão, sempre"). A Safira reconhece o objetivo pelas palavras
+ * do pedido (todas as palavras de um gatilho, em qualquer ordem e com qualquer frase em volta), roda os passos lendo a
+ * tela pela acessibilidade, e no fim lê a tela de novo para conferir se chegou (o "print"). Se um passo não der, ela
+ * para, anota onde parou e por quê ({@link #registrarFalha}, a autoanálise da madrugada lê) e o agente de tela continua
+ * dali com a IA.
+ *
+ * O primeiro padrão vem pronto (a playlist de rock: Brave, YouTube Music, Biblioteca, "rock"). Os que a autoanálise
+ * aprende dos pedidos repetidos ficam em memory/padroes.json.
+ */
+public final class Padroes {
+    private Padroes() { }
+
+    // ------------------------------------------------------------------ modelo
+    public static final class Passo {
+        /** url (alvo = navegador, valor = endereço), app (alvo = nome), esperar (alvo = textos), tocar (alvo = textos),
+         *  digitar (valor), enter, rolar (valor = baixo/cima), voltar, inicio. Textos alternativos separados por "|". */
+        public final String acao, alvo, valor;
+        /** Passo que pode faltar (não para o padrão). */
+        public final boolean opcional;
+        /** Só roda se o pedido tiver uma destas palavras ("toca|ouvir"). "" = sempre. */
+        public final String se;
+        public final long ms;
+        Passo(String acao, String alvo, String valor, boolean opcional, String se, long ms) {
+            this.acao = acao; this.alvo = alvo == null ? "" : alvo; this.valor = valor == null ? "" : valor;
+            this.opcional = opcional; this.se = se == null ? "" : se; this.ms = ms;
+        }
+        static Passo de(JSONObject o) {
+            return new Passo(o.optString("a"), o.optString("alvo"), o.optString("valor"), o.optBoolean("opcional"), o.optString("se"), o.optLong("ms", 0));
+        }
+        JSONObject json() throws JSONException {
+            JSONObject o = new JSONObject().put("a", acao);
+            if (!alvo.isEmpty()) o.put("alvo", alvo);
+            if (!valor.isEmpty()) o.put("valor", valor);
+            if (opcional) o.put("opcional", true);
+            if (!se.isEmpty()) o.put("se", se);
+            if (ms > 0) o.put("ms", ms);
+            return o;
+        }
+        /** Em palavras, para o relatório e para o agente de tela continuar. */
+        public String descrever() {
+            switch (acao) {
+                case "url": return "abrir " + valor.replaceFirst("^https://", "") + (alvo.isEmpty() ? "" : " no " + alvo);
+                case "app": return "abrir o app " + alvo;
+                case "esperar": return "esperar aparecer \"" + alvo.replace("|", "\" ou \"") + "\"";
+                case "tocar": return "tocar em \"" + alvo.replace("|", "\" ou \"") + "\"";
+                case "digitar": return "digitar \"" + valor + "\"";
+                case "rolar": return "rolar para " + (valor.isEmpty() ? "baixo" : valor);
+                default: return acao;
+            }
+        }
+    }
+
+    public static final class Padrao {
+        public final String id, nome, conferir, pronto;
+        /** Cada gatilho é um conjunto de palavras (normalizadas): o pedido tem que ter todas as de algum deles. */
+        public final List<Set<String>> gatilhos = new ArrayList<>();
+        public final List<Passo> passos = new ArrayList<>();
+        public final boolean aprendido;
+        Padrao(String id, String nome, String conferir, String pronto, boolean aprendido) {
+            this.id = id; this.nome = nome; this.conferir = conferir == null ? "" : conferir;
+            this.pronto = pronto == null || pronto.isEmpty() ? "Pronto." : pronto; this.aprendido = aprendido;
+        }
+        static Padrao de(JSONObject o, boolean aprendido) {
+            Padrao p = new Padrao(o.optString("id"), o.optString("nome"), o.optString("conferir"), o.optString("pronto"), aprendido);
+            JSONArray g = o.optJSONArray("gatilhos");
+            for (int i = 0; g != null && i < g.length(); i++) { Set<String> s = palavras(g.optString(i)); if (!s.isEmpty()) p.gatilhos.add(s); }
+            JSONArray a = o.optJSONArray("passos");
+            for (int i = 0; a != null && i < a.length(); i++) { JSONObject x = a.optJSONObject(i); if (x != null) p.passos.add(Passo.de(x)); }
+            return p;
+        }
+        JSONObject json() throws JSONException {
+            JSONObject o = new JSONObject().put("id", id).put("nome", nome).put("conferir", conferir).put("pronto", pronto);
+            JSONArray g = new JSONArray();
+            for (Set<String> s : gatilhos) g.put(String.join(" ", new java.util.TreeSet<>(s)));
+            JSONArray a = new JSONArray();
+            for (Passo p : passos) a.put(p.json());
+            return o.put("gatilhos", g).put("passos", a);
+        }
+    }
+
+    /** Os padrões que vêm prontos. A playlist: o Jorge (25/12) explicou o caminho, Brave > YouTube Music > Biblioteca > "rock". */
+    static final String EMBUTIDOS = "[{\"id\":\"playlist_rock\",\"nome\":\"Playlist de rock no YouTube Music (Brave)\","
+            + "\"gatilhos\":[\"playlist rock\",\"lista rock\"],"
+            + "\"passos\":["
+            + "{\"a\":\"url\",\"alvo\":\"Brave\",\"valor\":\"https://music.youtube.com/library/playlists\"},"
+            + "{\"a\":\"esperar\",\"alvo\":\"rock\",\"ms\":15000},"
+            + "{\"a\":\"tocar\",\"alvo\":\"rock\"},"
+            + "{\"a\":\"esperar\",\"alvo\":\"reproduzir|play|aleatorio|ordem aleatoria|shuffle|tocar\",\"ms\":12000,\"opcional\":true},"
+            + "{\"a\":\"tocar\",\"alvo\":\"reproduzir|play|tocar\",\"opcional\":true,\"se\":\"toca|tocar|toque|ouvir|escutar|coloca|bota|poe|play\"}"
+            + "],\"conferir\":\"rock\",\"pronto\":\"Pronto, abri sua playlist de rock no YouTube Music.\"}]";
+
+    // ------------------------------------------------------------------ reconhecer o pedido
+    /** Palavras que não dizem o objetivo: artigos, cortesia, o nome dela e os verbos de pedido. */
+    static final Set<String> VAZIAS = new HashSet<>(Arrays.asList(
+            "o", "a", "os", "as", "um", "uma", "de", "do", "da", "dos", "das", "no", "na", "nos", "nas", "pra", "para", "pro", "e",
+            "me", "mim", "eu", "voce", "vc", "ai", "ae", "por", "favor", "safira", "jarvis", "ei", "oi", "que", "com", "em", "ta",
+            "agora", "minha", "meu", "minhas", "meus", "sua", "seu", "la", "aqui", "ja", "so", "isso", "esse", "essa",
+            "abre", "abra", "abrir", "abro", "abri", "entra", "entre", "entrar", "coloca", "coloque", "bota", "poe", "mostra",
+            "mostre", "quero", "queria", "pode", "poderia", "consegue", "toca", "tocar", "toque", "ouvir", "escutar", "play", "liga"));
+
+    static Set<String> palavras(String texto) {
+        Set<String> s = new HashSet<>();
+        String n = Texto.normalizar(texto == null ? "" : texto).replaceAll("[^a-z0-9 ]", " ");
+        for (String w : n.split("\\s+")) if (w.length() > 1 && !VAZIAS.contains(w)) s.add(plural(w));
+        return s;
+    }
+
+    /** "playlists" e "musicas" valem como "playlist" e "musica". */
+    static String plural(String w) { return w.length() > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.substring(0, w.length() - 1) : w; }
+
+    /** Pedido que nega ("não abre a playlist") ou só fala dela ("gostei da playlist de rock?") não roda o padrão. */
+    private static final Pattern NEGA = Pattern.compile("\\b(?:nao|nunca|para de|pare de|fecha|fechar|sai d)\\b");
+    /** "me lembra de abrir a playlist amanhã", "todo dia às 8": é lembrete ou rotina, não agora. */
+    private static final Pattern NAO_AGORA = Pattern.compile("\\b(?:lembr\\w*|alarme|desperta\\w*|amanha|depois|daqui|todo dia|toda|a cada|as \\d|quando)\\b");
+
+    /** O padrão do pedido, ou null. */
+    public static Padrao achar(String pedido) {
+        if (pedido == null || pedido.trim().isEmpty()) return null;
+        String n = Texto.normalizar(pedido);
+        if (NEGA.matcher(n).find() || NAO_AGORA.matcher(n).find()) return null;
+        Set<String> tem = palavras(pedido);
+        for (Padrao p : todos())
+            for (Set<String> g : p.gatilhos) if (tem.containsAll(g)) return p;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ guardados
+    static File arquivoTeste;
+
+    private static File arquivo() { return arquivoTeste != null ? arquivoTeste : Armazem.contexto() == null ? null : Armazem.memoria("padroes.json"); }
+
+    /** Os prontos e os aprendidos (estes primeiro: um aprendido pode corrigir um pronto com o mesmo id). */
+    public static synchronized List<Padrao> todos() {
+        List<Padrao> out = new ArrayList<>(aprendidos());
+        Set<String> ids = new HashSet<>();
+        for (Padrao p : out) ids.add(p.id);
+        try {
+            JSONArray a = new JSONArray(EMBUTIDOS);
+            for (int i = 0; i < a.length(); i++) { Padrao p = Padrao.de(a.getJSONObject(i), false); if (!ids.contains(p.id)) out.add(p); }
+        } catch (JSONException e) { throw new IllegalStateException("padrões prontos com JSON errado: " + e.getMessage()); }
+        return out;
+    }
+
+    static synchronized List<Padrao> aprendidos() {
+        List<Padrao> out = new ArrayList<>();
+        File f = arquivo();
+        if (f == null || !f.isFile()) return out;
+        try {
+            JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            JSONArray a = o.optJSONArray("padroes");
+            for (int i = 0; a != null && i < a.length(); i++) { JSONObject x = a.optJSONObject(i); if (x != null) out.add(Padrao.de(x, true)); }
+        } catch (Exception e) { /* arquivo estragado: fica só com os prontos */ }
+        return out;
+    }
+
+    /** Guarda um padrão aprendido (troca o de mesmo id). false se não deu. */
+    static synchronized boolean guardar(Padrao novo) {
+        File f = arquivo();
+        if (f == null) return false;
+        List<Padrao> l = aprendidos();
+        l.removeIf(p -> p.id.equals(novo.id));
+        l.add(novo);
+        while (l.size() > 40) l.remove(0);
+        try {
+            JSONArray a = new JSONArray();
+            for (Padrao p : l) a.put(p.json());
+            java.nio.file.Files.write(f.toPath(), new JSONObject().put("padroes", a).toString(1).getBytes(StandardCharsets.UTF_8));
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    // ------------------------------------------------------------------ falhas (a autoanálise lê)
+    static File arquivoFalhasTeste;
+
+    private static File arquivoFalhas() {
+        return arquivoFalhasTeste != null ? arquivoFalhasTeste : Armazem.contexto() == null ? null : Armazem.memoria("padroes_falhas.json");
+    }
+
+    /** Onde o padrão parou: objetivo (o pedido), até onde chegou, o passo que faltou, por quê e o que estava na tela. */
+    static synchronized void registrarFalha(String id, String pedido, int passo, String descricao, String motivo, String tela, long quando) {
+        File f = arquivoFalhas();
+        if (f == null) return;
+        try {
+            JSONArray a = f.isFile() ? new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)) : new JSONArray();
+            a.put(new JSONObject().put("id", id).put("pedido", pedido).put("passo", passo).put("desc", descricao).put("motivo", motivo)
+                    .put("tela", tela == null ? "" : tela.length() > 400 ? tela.substring(0, 400) : tela).put("quando", quando));
+            JSONArray fim = new JSONArray();
+            for (int i = Math.max(0, a.length() - 30); i < a.length(); i++) fim.put(a.get(i));
+            java.nio.file.Files.write(f.toPath(), fim.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) { /* não atrapalha o pedido */ }
+    }
+
+    /** As falhas de padrão das últimas {@code janelaMs}, em uma linha cada (a autoanálise limpa antes de mandar). */
+    static synchronized List<String> falhasRecentes(long agora, long janelaMs) {
+        List<String> out = new ArrayList<>();
+        File f = arquivoFalhas();
+        if (f == null || !f.isFile()) return out;
+        try {
+            JSONArray a = new JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                if (agora - o.optLong("quando") > janelaMs) continue;
+                out.add(o.optString("id") + ": pedido \"" + o.optString("pedido") + "\" parou no passo " + o.optInt("passo") + " ("
+                        + o.optString("desc") + "): " + o.optString("motivo") + ". Na tela: " + o.optString("tela"));
+            }
+        } catch (Exception e) { /* sem falhas legíveis */ }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ aprender da autoanálise
+    /** Um padrão a partir de um caminho que o agente de tela já acertou (sem lacuna nem texto de mensagem).
+     *  null se o caminho tem passo que não dá para repetir sem a IA. */
+    static Padrao deCaminho(Caminhos.Caminho c, String exemplo) {
+        Set<String> g = palavras(exemplo);
+        if (g.size() < 2 || c.passos.isEmpty()) return null;
+        String id = "aprendido_" + String.join("_", new java.util.TreeSet<>(g)).replaceAll("[^a-z0-9_]", "");
+        Padrao p = new Padrao(id.length() > 60 ? id.substring(0, 60) : id, exemplo, "", "Pronto, fiz do jeito de sempre.", true);
+        p.gatilhos.add(g);
+        for (Caminhos.Passo x : c.passos) {
+            switch (x.acao) {
+                case Acao.ABRIR_APP: p.passos.add(new Passo("app", x.app, "", false, "", 0)); break;
+                case Acao.TOCAR:
+                    if (x.texto.isEmpty()) return null;
+                    p.passos.add(new Passo("esperar", alvoDe(x.texto), "", false, "", 10000));
+                    p.passos.add(new Passo("tocar", alvoDe(x.texto), "", false, "", 0));
+                    break;
+                case Acao.DIGITAR:
+                    if (x.lacuna || x.digitado.isEmpty()) return null;  // texto que muda a cada vez: fica com a IA
+                    p.passos.add(new Passo("digitar", "", x.digitado, false, "", 0));
+                    break;
+                case Acao.ENTER: p.passos.add(new Passo("enter", "", "", false, "", 0)); break;
+                case Acao.ROLAR: p.passos.add(new Passo("rolar", "", x.direcao, false, "", 0)); break;
+                case Acao.VOLTAR: p.passos.add(new Passo("voltar", "", "", false, "", 0)); break;
+                case Acao.INICIO: p.passos.add(new Passo("inicio", "", "", false, "", 0)); break;
+                default: return null;
+            }
+        }
+        return p;
+    }
+
+    private static String alvoDe(String texto) { return Texto.normalizar(texto).replace("|", " ").trim(); }
+
+    // ------------------------------------------------------------------ rodar
+    public static final class Resultado {
+        public final boolean ok;
+        /** Número do passo (1...) em que parou; 0 se deu certo. */
+        public final int parouEm;
+        public final String motivo, resposta;
+        Resultado(boolean ok, int parouEm, String motivo, String resposta) { this.ok = ok; this.parouEm = parouEm; this.motivo = motivo; this.resposta = resposta; }
+    }
+
+    /** Roda os passos sem IA. Para no primeiro passo obrigatório que não der e diz onde e por quê. */
+    public static final class Executor {
+        final Controle c;
+        final Ponte ponte;
+        /** Escala das esperas (100 = normal; os testes usam 0). */
+        public int ritmoPct = 100;
+
+        public Executor(Controle c, Ponte ponte) { this.c = c; this.ponte = ponte; }
+
+        private boolean dormir(long ms) {
+            long fim = System.currentTimeMillis() + ms * ritmoPct / 100;
+            while (System.currentTimeMillis() < fim) {
+                if (AgenteTela.pararPedido) return false;
+                try { Thread.sleep(Math.min(100, Math.max(1, fim - System.currentTimeMillis()))); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+            }
+            return !AgenteTela.pararPedido;
+        }
+
+        /** O nó que casa com um dos textos: igual, depois começa com a palavra, depois tem a palavra. Nunca campo de digitar. */
+        Controle.No achar(String alvos, List<Controle.No> nos) {
+            Controle.No comeca = null, contem = null;
+            for (String alt : alvos.split("\\|")) {
+                String a = Texto.normalizar(alt).trim();
+                if (a.isEmpty()) continue;
+                Pattern palavra = Pattern.compile("(?:^|[^a-z0-9])" + Pattern.quote(a) + "(?:$|[^a-z0-9])");
+                for (Controle.No n : nos) {
+                    if ("campo".equals(n.tipo) || n.senha) continue;
+                    String t = Texto.normalizar(n.texto).trim();
+                    if (t.equals(a)) return n;
+                    if (comeca == null && t.startsWith(a + " ")) comeca = n;
+                    if (contem == null && t.length() <= a.length() + 40 && palavra.matcher(t).find()) contem = n;
+                }
+            }
+            return comeca != null ? comeca : contem;
+        }
+
+        private List<Controle.No> ler() { try { return c.lerNos(); } catch (RuntimeException e) { return new ArrayList<>(); } }
+
+        /** Espera um dos textos aparecer (lendo a tela a cada 0,5 s). */
+        private Controle.No esperar(String alvos, long ms) {
+            long fim = System.currentTimeMillis() + Math.max(ms, 1500) * ritmoPct / 100;
+            while (true) {
+                Controle.No n = achar(alvos, ler());
+                if (n != null) return n;
+                if (System.currentTimeMillis() >= fim || !dormir(500)) return null;
+            }
+        }
+
+        private boolean rolar(String direcao) {
+            int w = c.largura(), h = c.altura();
+            boolean cima = "cima".equals(direcao);
+            return c.deslizar(w / 2, cima ? h * 3 / 10 : h * 7 / 10, w / 2, cima ? h * 7 / 10 : h * 3 / 10, 300);
+        }
+
+        static String telaResumida(List<Controle.No> nos) {
+            StringBuilder sb = new StringBuilder();
+            for (Controle.No n : nos) {
+                if (n.senha || n.texto.trim().isEmpty()) continue;
+                if (sb.length() > 0) sb.append(" | ");
+                sb.append(n.texto.trim());
+                if (sb.length() > 300) break;
+            }
+            return sb.toString();
+        }
+
+        public Resultado rodar(Padrao p, String pedido) {
+            String falado = Texto.normalizar(pedido == null ? "" : pedido);
+            int i = 0;
+            for (Passo s : p.passos) {
+                i++;
+                if (AgenteTela.pararPedido) return new Resultado(false, i, "você mandou parar", "Parei.");
+                if (!s.se.isEmpty() && !Pattern.compile("\\b(?:" + s.se + ")\\b").matcher(falado).find()) continue;
+                String falha = passo(s);
+                if (falha != null && !s.opcional) return new Resultado(false, i, falha, null);
+            }
+            // a conferência: lê a tela de novo e procura o que prova que chegou
+            if (!p.conferir.isEmpty() && esperar(p.conferir, 4000) == null)
+                return new Resultado(false, p.passos.size() + 1, "no fim não achei \"" + p.conferir + "\" na tela", null);
+            return new Resultado(true, 0, null, p.pronto);
+        }
+
+        /** null se deu; senão o motivo. */
+        private String passo(Passo s) {
+            switch (s.acao) {
+                case "url": {
+                    String r = ponte.abrirSite(new Abertura.Pedido(true, s.valor, s.valor, Texto.normalizar(s.alvo)), true, null);
+                    if (r.contains("(confirmado)")) return null;
+                    return r.startsWith("Abri") || r.startsWith("Mandei") ? null : r;  // sem confirmar o foco: segue e o próximo passo confere
+                }
+                case "app": {
+                    String r = ponte.abrirApp(s.alvo);
+                    return r.contains("confirmado") ? null : r;
+                }
+                case "esperar":
+                    return esperar(s.alvo, s.ms > 0 ? s.ms : 8000) != null ? null : "não apareceu \"" + s.alvo.replace("|", "\" nem \"") + "\" na tela";
+                case "tocar": {
+                    Controle.No n = esperar(s.alvo, s.ms > 0 ? s.ms : 3000);
+                    for (int k = 0; n == null && k < 3; k++) {  // pode estar mais embaixo
+                        if (!rolar("baixo") || !dormir(700)) break;
+                        n = achar(s.alvo, ler());
+                    }
+                    if (n == null) return "não achei \"" + s.alvo.replace("|", "\" nem \"") + "\" na tela";
+                    if (!c.tocar(n.x, n.y)) return "o toque em \"" + n.texto + "\" falhou";
+                    return dormir(1200) ? null : "você mandou parar";
+                }
+                case "digitar": return c.digitar(s.valor) && dormir(500) ? null : "não consegui digitar";
+                case "enter": return c.enter() && dormir(1500) ? null : "o enter falhou";
+                case "rolar": return rolar(s.valor) && dormir(700) ? null : "não consegui rolar";
+                case "voltar": return c.voltar() && dormir(800) ? null : "voltar falhou";
+                case "inicio": return c.home() && dormir(800) ? null : "não fui para a tela inicial";
+                default: return "passo desconhecido: " + s.acao;
+            }
+        }
+
+        /** A tela agora, resumida (para anotar a falha). */
+        String telaAgora() { return telaResumida(ler()); }
+    }
+
+    /** O pedido para o agente de tela continuar de onde o padrão parou. */
+    static String continuar(Padrao p, Resultado r, String pedido) {
+        StringBuilder sb = new StringBuilder(pedido == null ? p.nome : pedido);
+        sb.append(" (O jeito fixo para isto é: ");
+        int i = 0;
+        for (Passo s : p.passos) sb.append(++i > 1 ? "; " : "").append(i).append(". ").append(s.descrever());
+        sb.append(". Ele parou no passo ").append(r.parouEm).append(" porque ").append(r.motivo)
+                .append(". Continue daí para cumprir o pedido; não abra outro app.)");
+        return sb.toString();
+    }
+}
