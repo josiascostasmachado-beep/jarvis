@@ -74,7 +74,7 @@ public final class Autoanalise {
     /** Respostas do agente de tela e das ações que querem dizer "não deu" (além das de {@link Tarefas#passoFalhou}). */
     static final Pattern FALHOU = Pattern.compile(
             "(?i)^(?:fiquei preso|cheguei nos|passei de|desbloqueia|nao achei|não achei|nao entendi|não entendi|deu um erro|demorei demais)"
-            + "|mas a tela n[ãa]o mudou|n[ãa]o est[áa] mais no mesmo lugar|a tela mudou de app|n[ãa]o consegui");
+            + "|parou no passo|mas a tela n[ãa]o mudou|n[ãa]o est[áa] mais no mesmo lugar|a tela mudou de app|n[ãa]o consegui");
 
     static boolean falhou(String resposta) {
         if (resposta == null || resposta.trim().isEmpty()) return true;
@@ -150,6 +150,21 @@ public final class Autoanalise {
     static final String AVISO_ENSAIO = " (Autoanálise de madrugada: é só um teste. Não toque música nem vídeo, não ligue nem desligue "
             + "nada e não mande nada. Quando chegar no ponto em que o pedido estaria cumprido, conclua dizendo até onde chegou.)";
 
+    // ------------------------------------------------------------------ padrões novos (pedido do Jorge 25/12)
+    /** Pedido que se repete, ainda sem padrão, e que o agente de tela já acertou pelo mesmo caminho pelo menos 2 vezes:
+     *  vira padrão (sequência fixa, sem IA). Devolve os nomes dos padrões criados. */
+    static List<String> aprenderPadroes(Dia d) {
+        List<String> out = new ArrayList<>();
+        for (Repeticao r : d.repetidos) {
+            if (Padroes.achar(r.exemplo) != null) continue;
+            Caminhos.Achado a = Caminhos.achar(r.exemplo);
+            if (a == null || a.lacuna != null || a.caminho.usos < 2) continue;
+            Padroes.Padrao p = Padroes.deCaminho(a.caminho, r.exemplo);
+            if (p != null && Padroes.guardar(p)) out.add(p.nome);
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------ texto que sai do celular
     private static final Pattern P_CHAVE = Pattern.compile("\\b(?:xpl_|github_pat_|ghp_|gho_|sk-|gsk_|AIza)[A-Za-z0-9_\\-]{6,}");
     private static final Pattern P_EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+\\.[\\w.]+");
@@ -208,7 +223,9 @@ public final class Autoanalise {
             + "\"evidencia\":\"...\",\"sugestao\":\"...\"}]}. Se não houver nada que valha, {\"pedidos\":[]}.";
 
     /** O resumo do dia que vai para o modelo e para o relatório (já limpo). */
-    static String resumo(Dia d, List<String[]> ensaios, String diag) {
+    static String resumo(Dia d, List<String[]> ensaios, String diag) { return resumo(d, ensaios, diag, new ArrayList<>()); }
+
+    static String resumo(Dia d, List<String[]> ensaios, String diag, List<String> falhasPadrao) {
         StringBuilder sb = new StringBuilder();
         sb.append("Pedidos nas últimas 24 h: ").append(d.total).append(". Falharam: ").append(d.falhas.size()).append(".\n");
         if (!d.repetidos.isEmpty()) {
@@ -239,6 +256,11 @@ public final class Autoanalise {
             sb.append("\nTestes desta madrugada:\n");
             for (String[] e : ensaios)
                 sb.append("- \"").append(limpar(e[0], 140)).append("\" → \"").append(limpar(e[1], 240)).append("\"\n");
+        }
+        if (!falhasPadrao.isEmpty()) {
+            sb.append("\nPadrões (sequências fixas, sem IA) que pararam no meio:\n");
+            for (int i = Math.max(0, falhasPadrao.size() - MAX_LISTA); i < falhasPadrao.size(); i++)
+                sb.append("- ").append(limpar(falhasPadrao.get(i), 400)).append('\n');
         }
         if (diag != null && !diag.trim().isEmpty()) sb.append("\nDiagnóstico do app:\n").append(limpar(diag, 1200, false)).append('\n');
         return sb.toString();
@@ -364,8 +386,13 @@ public final class Autoanalise {
             try { cel.fechar(abriu); } catch (RuntimeException e) { problemas.add("não consegui travar de novo: " + e.getMessage()); }
         }
 
-        // 2. o que pedir ao Claude
-        String resumo = resumo(d, ensaios, diag);
+        // 2. pedidos repetidos que o agente já acerta viram padrão (sem IA); falhas de padrão vão no resumo
+        List<String> padroesNovos = new ArrayList<>();
+        try { padroesNovos = aprenderPadroes(d); } catch (RuntimeException e) { problemas.add("não consegui criar padrões: " + e.getMessage()); }
+        List<String> falhasPadrao = Padroes.falhasRecentes(agora, JANELA_MS);
+
+        // 3. o que pedir ao Claude
+        String resumo = resumo(d, ensaios, diag, falhasPadrao);
         List<Pedido> pedidos = new ArrayList<>();
         if (d.total > 0) {
             String resp = null;
@@ -403,6 +430,10 @@ public final class Autoanalise {
             }
         }
         StringBuilder rel = new StringBuilder("Autoanálise da Safira de ").append(data).append(", 01:30.\n\n").append(resumo);
+        if (!padroesNovos.isEmpty()) {
+            rel.append("\nPadrões novos (agora sem IA, sempre do mesmo jeito):\n");
+            for (String n : padroesNovos) rel.append("- \"").append(limpar(n, 120)).append("\"\n");
+        }
         rel.append("\nPedidos ao Claude:\n").append(linhasPedidos.isEmpty() ? "- nenhum novo\n" : String.join("\n", linhasPedidos) + "\n");
         if (!problemas.isEmpty()) rel.append("\nProblemas da própria autoanálise:\n- ").append(String.join("\n- ", problemas)).append('\n');
         rel.append("\n---\n").append(RODAPE);

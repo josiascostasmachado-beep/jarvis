@@ -73,6 +73,35 @@ public final class Cerebro {
         this.controle = controle;
         this.ponte = new Ponte(controle, amb);
         this.agente = new AgenteTela(controle, amb, ponte, modelo, olhos);
+        this.padroes = new Padroes.Executor(controle, ponte);
+    }
+
+    private final Padroes.Executor padroes;
+
+    /** Quem roda os padrões (os testes ajustam o ritmo das esperas). */
+    public Padroes.Executor padroes() { return padroes; }
+
+    /** Pedido de sempre com padrão ({@link Padroes}, pedido do Jorge 25/12): roda a sequência fixa, sem IA. Se um passo não
+     *  der, anota onde parou e por quê (a autoanálise lê) e o agente de tela continua dali. null se o pedido não tem padrão. */
+    private String rodarPadrao(String pedido) {
+        Padroes.Padrao p = Padroes.achar(pedido);
+        if (p == null) return null;
+        Boolean b = amb.bloqueado();
+        if (!porEscrito() && (b == null || b) && !Boolean.TRUE.equals(porVoz ? amb.desbloquearPorVoz() : null))
+            return "Desbloqueia o celular que eu faço.";
+        amb.passo("do jeito de sempre: " + p.nome);
+        Padroes.Resultado r;
+        AgenteTela.pararPedido = false;
+        AgenteTela.rodando = true;  // "Safira, para" também para o padrão
+        try { r = padroes.rodar(p, pedido); }
+        finally { AgenteTela.rodando = false; amb.agenteTerminou(); }
+        if (r.ok) return r.resposta;
+        if (AgenteTela.pararPedido) { AgenteTela.pararPedido = false; return "Parei."; }
+        String desc = r.parouEm >= 1 && r.parouEm <= p.passos.size() ? p.passos.get(r.parouEm - 1).descrever() : "conferir no fim";
+        Padroes.registrarFalha(p.id, pedido, r.parouEm, desc, r.motivo, padroes.telaAgora(), System.currentTimeMillis());
+        String feito = agente.executar(Padroes.continuar(p, r, pedido));
+        return "O jeito de sempre parou no passo " + r.parouEm + " (" + desc + "): " + r.motivo + ". "
+                + (feito == null || feito.isEmpty() ? "Não consegui terminar." : feito);
     }
 
     /** O agente de tela (os testes ajustam o ritmo das esperas). */
@@ -233,6 +262,8 @@ public final class Cerebro {
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
             if (SIM_POR_VOZ.matcher(t).find()) return porEscrito() ? SO_NO_CARTAO_TEXTO : SO_NO_CARTAO;
         }
+        String doPadrao = rodarPadrao(texto);  // pedido de sempre: sequência fixa, sem IA
+        if (doPadrao != null) return lembrar(texto, "padrao", doPadrao);
         String doCaminho = comandoDeCaminho(texto);
         if (doCaminho != null) return lembrar(texto, "caminho", doCaminho);
         // resposta a uma pergunta dos lembretes ("que horas?", "apago? sim/não", "qual eu apago?")
@@ -278,7 +309,8 @@ public final class Cerebro {
         if (!porEscrito() && (b == null || b) && !Boolean.TRUE.equals(porVoz ? amb.desbloquearPorVoz() : null))
             r = "Desbloqueia o celular que eu faço.";
         else {
-            String feito = agente.executar(pedido);
+            String feito = rodarPadrao(pedido);  // a conversa marcou um pedido de sempre: vai pelo padrão
+            if (feito == null) feito = agente.executar(pedido);
             r = feito == null || feito.isEmpty() ? "Não consegui fazer no celular." : feito;
         }
         if (porVoz) { amb.estado("falando"); amb.falar(r); }

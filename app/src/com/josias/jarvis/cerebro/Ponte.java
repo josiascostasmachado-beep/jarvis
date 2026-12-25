@@ -31,6 +31,7 @@ public final class Ponte {
         MAPA_APPS.put("whatsapp", "com.whatsapp");
         MAPA_APPS.put("youtube", "com.google.android.youtube");
         MAPA_APPS.put("chrome", "com.android.chrome");
+        MAPA_APPS.put("brave", "com.brave.browser");
         MAPA_APPS.put("gmail", "com.google.android.gm");
         MAPA_APPS.put("maps", "com.google.android.apps.maps");
         MAPA_APPS.put("spotify", "com.spotify.music");
