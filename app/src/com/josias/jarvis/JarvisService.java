@@ -323,6 +323,9 @@ public class JarvisService extends Service {
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade(), new CapturaTela(this),
                 com.josias.jarvis.cerebro.Conversa::completarAgente);
         cerebro.iniciarAgendador();
+        // "Fazer sem confirmar" (pedido do Jorge 25/12): o que ele pede roda sem cartão; desliga no cartão Autonomia
+        com.josias.jarvis.cerebro.Confirmacao.ligarSemCartao(getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("sem_cartao", true));
+        AutoanaliseNoite.agendar(this);  // autoanálise todo dia às 01:30
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
         Despertador.reagendarTudo(this);  // lembretes e alarmes por voz (marca de novo, caso o Android tenha esquecido)
         iniciarTts();
@@ -1410,7 +1413,11 @@ public class JarvisService extends Service {
         }
     }
 
+    /** Autoanálise da madrugada abrindo o celular: o desbloqueio não fala (nem para avisar que falhou). */
+    private volatile boolean quieto;
+
     private void falarEsperar(String texto) {
+        if (quieto) { anotarDiag("(calada na autoanálise) " + texto); return; }
         aplicarEstado("falando", "desbloqueio");
         falarFila(texto);
         aguardarFalaTerminar(8000);
@@ -2026,6 +2033,61 @@ public class JarvisService extends Service {
             final String res = r;
             ui.post(() -> volta.accept(res));
         });
+    }
+
+    // ------------------------------------------------------------------ autoanálise da madrugada (AutoanaliseNoite)
+    /** Roda na fila do cérebro (um atendimento por vez). {@code peloBotao}: o Jorge tocou em "Rodar agora". */
+    void rodarAutoanalise(boolean peloBotao) {
+        if (cerebro == null) return;
+        try { cerebro.fila.submit(() -> AutoanaliseNoite.rodar(this, peloBotao)); }
+        catch (RuntimeException e) { registrarErro("autoanálise: " + e); }
+    }
+
+    /** O que a autoanálise usa do celular: abrir com o PIN (calada, volume da mídia zerado), testar, travar de novo. */
+    com.josias.jarvis.cerebro.Autoanalise.Celular celularDaAutoanalise(boolean peloBotao) {
+        return new com.josias.jarvis.cerebro.Autoanalise.Celular() {
+            int volume = -1;
+            boolean abriEu;
+
+            @Override public boolean abrir() {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                if (pm.isInteractive() && !km.isKeyguardLocked()) {
+                    if (peloBotao) { volume = AutoanaliseNoite.silenciar(JarvisService.this); return true; }  // ele tocou em Rodar agora
+                    anotarDiag("autoanálise: celular em uso, não testei de novo");  // ele está usando o celular: não mexe
+                    return false;
+                }
+                if (!com.josias.jarvis.cerebro.Desbloqueio.temPin() || com.josias.jarvis.cerebro.Desbloqueio.pinFalhou()) {
+                    anotarDiag("autoanálise: sem o PIN no cartão Desbloqueio por voz, não testei de novo");
+                    return false;
+                }
+                volume = AutoanaliseNoite.silenciar(JarvisService.this);
+                quieto = true;
+                try { return abriEu = abrirComPin(); } finally { quieto = false; }
+            }
+
+            @Override public void fechar(boolean abriu) {
+                if (abriu && abriEu) {
+                    JarvisAcessibilidade a = JarvisAcessibilidade.instancia;
+                    if (a == null || !a.travarTela()) anotarDiag("autoanálise: não consegui travar o celular de novo");
+                }
+                AutoanaliseNoite.devolverVolume(JarvisService.this, volume);
+                volume = -1;
+            }
+
+            @Override public String ensaiar(String pedido) { return cerebro.ensaiar(pedido); }
+
+            @Override public String diagnostico() {
+                StringBuilder sb = new StringBuilder();
+                sb.append("versão ").append(Atualizacao.instalada(JarvisService.this).curto());
+                sb.append("; acessibilidade ").append(JarvisAcessibilidade.instancia != null ? "ligada" : "DESLIGADA");
+                sb.append("; API ").append(com.josias.jarvis.cerebro.Provedor.de(getSharedPreferences(ConfiguracaoActivity.PREFS_API, MODE_PRIVATE)).pronto() ? "configurada" : "SEM CHAVE");
+                sb.append("; fazer sem confirmar ").append(com.josias.jarvis.cerebro.Confirmacao.semCartaoLigado() ? "ligado" : "desligado");
+                sb.append("; escuta ").append(escutaPausada ? "pausada" : "ligada").append(" (").append(estadoChamada()).append(')');
+                String erros = ultimasLinhas(12);
+                if (erros != null && !erros.trim().isEmpty()) sb.append("\nÚltimos erros:\n").append(erros);
+                return sb.toString();
+            }
+        };
     }
 
     // ------------------------------------------------------------------ ordens do Claude por notificação (cerebro/OrdensClaude.java)

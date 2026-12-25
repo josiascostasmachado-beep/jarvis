@@ -143,6 +143,58 @@ public final class Atualizador {
         return h.equals("api.github.com") || h.equals("github.com") || h.endsWith(".githubusercontent.com");
     }
 
+    // ------------------------------------------------------------------ issues (autoanálise da Safira)
+    /** As issues do repositório com o token do app (precisa de "Issues: Read and write" além do "Contents: Read"). */
+    public static Autoanalise.GitHub issues(String token) {
+        return new Autoanalise.GitHub() {
+            @Override public List<String> titulosAbertos(String etiqueta) throws IOException {
+                HttpURLConnection c = abrir(api + "/repos/" + REPO + "/issues?state=open&per_page=100&labels="
+                        + java.net.URLEncoder.encode(etiqueta, "UTF-8"), token, "application/vnd.github+json");
+                try {
+                    int cod = c.getResponseCode();
+                    if (cod != 200) throw new IOException(erroIssues(cod));
+                    String json;
+                    try (InputStream in = c.getInputStream()) { json = new String(Armazem.lerTudo(in), StandardCharsets.UTF_8); }
+                    List<String> out = new java.util.ArrayList<>();
+                    try {
+                        org.json.JSONArray a = new org.json.JSONArray(json);
+                        for (int i = 0; i < a.length(); i++) {
+                            String t = a.getJSONObject(i).optString("title", "");
+                            out.add(t.startsWith("Safira: ") ? t.substring(8) : t);
+                        }
+                    } catch (JSONException e) { throw new IOException("resposta estranha do GitHub: " + e.getMessage()); }
+                    return out;
+                } finally { c.disconnect(); }
+            }
+
+            @Override public int criar(String titulo, String corpo, List<String> etiquetas) throws IOException {
+                HttpURLConnection c = abrir(api + "/repos/" + REPO + "/issues", token, "application/vnd.github+json");
+                try {
+                    JSONObject o = new JSONObject();
+                    try { o.put("title", titulo); o.put("body", corpo); o.put("labels", new org.json.JSONArray(etiquetas)); }
+                    catch (JSONException e) { throw new IOException(e.getMessage()); }
+                    byte[] b = o.toString().getBytes(StandardCharsets.UTF_8);
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    try (OutputStream out = c.getOutputStream()) { out.write(b); }
+                    int cod = c.getResponseCode();
+                    if (cod != 201) throw new IOException(erroIssues(cod));
+                    String json;
+                    try (InputStream in = c.getInputStream()) { json = new String(Armazem.lerTudo(in), StandardCharsets.UTF_8); }
+                    try { return new JSONObject(json).getInt("number"); }
+                    catch (JSONException e) { throw new IOException("resposta estranha do GitHub: " + e.getMessage()); }
+                } finally { c.disconnect(); }
+            }
+        };
+    }
+
+    static String erroIssues(int codigo) {
+        if (codigo == 403 || codigo == 404)
+            return "o GitHub não deixou mexer nas issues (no token do Jarvis, acrescente \"Issues: Read and write\").";
+        return erroHttp(codigo);
+    }
+
     // ------------------------------------------------------------------ rede
     private static HttpURLConnection abrir(String endereco, String token, String aceita) throws IOException {
         URL u = new URL(endereco);
@@ -269,6 +321,9 @@ public final class Atualizador {
         try { r = a.verificar(); }
         catch (IOException e) { return "Não consegui ver se tem versão nova: " + e.getMessage(); }
         if (r == null) return "Já estou na versão mais nova.";
+        if (Confirmacao.modo() == Confirmacao.Modo.DIRETO)  // ele pediu para atualizar: instala sem cartão
+            return "Tem versão nova, " + r.descricao() + ". " + Confirmacao.fazerDireto(() -> a.instalar(r));
+        if (Confirmacao.modo() == Confirmacao.Modo.ENSAIO) return "Tem versão nova do Jarvis, " + r.descricao() + ".";
         Confirmacao.Pedido p = Confirmacao.pedir("Instalar a versão nova do Jarvis (" + r.descricao() + "). O Jarvis reinicia no fim.",
                 false, () -> a.instalar(r), System.currentTimeMillis());
         amb.pedirConfirmacao(p);
