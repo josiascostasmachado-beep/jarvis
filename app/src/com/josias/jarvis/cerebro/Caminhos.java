@@ -534,6 +534,16 @@ public final class Caminhos {
         return l;
     }
 
+    /** Apaga o caminho deste pedido (cartão Memórias de execução, ou por voz). false se não tinha. */
+    public static synchronized boolean apagar(String pedido) {
+        Lista l = carregar();
+        Caminho c = l.achar(pedido);
+        if (c == null) return false;
+        l.itens.remove(c);
+        if (aberta != null && limpo(aberta.pedido).equals(limpo(pedido))) aberta = null;
+        return guardar(l);
+    }
+
     /** "Esquece os caminhos": apaga tudo, e a tentativa aberta. */
     public static synchronized void esquecerTudo() {
         aberta = null;

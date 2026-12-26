@@ -209,6 +209,7 @@ public class ConfiguracaoActivity extends Activity {
         // ---- ordens do Claude por notificação
         montarOrdens(raiz);
         montarAutonomia(raiz);
+        montarMemorias(raiz);
 
         // ---- áudios e fotos do WhatsApp
         LinearLayout zap = cartao(raiz, "Áudios e fotos do WhatsApp");
@@ -752,6 +753,7 @@ public class ConfiguracaoActivity extends Activity {
         mostrarDesbloqueio();
         mostrarOrdens();
         mostrarAutoanalise();
+        if (mostrarMemorias != null) mostrarMemorias.run();  // pode ter mudado por voz
         ui.post(atualizar);
         ligarSePediu();  // voltou da tela de sobreposição com tudo liberado: liga o que ele pediu
     }
@@ -1630,6 +1632,113 @@ public class ConfiguracaoActivity extends Activity {
         linhaL.addView(esquecer, new LinearLayout.LayoutParams(0, -2, 1));
         c.addView(linhaL, cheio(dp(8)));
         mostrarLembrancas[0].run();
+    }
+
+    // ------------------------------------------------------------------ memórias de execução (pedido do Jorge 26/12)
+    private Runnable mostrarMemorias;
+
+    /** Os caminhos que ela sabe fazer: os prontos, os da autoanálise, os seus e os que o agente aprendeu. Ver, editar,
+     *  acrescentar e apagar; o que você salva vale por cima do que ela aprendeu. */
+    private void montarMemorias(LinearLayout raiz) {
+        com.josias.jarvis.cerebro.Armazem.iniciar(this);
+        LinearLayout c = cartao(raiz, "Memórias de execução");
+        c.addView(texto("Os caminhos que " + Identidade.ela() + " segue para cada pedido: o gatilho (as palavras do pedido) e os passos. "
+                + "Toque num para mudar ou apagar. O que você salva vira seu e vale por cima do que " + Identidade.ela() + " aprendeu; "
+                + "a autoanálise não troca nem recria um caminho seu.", 13, SUAVE), cheio(dp(6)));
+        c.addView(texto("Por voz: \"cria um caminho abrir o banco: abre o app Nubank, depois toca em Pix\", \"muda o passo 2 da "
+                + "playlist de rock para toca em Favoritos\", \"acrescenta no caminho da playlist de rock toca em Reproduzir\", "
+                + "\"tira o passo 3 da playlist de rock\", \"apaga o caminho X\", \"quais caminhos você sabe\".", 12, SUAVE), cheio(dp(6)));
+        LinearLayout lista = new LinearLayout(this);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        c.addView(lista, cheio(dp(8)));
+        LinearLayout linha = new LinearLayout(this);
+        Button novo = botao("Novo caminho", true);
+        novo.setOnClickListener(v -> editarMemoria(null));
+        Button prontos = botao("Trazer os prontos", false);
+        prontos.setOnClickListener(v -> {
+            int n = com.josias.jarvis.cerebro.MemoriaExecucao.restaurarProntos();
+            android.widget.Toast.makeText(this, n == 0 ? "Os prontos já estão todos aqui, como vieram." : "Voltaram " + n + " como vieram.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            mostrarMemorias.run();
+        });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(8);
+        linha.addView(novo, metade);
+        linha.addView(prontos, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(10)));
+        mostrarMemorias = () -> {
+            lista.removeAllViews();
+            java.util.List<com.josias.jarvis.cerebro.MemoriaExecucao.Item> todos = com.josias.jarvis.cerebro.MemoriaExecucao.todos();
+            if (todos.isEmpty()) lista.addView(texto("Nenhum caminho ainda.", 13, SUAVE), cheio(0));
+            for (com.josias.jarvis.cerebro.MemoriaExecucao.Item it : todos) {
+                TextView nome = texto(it.nome, 15, TEXTO);
+                nome.setTypeface(Typeface.DEFAULT_BOLD);
+                StringBuilder sb = new StringBuilder(it.origemTexto() + " · " + it.passos.size() + (it.passos.size() == 1 ? " passo" : " passos"));
+                if (it.usos > 0) sb.append(" · usado ").append(it.usos).append(it.usos == 1 ? " vez" : " vezes");
+                sb.append("\nGatilho: ").append(it.gatilhos.isEmpty() ? "(nenhum)" : it.gatilhos);
+                for (int i = 0; i < it.passos.size(); i++) sb.append("\n").append(i + 1).append(". ").append(it.passos.get(i));
+                TextView det = texto(sb.toString(), 13, SUAVE);
+                LinearLayout bloco = new LinearLayout(this);
+                bloco.setOrientation(LinearLayout.VERTICAL);
+                bloco.setPadding(0, dp(8), 0, dp(8));
+                bloco.addView(nome, cheio(0));
+                bloco.addView(det, cheio(dp(2)));
+                bloco.setOnClickListener(v -> editarMemoria(it));
+                lista.addView(bloco, cheio(0));
+            }
+        };
+        mostrarMemorias.run();
+    }
+
+    /** Edita (ou, com it null, cria) um caminho: nome, gatilho e passos, um por linha. */
+    private void editarMemoria(com.josias.jarvis.cerebro.MemoriaExecucao.Item it) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(20), dp(8), dp(20), 0);
+        if (it != null) v.addView(texto("Origem: " + it.origemTexto() + (com.josias.jarvis.cerebro.MemoriaExecucao.ORIGEM_APRENDIDO.equals(it.origem)
+                ? ". Ao salvar, vira um caminho fixo seu (sem IA), e o aprendido sai da lista." : "."), 12, SUAVE), cheio(0));
+        EditText nome = campo(v, "Nome", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText gat = campo(v, "Gatilho: as palavras do pedido (vários? separe por vírgula)", InputType.TYPE_CLASS_TEXT);
+        EditText passos = campo(v, "Passos, um por linha", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        passos.setSingleLine(false);
+        passos.setMinLines(5);
+        passos.setMaxLines(14);
+        passos.setTextSize(14);
+        if (it != null) { nome.setText(it.nome); gat.setText(it.gatilhos); passos.setText(String.join("\n", it.passos)); }
+        else { nome.setHint("Ex.: Abrir o banco"); gat.setHint("Ex.: banco, nubank"); passos.setHint("abre o app Nubank\ntocar Pix"); }
+        v.addView(texto(com.josias.jarvis.cerebro.MemoriaExecucao.AJUDA, 12, SUAVE), cheio(dp(8)));
+        TextView erro = texto("", 13, VERMELHO);
+        v.addView(erro, cheio(dp(6)));
+        android.app.AlertDialog[] d = new android.app.AlertDialog[1];
+        if (it != null && it.temOriginal) {
+            Button original = botao("Voltar ao original", false);
+            original.setOnClickListener(x -> {
+                com.josias.jarvis.cerebro.MemoriaExecucao.restaurar(it.chave);
+                if (d[0] != null) d[0].dismiss();
+                mostrarMemorias.run();
+            });
+            v.addView(original, cheio(dp(8)));
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(v);
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle(it == null ? "Novo caminho" : "Caminho")
+                .setView(sv)
+                .setPositiveButton("Salvar", null)
+                .setNegativeButton("Cancelar", null);
+        if (it != null) b.setNeutralButton("Apagar", (x, w) -> new android.app.AlertDialog.Builder(this)
+                .setMessage("Apagar o caminho \"" + it.nome + "\"? " + (it.padrao() ? "A autoanálise não recria ele." : "Se " + Identidade.ela() + " fizer de novo, pode aprender de novo."))
+                .setPositiveButton("Apagar", (y, z) -> { com.josias.jarvis.cerebro.MemoriaExecucao.apagar(it.chave); mostrarMemorias.run(); })
+                .setNegativeButton("Cancelar", null).show());
+        d[0] = b.create();
+        d[0].setOnShowListener(x -> d[0].getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(y -> {
+            String e = com.josias.jarvis.cerebro.MemoriaExecucao.salvar(it == null ? null : it.chave,
+                    nome.getText().toString(), gat.getText().toString(), passos.getText().toString());
+            if (e != null) { erro.setText(e); return; }  // fica aberto para corrigir
+            d[0].dismiss();
+            mostrarMemorias.run();
+        }));
+        d[0].show();
     }
 
     /** Troca quem responde (confirma antes). Nada é apagado: a Safira volta como estava. Refaz a tela, que diz o nome. */

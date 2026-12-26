@@ -22,7 +22,9 @@ import java.util.regex.Pattern;
  * dali com a IA.
  *
  * O primeiro padrão vem pronto (a playlist de rock: Brave, YouTube Music, Biblioteca, "rock"). Os que a autoanálise
- * aprende dos pedidos repetidos ficam em memory/padroes.json.
+ * aprende dos pedidos repetidos e os que o Jorge cria ou edita (cartão Memórias de execução, ou por voz:
+ * {@link MemoriaExecucao}) ficam em memory/padroes.json. O do Jorge vale por cima: a autoanálise não troca nem recria um
+ * padrão que ele editou ou apagou ("apagados" guarda os ids apagados).
  */
 public final class Padroes {
     private Padroes() { }
@@ -67,8 +69,13 @@ public final class Padroes {
         }
     }
 
+    /** De onde veio o padrão. */
+    public static final String ORIGEM_FIXO = "fixo", ORIGEM_AUTO = "autoanalise", ORIGEM_JORGE = "jorge";
+
     public static final class Padrao {
         public final String id, nome, conferir, pronto;
+        /** {@link #ORIGEM_FIXO} (veio pronto), {@link #ORIGEM_AUTO} (autoanálise) ou {@link #ORIGEM_JORGE} (ele criou ou editou). */
+        public String origem;
         /** Cada gatilho é um conjunto de palavras (normalizadas): o pedido tem que ter todas as de algum deles. */
         public final List<Set<String>> gatilhos = new ArrayList<>();
         public final List<Passo> passos = new ArrayList<>();
@@ -76,9 +83,12 @@ public final class Padroes {
         Padrao(String id, String nome, String conferir, String pronto, boolean aprendido) {
             this.id = id; this.nome = nome; this.conferir = conferir == null ? "" : conferir;
             this.pronto = pronto == null || pronto.isEmpty() ? "Pronto." : pronto; this.aprendido = aprendido;
+            this.origem = aprendido ? ORIGEM_AUTO : ORIGEM_FIXO;
         }
+        public boolean doJorge() { return ORIGEM_JORGE.equals(origem); }
         static Padrao de(JSONObject o, boolean aprendido) {
             Padrao p = new Padrao(o.optString("id"), o.optString("nome"), o.optString("conferir"), o.optString("pronto"), aprendido);
+            if (aprendido) p.origem = o.optString("origem", ORIGEM_AUTO);
             JSONArray g = o.optJSONArray("gatilhos");
             for (int i = 0; g != null && i < g.length(); i++) { Set<String> s = palavras(g.optString(i)); if (!s.isEmpty()) p.gatilhos.add(s); }
             JSONArray a = o.optJSONArray("passos");
@@ -86,7 +96,7 @@ public final class Padroes {
             return p;
         }
         JSONObject json() throws JSONException {
-            JSONObject o = new JSONObject().put("id", id).put("nome", nome).put("conferir", conferir).put("pronto", pronto);
+            JSONObject o = new JSONObject().put("id", id).put("nome", nome).put("conferir", conferir).put("pronto", pronto).put("origem", origem);
             JSONArray g = new JSONArray();
             for (Set<String> s : gatilhos) g.put(String.join(" ", new java.util.TreeSet<>(s)));
             JSONArray a = new JSONArray();
@@ -129,16 +139,24 @@ public final class Padroes {
     private static final Pattern NEGA = Pattern.compile("\\b(?:nao|nunca|para de|pare de|fecha|fechar|sai d)\\b");
     /** "me lembra de abrir a playlist amanhã", "todo dia às 8": é lembrete ou rotina, não agora. */
     private static final Pattern NAO_AGORA = Pattern.compile("\\b(?:lembr\\w*|alarme|desperta\\w*|amanha|depois|daqui|todo dia|toda|a cada|as \\d|quando)\\b");
+    /** "muda o passo 2 da playlist de rock": é mexer na memória do caminho, não rodar ele. */
+    private static final Pattern EDITA = Pattern.compile("\\b(?:mud\\w*|troc\\w*|alter\\w*|apag\\w*|tira|tire|remov\\w*|acrescent\\w*|adicion\\w*|edit\\w*|cri\\w*|guard\\w*|como e)\\b.*\\b(?:passos?|caminhos?|gatilhos?|padro(?:es)?|padrao)\\b");
 
     /** O padrão do pedido, ou null. */
     public static Padrao achar(String pedido) {
         if (pedido == null || pedido.trim().isEmpty()) return null;
         String n = Texto.normalizar(pedido);
-        if (NEGA.matcher(n).find() || NAO_AGORA.matcher(n).find()) return null;
+        if (NEGA.matcher(n).find() || NAO_AGORA.matcher(n).find() || EDITA.matcher(n).find()) return null;
         Set<String> tem = palavras(pedido);
         for (Padrao p : todos())
-            for (Set<String> g : p.gatilhos) if (tem.containsAll(g)) return p;
+            for (Set<String> g : p.gatilhos) if (casa(tem, g)) return p;
         return null;
+    }
+
+    /** O pedido tem todas as palavras do gatilho. Gatilho de uma palavra só ("netflix") vale só se o pedido não diz mais nada. */
+    static boolean casa(Set<String> pedido, Set<String> gatilho) {
+        if (gatilho.isEmpty()) return false;
+        return gatilho.size() == 1 ? pedido.equals(gatilho) : pedido.containsAll(gatilho);
     }
 
     // ------------------------------------------------------------------ guardados
@@ -146,44 +164,126 @@ public final class Padroes {
 
     private static File arquivo() { return arquivoTeste != null ? arquivoTeste : Armazem.contexto() == null ? null : Armazem.memoria("padroes.json"); }
 
-    /** Os prontos e os aprendidos (estes primeiro: um aprendido pode corrigir um pronto com o mesmo id). */
+    /** Os do Jorge, depois os da autoanálise, depois os prontos (um guardado com o mesmo id de um pronto vale no lugar dele;
+     *  um pronto que o Jorge apagou não volta). */
     public static synchronized List<Padrao> todos() {
-        List<Padrao> out = new ArrayList<>(aprendidos());
+        List<Padrao> out = new ArrayList<>();
+        List<Padrao> guardados = aprendidos();
+        for (Padrao p : guardados) if (p.doJorge()) out.add(p);
+        for (Padrao p : guardados) if (!p.doJorge()) out.add(p);
         Set<String> ids = new HashSet<>();
         for (Padrao p : out) ids.add(p.id);
+        Set<String> apagados = apagados();
+        for (Padrao p : embutidos()) if (!ids.contains(p.id) && !apagados.contains(p.id)) out.add(p);
+        return out;
+    }
+
+    static List<Padrao> embutidos() {
+        List<Padrao> out = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(EMBUTIDOS);
-            for (int i = 0; i < a.length(); i++) { Padrao p = Padrao.de(a.getJSONObject(i), false); if (!ids.contains(p.id)) out.add(p); }
+            for (int i = 0; i < a.length(); i++) out.add(Padrao.de(a.getJSONObject(i), false));
         } catch (JSONException e) { throw new IllegalStateException("padrões prontos com JSON errado: " + e.getMessage()); }
         return out;
     }
 
+    /** O pronto com este id (null se não é um dos prontos). */
+    public static Padrao embutido(String id) {
+        for (Padrao p : embutidos()) if (p.id.equals(id)) return p;
+        return null;
+    }
+
+    private static JSONObject lerArquivo() {
+        File f = arquivo();
+        if (f == null || !f.isFile()) return new JSONObject();
+        try { return new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); }
+        catch (Exception e) { return new JSONObject(); }  // arquivo estragado: fica só com os prontos
+    }
+
     static synchronized List<Padrao> aprendidos() {
         List<Padrao> out = new ArrayList<>();
-        File f = arquivo();
-        if (f == null || !f.isFile()) return out;
-        try {
-            JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            JSONArray a = o.optJSONArray("padroes");
-            for (int i = 0; a != null && i < a.length(); i++) { JSONObject x = a.optJSONObject(i); if (x != null) out.add(Padrao.de(x, true)); }
-        } catch (Exception e) { /* arquivo estragado: fica só com os prontos */ }
+        JSONArray a = lerArquivo().optJSONArray("padroes");
+        for (int i = 0; a != null && i < a.length(); i++) { JSONObject x = a.optJSONObject(i); if (x != null) out.add(Padrao.de(x, true)); }
         return out;
     }
 
-    /** Guarda um padrão aprendido (troca o de mesmo id). false se não deu. */
-    static synchronized boolean guardar(Padrao novo) {
+    /** Ids que o Jorge apagou: a autoanálise não recria e o pronto não volta. */
+    static synchronized Set<String> apagados() {
+        Set<String> s = new HashSet<>();
+        JSONArray a = lerArquivo().optJSONArray("apagados");
+        for (int i = 0; a != null && i < a.length(); i++) s.add(a.optString(i));
+        return s;
+    }
+
+    private static boolean escrever(List<Padrao> l, Set<String> apagados) {
         File f = arquivo();
         if (f == null) return false;
-        List<Padrao> l = aprendidos();
-        l.removeIf(p -> p.id.equals(novo.id));
-        l.add(novo);
-        while (l.size() > 40) l.remove(0);
         try {
             JSONArray a = new JSONArray();
             for (Padrao p : l) a.put(p.json());
-            java.nio.file.Files.write(f.toPath(), new JSONObject().put("padroes", a).toString(1).getBytes(StandardCharsets.UTF_8));
-            return true;
+            JSONArray ap = new JSONArray();
+            for (String id : new java.util.TreeSet<>(apagados)) ap.put(id);
+            byte[] b = new JSONObject().put("padroes", a).put("apagados", ap).toString(1).getBytes(StandardCharsets.UTF_8);
+            return Armazem.gravar(f, b);
         } catch (Exception e) { return false; }
+    }
+
+    /** Até 40 guardados; passou, sai primeiro o mais antigo que não é do Jorge. */
+    private static void cortar(List<Padrao> l) {
+        while (l.size() > 40) {
+            int i = 0;
+            while (i < l.size() && l.get(i).doJorge()) i++;
+            l.remove(i < l.size() ? i : 0);
+        }
+    }
+
+    /** Guarda um padrão da autoanálise (troca o de mesmo id). Não troca um que o Jorge editou nem recria um que ele apagou.
+     *  false se não guardou. */
+    static synchronized boolean guardar(Padrao novo) {
+        if (arquivo() == null) return false;
+        Set<String> ap = apagados();
+        if (ap.contains(novo.id)) return false;
+        List<Padrao> l = aprendidos();
+        for (Padrao p : l) if (p.id.equals(novo.id) && p.doJorge()) return false;
+        if (embutido(novo.id) != null) return false;  // a autoanálise não troca um pronto
+        l.removeIf(p -> p.id.equals(novo.id));
+        l.add(novo);
+        cortar(l);
+        return escrever(l, ap);
+    }
+
+    /** O Jorge criou ou editou (cartão ou voz): vale por cima de tudo com o mesmo id. */
+    public static synchronized boolean guardarDoJorge(Padrao novo) {
+        if (arquivo() == null) return false;
+        novo.origem = ORIGEM_JORGE;
+        Set<String> ap = apagados();
+        ap.remove(novo.id);
+        List<Padrao> l = aprendidos();
+        l.removeIf(p -> p.id.equals(novo.id));
+        l.add(novo);
+        cortar(l);
+        return escrever(l, ap);
+    }
+
+    /** O Jorge apagou: some da lista e fica marcado para a autoanálise não recriar (e o pronto não voltar). */
+    public static synchronized boolean apagar(String id) {
+        if (arquivo() == null || id == null || id.isEmpty()) return false;
+        List<Padrao> l = aprendidos();
+        boolean tinha = l.removeIf(p -> p.id.equals(id)) || embutido(id) != null;
+        if (!tinha) return false;
+        Set<String> ap = apagados();
+        ap.add(id);
+        return escrever(l, ap);
+    }
+
+    /** Volta o pronto como veio (tira a edição do Jorge e a marca de apagado). */
+    public static synchronized boolean restaurar(String id) {
+        if (arquivo() == null || embutido(id) == null) return false;
+        List<Padrao> l = aprendidos();
+        l.removeIf(p -> p.id.equals(id));
+        Set<String> ap = apagados();
+        ap.remove(id);
+        return escrever(l, ap);
     }
 
     // ------------------------------------------------------------------ falhas (a autoanálise lê)
@@ -362,7 +462,7 @@ public final class Padroes {
                 case "esperar":
                     return esperar(s.alvo, s.ms > 0 ? s.ms : 8000) != null ? null : "não apareceu \"" + s.alvo.replace("|", "\" nem \"") + "\" na tela";
                 case "tocar": {
-                    Controle.No n = esperar(s.alvo, s.ms > 0 ? s.ms : 3000);
+                    Controle.No n = esperar(s.alvo, s.ms > 0 ? s.ms : 6000);
                     for (int k = 0; n == null && k < 3; k++) {  // pode estar mais embaixo
                         if (!rolar("baixo") || !dormir(700)) break;
                         n = achar(s.alvo, ler());

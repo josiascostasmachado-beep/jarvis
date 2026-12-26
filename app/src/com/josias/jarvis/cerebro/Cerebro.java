@@ -263,6 +263,9 @@ public final class Cerebro {
             if (CANCELAR_PEDIDO.matcher(t).find()) { Confirmacao.cancelar(); return "Cancelado, não toquei em nada."; }
             if (SIM_POR_VOZ.matcher(t).find()) return porEscrito() ? SO_NO_CARTAO_TEXTO : SO_NO_CARTAO;
         }
+        // "cria um caminho...", "muda o passo 2 da playlist de rock para...": mexe na memória antes de rodar qualquer caminho
+        String daMemoria = MemoriaExecucao.comando(texto);
+        if (daMemoria != null) return lembrar(texto, "caminho", daMemoria);
         String doPadrao = rodarPadrao(texto);  // pedido de sempre: sequência fixa, sem IA
         if (doPadrao != null) return lembrar(texto, "padrao", doPadrao);
         String doCaminho = comandoDeCaminho(texto);
