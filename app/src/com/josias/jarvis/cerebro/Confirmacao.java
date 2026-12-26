@@ -31,36 +31,42 @@ public final class Confirmacao {
 
     private Confirmacao() { }
 
-    // ------------------------------------------------------------------ sem cartão (pedido do Jorge 25/12)
-    /** Como tratar agora um passo que mandaria, pagaria, apagaria ou mexeria em senha. */
+    // ------------------------------------------------------------------ o último clique (pedido do Jorge 26/12)
+    /** Quem está pedindo agora. O que é sensível (pagar, mandar mensagem, irreversível, login) vai sempre até o último
+     *  clique e esse clique fica no cartão, para ele revisar (pedido do Jorge 26/12: "deixa tudo pronto, restando apenas o
+     *  último clique"); o resto ela faz direto, seja pedido dele ou ordem do Claude por notificação. */
     public enum Modo {
-        /** Mostra o cartão e espera o Confirmar (como sempre foi). */
+        /** Pedido sem dono conhecido (fora do cérebro): como sempre. */
         CARTAO,
-        /** Faz na hora: o pedido é dele e "Fazer sem confirmar" está ligado. */
+        /** Pedido dele ou ordem do Claude: faz tudo, e só o último clique sensível vai para o cartão. */
         DIRETO,
-        /** Autoanálise da madrugada: não faz e não mostra cartão (ninguém para tocar); só anota onde parou. */
+        /** Autoanálise da madrugada: não faz o passo sensível e não mostra cartão (ninguém para tocar); só anota onde parou. */
         ENSAIO
     }
 
-    /** "Fazer sem confirmar" (cartão Autonomia). No celular começa ligado (pedido do Jorge 25/12: "o que eu peço seja feito,
-     *  sem pedir permissão"); fora do celular (testes) começa desligado. */
-    private static volatile boolean semCartao;
-    /** O pedido em andamento é dele: voz, chat do app ou rotina que ele criou. Ordem do Claude e autoanálise não são. */
+    /** O pedido em andamento é dele ou do Claude (voz, chat do app, rotina que ele criou, ordem por notificação). */
     private static volatile boolean doDono;
+    /** O pedido em andamento é uma ordem do Claude: aí ela não digita senha (só a que o Jorge falou). */
+    private static volatile boolean doClaude;
     private static volatile boolean ensaio;
-
-    public static void ligarSemCartao(boolean sim) { semCartao = sim; }
-    public static boolean semCartaoLigado() { return semCartao; }
 
     /** Marca de quem é o pedido que vai rodar; devolve a marca anterior (para restaurar no fim). */
     static boolean marcarDono(boolean dele) { boolean antes = doDono; doDono = dele; return antes; }
+    static boolean marcarClaude(boolean sim) { boolean antes = doClaude; doClaude = sim; return antes; }
     /** Liga/desliga o ensaio (autoanálise); devolve o anterior. */
     static boolean marcarEnsaio(boolean sim) { boolean antes = ensaio; ensaio = sim; return antes; }
 
     public static Modo modo() {
         if (ensaio) return Modo.ENSAIO;
-        return semCartao && doDono ? Modo.DIRETO : Modo.CARTAO;
+        return doDono ? Modo.DIRETO : Modo.CARTAO;
     }
+
+    /** Pode digitar num campo de senha? Só num pedido dele (o agente só digita a senha que ele falou); o Entrar depois
+     *  continua no cartão. */
+    public static boolean podeDigitarSenha() { return modo() == Modo.DIRETO && !doClaude; }
+
+    /** O que o cartão diz quando o resto já está feito. */
+    static final String PRONTO = "Deixei tudo pronto, falta só o último toque: ";
 
     /** Roda já a ação no modo direto (sem cartão), protegendo de exceção como o {@link #confirmar}. */
     public static String fazerDireto(Supplier<String> acao) {
