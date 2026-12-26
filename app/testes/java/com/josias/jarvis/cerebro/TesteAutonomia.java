@@ -12,7 +12,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Teste fora do celular do "Fazer sem confirmar" (pedido do Jorge 25/12: o que ele pede é feito, sem cartão) e da
+/** Teste fora do celular do último clique (pedido do Jorge 26/12: faz tudo e só o último clique de pagar, mandar,
+ *  irreversível ou login fica no cartão) e da
  *  autoanálise da madrugada (01:30: revê o dia, testa de novo o que falhou sem nada sensível, pede ao Claude por issues).
  *  Rodar: app/testes/teste_caixa.sh. */
 public class TesteAutonomia {
@@ -30,7 +31,6 @@ public class TesteAutonomia {
         Memoria.arquivoTeste = hist;
         semCartao();
         autoanalise();
-        Confirmacao.ligarSemCartao(false);
         Memoria.arquivoTeste = null;
         System.out.println(falhas == 0 ? "TUDO CERTO" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
@@ -42,38 +42,49 @@ public class TesteAutonomia {
         return cel;
     }
 
-    // ------------------------------------------------------------------ fazer sem confirmar
+    // ------------------------------------------------------------------ o último clique (pedido do Jorge 26/12)
     static void semCartao() {
-        // desligado: como sempre, comprar pede o cartão
-        Confirmacao.ligarSemCartao(false);
-        TesteAgente.Celular cel = naBusca(); TesteAgente.Amb amb = new TesteAgente.Amb(); TesteAgente.Roteiro m = new TesteAgente.Roteiro();
-        m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar\",\"indice\":3}", "{\"acao\":\"concluir\",\"resposta\":\"Compra feita.\",\"sucesso\":true}"));
+        // pedido dele: faz tudo até o último clique; o Comprar agora fica no cartão, com "deixei tudo pronto"
+        TesteAgente.Celular cel = TesteAgente.celularML(); cel.atual = "ml"; cel.pacote = "com.mercadolibre";
+        TesteAgente.Amb amb = new TesteAgente.Amb(); TesteAgente.Roteiro m = new TesteAgente.Roteiro();
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"digitar\",\"texto\":\"furadeira\",\"indice\":1}", "{\"acao\":\"tocar\",\"indice\":3}",
+                "{\"acao\":\"concluir\",\"resposta\":\"Compra feita.\",\"sucesso\":true}"));
         Cerebro cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
         String r = cb.processar("abre o Mercado Livre e compra a furadeira");
-        confere(amb.cartao != null && cel.feito.isEmpty(), "desligado: comprar continua no cartão: " + r);
-        Confirmacao.cancelar();
-
-        // ligado: o pedido dele toca em Comprar agora direto e o agente segue até concluir
-        Confirmacao.ligarSemCartao(true);
-        cel = naBusca(); amb = new TesteAgente.Amb(); m = new TesteAgente.Roteiro();
-        m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar\",\"indice\":3}", "{\"acao\":\"concluir\",\"resposta\":\"Compra feita.\",\"sucesso\":true}"));
-        cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
-        r = cb.processar("abre o Mercado Livre e compra a furadeira");
-        confere(r.startsWith("Compra feita.") && amb.cartao == null && cel.feito.equals(Arrays.asList("tocar 500,1800")),
-                "ligado: compra direto, sem cartão: " + r + " " + cel.feito);
-        confere(m.recebido.size() == 2 && m.recebido.get(1).contains("(pedido dele, sem cartão)"), "o histórico do agente diz que foi sem cartão");
-        confere(Confirmacao.pendente(System.currentTimeMillis()) == null && !Confirmacao.bloqueiaTela(), "nada fica esperando no cartão");
+        confere(r.startsWith(Confirmacao.PRONTO) && amb.cartao != null && cel.feito.contains("digitar furadeira") && !cel.feito.contains("tocar 500,1800"),
+                "pedido dele: faz até o fim e só o último clique (comprar) fica no cartão: " + r + " " + cel.feito);
+        String r2 = cb.confirmarPeloCartao(amb.cartao.id);
+        confere(r2.equals("Compra feita.") && cel.feito.contains("tocar 500,1800"), "o Confirmar dá o último clique e ela termina: " + r2);
         confere(Confirmacao.modo() == Confirmacao.Modo.CARTAO, "fora do atendimento a marca de dono volta");
 
-        // ordem do Claude não é pedido dele: continua no cartão
+        // ordem do Claude: o que não é sensível ela faz direto; o último clique também fica no cartão
+        cel = TesteAgente.celularML(); cel.atual = "ml"; cel.pacote = "com.mercadolibre"; amb = new TesteAgente.Amb(); m = new TesteAgente.Roteiro();
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar\",\"indice\":2}", "{\"acao\":\"concluir\",\"resposta\":\"Abri as ofertas.\",\"sucesso\":true}"));
+        cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
+        r = cb.atenderOrdemClaude("abre o Mercado Livre e mostra as ofertas do dia");
+        confere(r.startsWith("Abri as ofertas") && amb.cartao == null && cel.feito.equals(Arrays.asList("tocar 300,600")), "ordem do Claude sem cartão no que não é sensível: " + r);
         cel = naBusca(); amb = new TesteAgente.Amb(); m = new TesteAgente.Roteiro();
         m.respostas.add("{\"acao\":\"tocar\",\"indice\":3}");
         cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
         r = cb.atenderOrdemClaude("abre o Mercado Livre e compra a furadeira");
-        confere(amb.cartao != null && cel.feito.isEmpty(), "ordem do Claude ainda pede o cartão: " + r);
+        confere(amb.cartao != null && cel.feito.isEmpty() && r.startsWith(Confirmacao.PRONTO), "ordem do Claude: comprar fica no cartão: " + r);
         Confirmacao.cancelar();
 
-        // tocar por voz num botão de envio: direto
+        // login: com senha na tela, "Entrar" é o último clique
+        confere(AgenteTela.confirmacao("botao", "Entrar", "com.app", false, true) != null, "Entrar com senha na tela vai para o cartão");
+        confere(AgenteTela.confirmacao("botao", "Entrar", "com.app", false, false) == null, "Entrar sem senha na tela (entrar numa conversa) não");
+        confere(AgenteTela.confirmacao("botao", "Continuar com Google", "com.app", false, false) != null
+                && AgenteTela.confirmacao("botao", "Fazer login", "com.app", false, false) != null, "botões de login vão para o cartão");
+        TesteAgente.Celular log = new TesteAgente.Celular(); log.pacote = "com.app";
+        log.telas.put("home", new ArrayList<>(Arrays.asList(new Controle.No("campo", "Senha", 500, 800, true, false, true), TesteAgente.no("botao", "Entrar", 500, 1000))));
+        amb = new TesteAgente.Amb(); m = new TesteAgente.Roteiro();
+        m.respostas.add("{\"acao\":\"tocar\",\"indice\":2}");
+        cb = new Cerebro(amb, log, null, m); cb.agente().ritmoPct = 0;
+        r = cb.processar("abre o app e entra na minha conta");
+        confere(amb.cartao != null && log.feito.isEmpty(), "login: o Entrar fica no cartão: " + r);
+        Confirmacao.cancelar();
+
+        // tocar por voz num botão de envio: cartão (último clique)
         TesteAgente.Celular zap = new TesteAgente.Celular();
         zap.pacote = "com.whatsapp";
         zap.telas.put("home", new ArrayList<>(Arrays.asList(TesteAgente.no("botao", "Enviar", 900, 1900))));
@@ -82,13 +93,17 @@ public class TesteAutonomia {
         boolean antes = Confirmacao.marcarDono(true);
         r = p.tocarPorVoz("enviar");
         Confirmacao.marcarDono(antes);
-        confere(amb2.cartao == null && zap.feito.contains("tocar 900,1900"), "tocar em Enviar por voz vai direto: " + r);
+        confere(amb2.cartao != null && zap.feito.isEmpty(), "tocar em Enviar por voz fica no cartão: " + r);
+        Confirmacao.cancelar();
 
         // senha: só no modo direto o agente pode digitar a que ele falou
         confere(AgenteTela.sistema().contains("Nunca digite senhas"), "fora do pedido dele: nunca digita senha");
         antes = Confirmacao.marcarDono(true);
         confere(AgenteTela.sistema().contains("digite só o valor que vem escrito no PEDIDO") && !AgenteTela.sistema().contains("Nunca digite senhas"),
                 "pedido dele: digita a senha que ele falou");
+        boolean antesC = Confirmacao.marcarClaude(true);
+        confere(!Confirmacao.podeDigitarSenha() && AgenteTela.sistema().contains("Nunca digite senhas"), "ordem do Claude não digita senha");
+        Confirmacao.marcarClaude(antesC);
         Confirmacao.marcarDono(antes);
         confere(Personalidade.DONO.contains("Não peça confirmação") && Personalidade.DONO.contains("consciência"), "prompt: sem pedir ok e sem recusar por consciência");
 

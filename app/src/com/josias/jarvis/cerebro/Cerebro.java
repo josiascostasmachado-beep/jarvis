@@ -244,15 +244,16 @@ public final class Cerebro {
         }
     }
 
-    /** O pedido é dele (voz, chat do app ou rotina que ele criou)? Ordem do Claude e a autoanálise não: aí o que manda, paga
-     *  ou apaga continua no cartão (ou, na autoanálise, não é feito). */
-    boolean pedidoDoDono() { return !CANAL_CLAUDE.equals(canal) && !Autoanalise.ORIGEM.equals(origem); }
+    /** O pedido é dele ou do Claude (voz, chat do app, rotina que ele criou, ordem por notificação)? A autoanálise não.
+     *  Pagar, mandar, irreversível e login vão sempre até o último clique, que fica no cartão (pedido do Jorge 26/12). */
+    boolean pedidoDoDono() { return !Autoanalise.ORIGEM.equals(origem); }
 
     /** Marca para as confirmações ({@link Confirmacao#modo}) de quem é o pedido, e desfaz a marca no fim. */
     private String processarSemTrava(String texto) {
         boolean antes = Confirmacao.marcarDono(pedidoDoDono());
+        boolean antesClaude = Confirmacao.marcarClaude(CANAL_CLAUDE.equals(canal));
         try { return processarMarcado(texto); }
-        finally { Confirmacao.marcarDono(antes); }
+        finally { Confirmacao.marcarDono(antes); Confirmacao.marcarClaude(antesClaude); }
     }
 
     private String processarMarcado(String texto) {

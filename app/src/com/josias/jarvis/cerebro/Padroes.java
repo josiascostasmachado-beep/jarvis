@@ -237,7 +237,7 @@ public final class Padroes {
             switch (x.acao) {
                 case Acao.ABRIR_APP: p.passos.add(new Passo("app", x.app, "", false, "", 0)); break;
                 case Acao.TOCAR:
-                    if (x.texto.isEmpty()) return null;
+                    if (x.texto.isEmpty() || AgenteTela.confirmacao(x.tipo, x.texto, "", false) != null) return null;  // toque sensível fica no cartão
                     p.passos.add(new Passo("esperar", alvoDe(x.texto), "", false, "", 10000));
                     p.passos.add(new Passo("tocar", alvoDe(x.texto), "", false, "", 0));
                     break;
@@ -368,6 +368,9 @@ public final class Padroes {
                         n = achar(s.alvo, ler());
                     }
                     if (n == null) return "não achei \"" + s.alvo.replace("|", "\" nem \"") + "\" na tela";
+                    List<Controle.No> agora = ler();
+                    if (AgenteTela.confirmacao(n.tipo, n.texto, c.foco(), false, AgenteTela.temSenha(agora)) != null)
+                        return "o toque em \"" + n.texto + "\" é o último clique (pagar, mandar, irreversível ou login) e fica no cartão";
                     if (!c.tocar(n.x, n.y)) return "o toque em \"" + n.texto + "\" falhou";
                     return dormir(1200) ? null : "você mandou parar";
                 }

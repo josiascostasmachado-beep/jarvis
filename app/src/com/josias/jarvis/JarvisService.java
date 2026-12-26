@@ -323,8 +323,6 @@ public class JarvisService extends Service {
         cerebro = new com.josias.jarvis.cerebro.Cerebro(ambiente, new ControleAcessibilidade(), new CapturaTela(this),
                 com.josias.jarvis.cerebro.Conversa::completarAgente);
         cerebro.iniciarAgendador();
-        // "Fazer sem confirmar" (pedido do Jorge 25/12): o que ele pede roda sem cartão; desliga no cartão Autonomia
-        com.josias.jarvis.cerebro.Confirmacao.ligarSemCartao(getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("sem_cartao", true));
         AutoanaliseNoite.agendar(this);  // autoanálise todo dia às 01:30
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
         Despertador.reagendarTudo(this);  // lembretes e alarmes por voz (marca de novo, caso o Android tenha esquecido)
@@ -2081,7 +2079,6 @@ public class JarvisService extends Service {
                 sb.append("versão ").append(Atualizacao.instalada(JarvisService.this).curto());
                 sb.append("; acessibilidade ").append(JarvisAcessibilidade.instancia != null ? "ligada" : "DESLIGADA");
                 sb.append("; API ").append(com.josias.jarvis.cerebro.Provedor.de(getSharedPreferences(ConfiguracaoActivity.PREFS_API, MODE_PRIVATE)).pronto() ? "configurada" : "SEM CHAVE");
-                sb.append("; fazer sem confirmar ").append(com.josias.jarvis.cerebro.Confirmacao.semCartaoLigado() ? "ligado" : "desligado");
                 sb.append("; escuta ").append(escutaPausada ? "pausada" : "ligada").append(" (").append(estadoChamada()).append(')');
                 String erros = ultimasLinhas(12);
                 if (erros != null && !erros.trim().isEmpty()) sb.append("\nÚltimos erros:\n").append(erros);

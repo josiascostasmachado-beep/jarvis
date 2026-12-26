@@ -202,14 +202,7 @@ public final class WhatsApp {
         final String msg = texto.trim(), conversa = nome, app = a.app;
         Notificacoes.Resposta canal = Notificacoes.resposta();
         if (a.nome != null && canal != null && canal.pode(app, conversa)) {
-            switch (Confirmacao.modo()) {
-                case DIRETO: {  // pedido dele: manda na hora (pedido do Jorge 25/12)
-                    String r = Confirmacao.fazerDireto(() -> canal.enviar(app, conversa, msg));
-                    return r != null && r.startsWith("Pronto") ? "Mandei para " + conversa + ": " + msg + "." : r;
-                }
-                case ENSAIO: return Confirmacao.ENSAIO_PAROU + "mandar para " + conversa + ".";
-                default:
-            }
+            if (Confirmacao.modo() == Confirmacao.Modo.ENSAIO) return Confirmacao.ENSAIO_PAROU + "mandar para " + conversa + ".";
             Confirmacao.Pedido p = Confirmacao.pedir("Mandar no WhatsApp para " + conversa + ": “" + msg + "”", true,
                     () -> canal.enviar(app, conversa, msg), System.currentTimeMillis());
             amb.pedirConfirmacao(p);

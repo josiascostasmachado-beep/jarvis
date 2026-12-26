@@ -294,7 +294,7 @@ public class TesteAgente {
         m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar\",\"indice\":3}", "{\"acao\":\"concluir\",\"resposta\":\"Compra feita.\",\"sucesso\":true}"));
         cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
         r = cb.processar("abre o Mercado Livre e compra a furadeira");
-        confere(r.contains("preciso do seu ok") && r.contains("Comprar agora") && cel.feito.isEmpty() && amb.cartao != null, "comprar pede confirmação e não toca: " + r);
+        confere(r.contains("falta só o último toque") && r.contains("Comprar agora") && cel.feito.isEmpty() && amb.cartao != null, "comprar pede confirmação e não toca: " + r);
         confere(amb.cartao != null && !amb.cartao.porCodigo, "pagar só confirma pelo botão, nunca por código de voz");
         confere(amb.terminou && !AgenteTela.rodando(), "o agente termina enquanto espera o cartão");
         String r2 = cb.processar("sim");
@@ -318,7 +318,7 @@ public class TesteAgente {
         m.respostas.add("{\"acao\":\"tocar\",\"indice\":2,\"sensivel\":true}");
         cb = new Cerebro(amb, cel, null, m); cb.agente().ritmoPct = 0;
         r = cb.processar("abre o Mercado Livre e escolhe a furadeira");
-        confere(r.contains("preciso do seu ok") && cel.feito.isEmpty(), "\"sensivel\":true do modelo também pede confirmação");
+        confere(r.contains("falta só o último toque") && cel.feito.isEmpty(), "\"sensivel\":true do modelo também pede confirmação");
         Confirmacao.cancelar();
         cel = celularML(); cel.atual = "busca"; cel.pacote = "com.mercadolibre"; cel.telas.get("busca").add(no("botao", "Enviar", 800, 1500)); amb = new Amb(); m = new Roteiro();
         m.respostas.add("{\"acao\":\"tocar\",\"indice\":4}");
@@ -414,7 +414,7 @@ public class TesteAgente {
         m.respostas.add("{\"acao\":\"tocar_xy\",\"x\":500,\"y\":900,\"alvo\":\"botão Pagar\"}");
         cb = new Cerebro(amb, jogo, () -> "IMG", m); cb.agente().ritmoPct = 0;
         r = cb.processar("abre o Mercado Livre e paga");
-        confere(r.contains("preciso do seu ok") && jogo.feito.isEmpty() && amb.cartao != null, "tocar_xy em \"Pagar\" também pede confirmação");
+        confere(r.contains("falta só o último toque") && jogo.feito.isEmpty() && amb.cartao != null, "tocar_xy em \"Pagar\" também pede confirmação");
         Confirmacao.cancelar();
         cel = celularML(); cel.atual = "ml"; amb = new Amb(); m = new Roteiro();
         m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar_xy\",\"x\":5,\"y\":5,\"alvo\":\"lupa\"}", "{\"acao\":\"concluir\",\"resposta\":\"ok\"}"));

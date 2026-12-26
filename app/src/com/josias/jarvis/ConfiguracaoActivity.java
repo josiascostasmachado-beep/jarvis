@@ -1371,18 +1371,9 @@ public class ConfiguracaoActivity extends Activity {
 
     private void montarAutonomia(LinearLayout raiz) {
         LinearLayout c = cartao(raiz, "Autonomia");
-        c.addView(texto("O que você pede, " + Identidade.ela() + " faz direto, sem cartão de confirmação: mandar mensagem, pagar, apagar e "
-                + "digitar a senha que você falar no pedido. Ordens do Claude e os testes da madrugada continuam sem fazer nada disso.", 13, SUAVE), cheio(dp(6)));
-        Switch direto = new Switch(this);
-        direto.setText("Fazer sem confirmar");
-        direto.setTextColor(TEXTO);
-        direto.setTextSize(15);
-        direto.setChecked(getSharedPreferences("seguranca", MODE_PRIVATE).getBoolean("sem_cartao", true));
-        direto.setOnCheckedChangeListener((b, sim) -> {
-            getSharedPreferences("seguranca", MODE_PRIVATE).edit().putBoolean("sem_cartao", sim).apply();
-            com.josias.jarvis.cerebro.Confirmacao.ligarSemCartao(sim);
-        });
-        c.addView(direto, cheio(dp(10)));
+        c.addView(texto("O que você pede, e o que o Claude pede por notificação, " + Identidade.ela() + " faz direto, sem perguntar. Pagar, "
+                + "mandar mensagem, o que não tem volta (apagar, sair da conta...) e login: " + Identidade.ela() + " deixa tudo pronto e só o último "
+                + "toque fica no cartão de confirmação, para você revisar. Nos testes da madrugada " + Identidade.ela() + " para antes desse toque.", 13, SUAVE), cheio(dp(6)));
         c.addView(texto("Autoanálise: todo dia às 01:30 " + Identidade.ela() + " revê o dia, desbloqueia com o PIN do cartão Desbloqueio por voz, "
                 + "testa de novo o que falhou (com a mídia no mudo, sem mandar nem tocar nada), trava de novo e pede ao Claude as mudanças "
                 + "no código como issues do GitHub. Usa o mesmo token do cartão Atualizar o Jarvis: no GitHub, edite esse token e "

@@ -81,7 +81,7 @@ public final class AgenteTela {
 
     /** As regras do agente para o pedido que está rodando (a da senha muda com {@link Confirmacao#modo}). */
     static String sistema() {
-        return Confirmacao.modo() == Confirmacao.Modo.DIRETO ? SISTEMA.replace(SENHA_CARTAO, SENHA_DIRETO) : SISTEMA;
+        return Confirmacao.podeDigitarSenha() ? SISTEMA.replace(SENHA_CARTAO, SENHA_DIRETO) : SISTEMA;
     }
 
     /** Além de {@link Ponte#sensivel}: postar e afins. */
@@ -115,7 +115,23 @@ public final class AgenteTela {
 
     /** Como confirmar um toque: null = não precisa; "codigo" = envio de mensagem (o código de voz também vale); "toque" = só o botão Confirmar. */
     static String confirmacao(String tipo, String rotulo, String foco, boolean marcadoPeloModelo) {
+        return confirmacao(tipo, rotulo, foco, marcadoPeloModelo, false);
+    }
+
+    /** Login (pedido do Jorge 26/12): o botão que entra na conta é o último toque e fica no cartão. Com um campo de senha na
+     *  tela, até "Entrar", "Continuar" e "Próximo" contam. */
+    static final Pattern LOGIN = Pattern.compile(
+            "\\b(?:login|log in|sign in|fazer login|iniciar sessao|entrar com|continuar com (?:o |a )?(?:google|facebook|apple|microsoft|e-?mail))\\b");
+    static final Pattern LOGIN_COM_SENHA = Pattern.compile("\\b(?:entrar|acessar|continuar|avancar|proximo|next|ok|confirmar|enviar|concluir)\\b");
+
+    static boolean temSenha(List<Controle.No> nos) {
+        if (nos != null) for (Controle.No n : nos) if (n.senha) return true;
+        return false;
+    }
+
+    static String confirmacao(String tipo, String rotulo, String foco, boolean marcadoPeloModelo, boolean senhaNaTela) {
         String n = Texto.normalizar(rotulo == null ? "" : rotulo);
+        if (LOGIN.matcher(n).find() || (senhaNaTela && !"campo".equals(tipo) && LOGIN_COM_SENHA.matcher(n).find())) return "toque";
         if (appDeDinheiro(foco) && (ACAO_DINHEIRO.matcher(n).find() || Ponte.sensivel(rotulo))) return "toque";
         if (CONTA_SEGURANCA.matcher(n).find()) return "toque";
         if ("interruptor".equals(tipo) && INTERRUPTOR_SENSIVEL.matcher(n).find()) return "toque";
@@ -532,7 +548,7 @@ public final class AgenteTela {
             case Acao.TOCAR: {
                 Controle.No n = r.no(a.indice);
                 if (n == null) { s.anotar("tocar [" + a.indice + "]: esse índice não existe na tela (vai de 1 a " + r.nos.size() + ")"); return null; }
-                String conf = confirmacao(n.tipo, n.texto, foco, a.sensivel);
+                String conf = confirmacao(n.tipo, n.texto, foco, a.sensivel, temSenha(r.nos));
                 Caminhos.Passo passo = Caminhos.toque(Acao.TOCAR, n, c.largura(), c.altura());
                 if (conf != null)
                     return pedir(s, (n.tipo.equals("interruptor") ? (n.ligado ? "Desligar \"" : "Ligar \"") : "Tocar em \"") + n.texto + "\"" + descApp(foco) + ".", conf.equals("codigo"),
@@ -647,8 +663,8 @@ public final class AgenteTela {
                 boolean temEnvio = false;
                 for (Controle.No n : r.nos) if (Ponte.ENVIO.matcher(Texto.normalizar(n.texto)).find()) temEnvio = true;
                 boolean dinheiro = appDeDinheiro(foco);
-                if (temEnvio || a.sensivel || dinheiro)  // tela de conversa: o enter manda a mensagem; app de banco: pode confirmar um pix
-                    return pedir(s, "Apertar Enter (pode enviar o que está digitado)" + descApp(foco) + ".", temEnvio && !dinheiro, foco, "enter", () -> true, c::enter,
+                if (temEnvio || a.sensivel || dinheiro || temSenha(r.nos))  // tela de conversa: o enter manda a mensagem; app de banco: pode confirmar um pix
+                    return pedir(s, "Apertar Enter (pode enviar o que está digitado)" + descApp(foco) + ".", temEnvio && !dinheiro && !temSenha(r.nos), foco, "enter", () -> true, c::enter,
                             "apertou enter (confirmado pelo usuário)", antes, Caminhos.simples(Acao.ENTER, null));
                 mostrar(s, "esperando carregar");
                 boolean ok = c.enter();
@@ -682,18 +698,9 @@ public final class AgenteTela {
     private String pedir(Sessao s, String descricao, boolean porCodigo, String foco, String rotulo,
                          java.util.function.BooleanSupplier aindaNoLugar, java.util.function.BooleanSupplier fazer, String feito,
                          int telaAntes, Caminhos.Passo passo) {
-        switch (Confirmacao.modo()) {
-            case DIRETO: {  // pedido dele com "Fazer sem confirmar": faz o passo e segue (pedido do Jorge 25/12)
-                mostrar(s, descricao.replaceAll("\\.$", "").toLowerCase(java.util.Locale.ROOT));
-                boolean ok = fazer.getAsBoolean();
-                s.anotar(ok ? feito.replace("(confirmado pelo usuário)", "(pedido dele, sem cartão)") : "o toque em \"" + rotulo + "\" falhou");
-                if (ok) s.gravar(telaAntes, passo);
-                return esperarTela(telaAntes, 600, 3000) ? null : PAROU;
-            }
-            case ENSAIO:
-                s.anotar("parou antes de: " + descricao + " (autoanálise não faz passo sensível)");
-                return Confirmacao.ENSAIO_PAROU + descricao.replaceAll("\\.$", "").toLowerCase(java.util.Locale.ROOT) + ".";
-            default:
+        if (Confirmacao.modo() == Confirmacao.Modo.ENSAIO) {
+            s.anotar("parou antes de: " + descricao + " (autoanálise não faz passo sensível)");
+            return Confirmacao.ENSAIO_PAROU + descricao.replaceAll("\\.$", "").toLowerCase(java.util.Locale.ROOT) + ".";
         }
         Confirmacao.Pedido p = Confirmacao.pedir(descricao, porCodigo, () -> {
             pararPedido = false;
@@ -711,7 +718,8 @@ public final class AgenteTela {
         amb.pedirConfirmacao(p);
         s.esperandoCartao = true;
         s.anotar("pediu confirmação para: " + descricao);
-        String r = "Pra continuar preciso do seu ok: " + descricao.replaceAll("\\.$", "") + ". Toca em Confirmar no cartão do Jarvis";
+        String d = descricao.replaceAll("\\.$", "");
+        String r = Confirmacao.PRONTO + (d.isEmpty() ? d : Character.toLowerCase(d.charAt(0)) + d.substring(1)) + ". Toca em Confirmar no cartão do Jarvis";
         return porCodigo && CodigoVoz.ativo() && !CodigoVoz.travado() ? r + " ou fala \"código\" e a sua senha. Depois eu sigo." : r + ". Depois eu sigo.";
     }
 }
