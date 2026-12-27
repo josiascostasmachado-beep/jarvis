@@ -72,6 +72,11 @@ public final class ControleAcessibilidade implements Controle {
 
     @Override public int alternarSwitch(String contem, boolean ligar) { JarvisAcessibilidade a = s(); return a == null ? -1 : a.alternarSwitch(contem, ligar); }
 
+    @Override public int blocoRapido(String[] nomes, boolean ligar) {
+        JarvisAcessibilidade a = s();
+        return a == null || Confirmacao.bloqueiaTela() ? -1 : a.blocoRapido(nomes, ligar);
+    }
+
     @Override public int largura() { JarvisAcessibilidade a = s(); return a == null ? 1080 : a.tamanho()[0]; }
 
     @Override public int altura() { JarvisAcessibilidade a = s(); return a == null ? 2400 : a.tamanho()[1]; }

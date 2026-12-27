@@ -99,6 +99,16 @@ public final class Router {
         return t;
     }
 
+    /** A fala sem cortesia, interjeição, chamada e "você pode"/"quero que você" (texto já normalizado), sem exigir verbo. */
+    static String semEducado(String q) {
+        String t = semCortesia(q == null ? "" : q).replaceAll("[?!.]+$", "").trim();
+        t = INTERJEICAO.matcher(t).replaceFirst("");
+        Matcher m = MODAL.matcher(t);
+        if (m.find() && m.end() > 0) t = t.substring(m.end()).trim();
+        else if ((m = QUERO.matcher(t)).find()) t = t.substring(m.end()).trim();
+        return semCortesia(t);
+    }
+
     /** A mensagem pede que ela faça algo (no começo ou depois de uma pausa)? Usado para conferir a marca [tela:...]
      *  da conversa: sem pedido, ela não mexe no celular. */
     public static boolean pedeAcao(String texto) {
@@ -168,6 +178,10 @@ public final class Router {
         // avisos sozinhos: "silencia os avisos por 1 hora", "volta a me avisar", "sempre me avisa da Maria"
         Rota avisos = Avisos.rota(query);
         if (avisos != null) return avisos;
+
+        // botões da aba de configurações rápidas: "desliga o bluetooth", "volume no 50", "liga a lanterna" (direto, sem IA)
+        Rota ajuste = Ajustes.rota(query);
+        if (ajuste != null) return ajuste;
 
         // "abre o Brave e o YouTube Music dentro do Brave", "abre o Brave e entra no YouTube Music": o site no navegador,
         // direto (antes ia para o agente procurar um app com esse nome todo na tela inicial)

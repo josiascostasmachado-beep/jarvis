@@ -556,7 +556,7 @@ public class TesteAgente {
                 {"abre o Gmail e lê o último email", "acao:agente"},          // antes caía no resumo das notificações
                 {"abre a câmera e tira uma foto", "acao:agente"},
                 {"apaga a última foto da galeria", "acao:agente"},
-                {"desliga o Bluetooth nas configurações", "acao:agente"},
+                {"desliga o Bluetooth nas configurações", "acao:ajuste"},   // direto pela API/shell (27/12), não pelo agente
                 {"muda meu nome no Instagram", "acao:agente"},
                 {"lê a última mensagem do WhatsApp", "acao:whatsapp"},      // continua com a rota própria do WhatsApp
                 {"o que chegou no whatsapp", "acao:tarefa"},               // resumo das notificações continua

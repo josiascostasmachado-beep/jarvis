@@ -27,6 +27,10 @@
     <!-- religar a depuração sem fio sozinho (adb_wifi_enabled). Só o shell concede: o próprio Jarvis se dá na primeira
          conexão pela depuração sem fio (pm grant), como o install.sh fazia pelo Shizuku -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- silencioso e não perturbe pela Safira (o acesso vem do leitor de notificações ou do "cmd notification allow_dnd") -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- brilho e rotação: "alterar configurações do sistema" (o Jarvis concede pelo shell: appops WRITE_SETTINGS) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- atualizar sozinho: reserva final quando não há depuração sem fio nem Shizuku (o instalador do Android pede a confirmação dele) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- reserva: pedir acesso ao Shizuku quando a depuração sem fio não está disponível -->
