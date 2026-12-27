@@ -45,15 +45,17 @@ public class TestePadroes {
         File pad = File.createTempFile("padroes", ".json"); pad.delete();
         File fal = File.createTempFile("padroes_falhas", ".json"); fal.delete();
         File cam = File.createTempFile("caminhos", ".json"); cam.delete();
-        Padroes.arquivoTeste = pad; Padroes.arquivoFalhasTeste = fal; Caminhos.arquivoTeste = cam;
+        File ata = File.createTempFile("padroes_atalhos", ".json"); ata.delete();
+        Padroes.arquivoTeste = pad; Padroes.arquivoFalhasTeste = fal; Caminhos.arquivoTeste = cam; Padroes.arquivoAtalhosTeste = ata;
         try {
             reconhecer();
             rodar();
             noMeio();
             aprender();
+            braveSemConteudo();
         } finally {
             pad.delete(); fal.delete(); cam.delete();
-            Padroes.arquivoTeste = null; Padroes.arquivoFalhasTeste = null; Caminhos.arquivoTeste = null;
+            Padroes.arquivoTeste = null; Padroes.arquivoFalhasTeste = null; Caminhos.arquivoTeste = null; Padroes.arquivoAtalhosTeste = null;
         }
         System.out.println(falhas == 0 ? "TUDO CERTO" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
@@ -66,6 +68,56 @@ public class TestePadroes {
         String[] nao = {"me lembra de abrir a playlist de rock amanhã", "não abre a playlist de rock", "abre o Mercado Livre",
                 "toca um rock aí", "qual música de rock você gosta", "fecha a playlist de rock"};
         for (String s : nao) confere(Padroes.achar(s) == null, "não é o padrão: " + s);
+    }
+
+    /** Caso real 27/12: no Brave a acessibilidade só trazia a barra do navegador, sem a página. O agente chega pela imagem;
+     *  ela guarda o link da playlist (lido na barra) e da próxima vez abre direto, sem precisar ver a página. */
+    static void braveSemConteudo() {
+        Padroes.esquecerAtalho("playlist_rock");
+        Celular cel = celular();
+        final String link = "music.youtube.com/playlist?list=PLrockDoJorge12345";
+        cel.telas.put("biblioteca", new ArrayList<>(Arrays.asList(TesteAgente.no("texto", "A conexão é segura", 300, 100),
+                TesteAgente.no("texto", "music.youtube.com/library/playlists", 500, 100), TesteAgente.no("botao", "Habilitar/Desabilitar Brave Shields", 900, 100))));
+        cel.telas.put("playlist", new ArrayList<>(Arrays.asList(TesteAgente.no("texto", link, 500, 100), TesteAgente.no("botao", "Ver 2 guias", 900, 100))));
+        final List<Boolean> web = new ArrayList<>();
+        Controle comWeb = new Celular() {
+            { telas.putAll(cel.telas); vai.putAll(cel.vai); }
+            @Override public void webCompleto(boolean sim) { web.add(sim); }
+        };
+        Celular c2 = (Celular) comWeb;
+        TesteAgente.Amb amb = new TesteAgente.Amb();
+        TesteAgente.Roteiro m = new TesteAgente.Roteiro() {
+            @Override public String responder(String sistema, String usuario, String imagem) {
+                c2.atual = "playlist";  // o agente chegou pela imagem
+                return "{\"acao\":\"concluir\",\"resposta\":\"Abri sua playlist de rock.\",\"sucesso\":true}";
+            }
+        };
+        Cerebro cb = new Cerebro(amb, c2, null, m); cb.agente().ritmoPct = 0; cb.padroes().ritmoPct = 0;
+        String r = cb.processar("abre minha playlist de rock");
+        confere(r.contains("Guardei o link direto") && ("https://" + link).equals(Padroes.atalho("playlist_rock")), "aprende o link da playlist pela barra: " + r);
+        confere(web.size() >= 2 && web.get(0) && !web.get(web.size() - 1), "pede a árvore completa da web e volta ao modo leve: " + web);
+
+        // da próxima vez: abre o link direto e confere pela barra, sem ver a página e sem o modelo
+        c2.urls.clear(); c2.feito.clear(); c2.atual = "home";
+        m.recebido.clear();
+        Celular c3 = new Celular() {
+            @Override public boolean abrirUrl(String url, String pacote) { urls.add(url); this.pacote = "com.brave.browser"; atual = url.contains("list=") ? "playlist" : "biblioteca"; return true; }
+        };
+        c3.telas.putAll(c2.telas);
+        TesteAgente.Roteiro m3 = new TesteAgente.Roteiro();
+        cb = new Cerebro(new TesteAgente.Amb(), c3, null, m3); cb.padroes().ritmoPct = 0;
+        r = cb.processar("Safira, abre minha playlist de rock");
+        confere(r.startsWith("Pronto") && c3.urls.equals(Arrays.asList("https://" + link)) && m3.recebido.isEmpty() && c3.feito.isEmpty(),
+                "com o link: abre direto, sem IA: " + r + " " + c3.urls);
+
+        // link que não abre mais a playlist: esquece e faz o caminho de sempre
+        Celular c4 = new Celular() {
+            @Override public boolean abrirUrl(String url, String pacote) { urls.add(url); this.pacote = "com.brave.browser"; atual = url.contains("list=") ? "vazia" : "biblioteca"; return true; }
+        };
+        c4.telas.putAll(celular().telas); c4.vai.putAll(celular().vai);
+        cb = new Cerebro(new TesteAgente.Amb(), c4, null, new TesteAgente.Roteiro()); cb.padroes().ritmoPct = 0;
+        r = cb.processar("abre minha playlist de rock");
+        confere(r.startsWith("Pronto") && c4.urls.size() == 2 && Padroes.atalho("playlist_rock") == null, "link velho: esquece e vai pela biblioteca: " + c4.urls);
     }
 
     static void rodar() {

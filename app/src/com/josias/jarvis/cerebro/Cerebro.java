@@ -100,6 +100,8 @@ public final class Cerebro {
         String desc = r.parouEm >= 1 && r.parouEm <= p.passos.size() ? p.passos.get(r.parouEm - 1).descrever() : "conferir no fim";
         Padroes.registrarFalha(p.id, pedido, r.parouEm, desc, r.motivo, padroes.telaAgora(), System.currentTimeMillis());
         String feito = agente.executar(Padroes.continuar(p, r, pedido));
+        // o agente chegou: o endereço da tela (a playlist pelo link dela) vira o atalho da próxima vez, sem passar pela página
+        if (feito != null && !Autoanalise.falhou(feito) && padroes.aprenderAtalho(p)) feito = feito.replaceAll("\\s+$", "") + " (Guardei o link direto; da próxima vez abro direto.)";
         return "O jeito de sempre parou no passo " + r.parouEm + " (" + desc + "): " + r.motivo + ". "
                 + (feito == null || feito.isEmpty() ? "Não consegui terminar." : feito);
     }

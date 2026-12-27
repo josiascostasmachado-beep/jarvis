@@ -71,6 +71,11 @@ public interface Controle {
     /** Abre o endereço https no navegador {@code pacote} (null = o que o Android escolher). */
     default boolean abrirUrl(String url, String pacote) { return false; }
 
+    /** Pede ao Android (e ao Chrome/Brave) a árvore completa das páginas da web enquanto ela trabalha, e volta ao modo leve
+     *  no fim. Caso real 27/12: no Brave a acessibilidade só mostrava a barra do navegador, sem o conteúdo da página, porque o
+     *  Chromium só monta o conteúdo para serviços que pedem mais eventos. */
+    default void webCompleto(boolean sim) { }
+
     /** Abre o painel de Wi-Fi do sistema. */
     boolean abrirPainelWifi();
 

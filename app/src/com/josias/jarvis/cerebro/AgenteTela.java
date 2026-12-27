@@ -257,8 +257,10 @@ public final class AgenteTela {
     private String rodar(Sessao s, boolean continuacao) {
         rodando = true;
         prazoAte = System.currentTimeMillis() + PRAZO_MS;
+        try { c.webCompleto(true); } catch (RuntimeException e) { /* sem acessibilidade: segue */ }
         try { return fim(s, laco(s)); }
         finally {
+            try { c.webCompleto(false); } catch (RuntimeException e) { }
             rodando = false;
             pararPedido = false;
             amb.agenteTerminou();
