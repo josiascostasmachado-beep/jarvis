@@ -80,6 +80,9 @@ public final class Padroes {
         public final List<Set<String>> gatilhos = new ArrayList<>();
         public final List<Passo> passos = new ArrayList<>();
         public final boolean aprendido;
+        /** Endereço que prova que chegou e que dá para abrir direto da próxima vez (regex no texto da tela, normalmente a
+         *  barra do navegador). "" = o padrão não aprende atalho. */
+        public String aprender = "";
         Padrao(String id, String nome, String conferir, String pronto, boolean aprendido) {
             this.id = id; this.nome = nome; this.conferir = conferir == null ? "" : conferir;
             this.pronto = pronto == null || pronto.isEmpty() ? "Pronto." : pronto; this.aprendido = aprendido;
@@ -88,6 +91,7 @@ public final class Padroes {
         public boolean doJorge() { return ORIGEM_JORGE.equals(origem); }
         static Padrao de(JSONObject o, boolean aprendido) {
             Padrao p = new Padrao(o.optString("id"), o.optString("nome"), o.optString("conferir"), o.optString("pronto"), aprendido);
+            p.aprender = o.optString("aprender", "");
             if (aprendido) p.origem = o.optString("origem", ORIGEM_AUTO);
             JSONArray g = o.optJSONArray("gatilhos");
             for (int i = 0; g != null && i < g.length(); i++) { Set<String> s = palavras(g.optString(i)); if (!s.isEmpty()) p.gatilhos.add(s); }
@@ -97,6 +101,7 @@ public final class Padroes {
         }
         JSONObject json() throws JSONException {
             JSONObject o = new JSONObject().put("id", id).put("nome", nome).put("conferir", conferir).put("pronto", pronto).put("origem", origem);
+            if (!aprender.isEmpty()) o.put("aprender", aprender);
             JSONArray g = new JSONArray();
             for (Set<String> s : gatilhos) g.put(String.join(" ", new java.util.TreeSet<>(s)));
             JSONArray a = new JSONArray();
@@ -114,7 +119,8 @@ public final class Padroes {
             + "{\"a\":\"tocar\",\"alvo\":\"rock\"},"
             + "{\"a\":\"esperar\",\"alvo\":\"reproduzir|play|aleatorio|ordem aleatoria|shuffle|tocar\",\"ms\":12000,\"opcional\":true},"
             + "{\"a\":\"tocar\",\"alvo\":\"reproduzir|play|tocar\",\"opcional\":true,\"se\":\"toca|tocar|toque|ouvir|escutar|coloca|bota|poe|play\"}"
-            + "],\"conferir\":\"rock\",\"pronto\":\"Pronto, abri sua playlist de rock no YouTube Music.\"}]";
+            + "],\"conferir\":\"rock\",\"aprender\":\"music\\\\.youtube\\\\.com/playlist\\\\?list=[A-Za-z0-9_-]{10,}\","
+            + "\"pronto\":\"Pronto, abri sua playlist de rock no YouTube Music.\"}]";
 
     // ------------------------------------------------------------------ reconhecer o pedido
     /** Palavras que não dizem o objetivo: artigos, cortesia, o nome dela e os verbos de pedido. */
@@ -286,6 +292,46 @@ public final class Padroes {
         return escrever(l, ap);
     }
 
+    // ------------------------------------------------------------------ atalhos (endereço direto aprendido)
+    static File arquivoAtalhosTeste;
+
+    private static File arquivoAtalhos() {
+        return arquivoAtalhosTeste != null ? arquivoAtalhosTeste : Armazem.contexto() == null ? null : Armazem.memoria("padroes_atalhos.json");
+    }
+
+    private static JSONObject lerAtalhos() {
+        File f = arquivoAtalhos();
+        if (f == null || !f.isFile()) return new JSONObject();
+        try { return new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); }
+        catch (Exception e) { return new JSONObject(); }
+    }
+
+    /** O endereço direto aprendido para o padrão (a playlist pelo link dela), ou null. */
+    public static synchronized String atalho(String id) {
+        String u = lerAtalhos().optString(id, "");
+        return u.startsWith("https://") ? u : null;
+    }
+
+    static synchronized boolean guardarAtalho(String id, String url) {
+        File f = arquivoAtalhos();
+        if (f == null || url == null || !url.startsWith("https://")) return false;
+        try {
+            JSONObject o = lerAtalhos().put(id, url);
+            java.nio.file.Files.write(f.toPath(), o.toString(1).getBytes(StandardCharsets.UTF_8));
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    static synchronized void esquecerAtalho(String id) {
+        File f = arquivoAtalhos();
+        if (f == null || !f.isFile()) return;
+        try {
+            JSONObject o = lerAtalhos();
+            o.remove(id);
+            java.nio.file.Files.write(f.toPath(), o.toString(1).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) { /* fica */ }
+    }
+
     // ------------------------------------------------------------------ falhas (a autoanálise lê)
     static File arquivoFalhasTeste;
 
@@ -432,6 +478,56 @@ public final class Padroes {
         }
 
         public Resultado rodar(Padrao p, String pedido) {
+            try { c.webCompleto(true); } catch (RuntimeException e) { /* segue */ }
+            try { return rodarComWeb(p, pedido); }
+            finally { try { c.webCompleto(false); } catch (RuntimeException e) { } }
+        }
+
+        /** O endereço aprendível que está na tela agora (a barra do navegador), com https://, ou null. */
+        public String urlNaTela(Padrao p) {
+            if (p.aprender.isEmpty()) return null;
+            Pattern r;
+            try { r = Pattern.compile(p.aprender); } catch (RuntimeException e) { return null; }
+            for (Controle.No n : ler()) {
+                java.util.regex.Matcher m = r.matcher(n.texto == null ? "" : n.texto);
+                if (m.find()) return "https://" + m.group().replaceFirst("^https?://", "");
+            }
+            return null;
+        }
+
+        /** Chegou: guarda o endereço da tela como atalho da próxima vez. */
+        public boolean aprenderAtalho(Padrao p) {
+            String u = urlNaTela(p);
+            return u != null && guardarAtalho(p.id, u);
+        }
+
+        private Resultado rodarComWeb(Padrao p, String pedido) {
+            String falado = Texto.normalizar(pedido == null ? "" : pedido);
+            Resultado direto = peloAtalho(p, falado);
+            if (direto != null) return direto;
+            Resultado r = pelosPassos(p, pedido);
+            if (r.ok) aprenderAtalho(p);
+            return r;
+        }
+
+        /** Com o endereço aprendido: abre direto no mesmo navegador e confere pela barra (o conteúdo da página pode não vir).
+         *  null se não tem atalho ou ele não deu (aí segue o caminho completo e esquece o atalho). */
+        private Resultado peloAtalho(Padrao p, String falado) {
+            String at = atalho(p.id);
+            if (at == null) return null;
+            String nav = "";
+            for (Passo s : p.passos) if ("url".equals(s.acao)) { nav = s.alvo; break; }
+            if (passo(new Passo("url", nav, at, false, "", 0)) != null) { esquecerAtalho(p.id); return null; }
+            long fim = System.currentTimeMillis() + 8000L * ritmoPct / 100;
+            String naTela;
+            while ((naTela = urlNaTela(p)) == null && System.currentTimeMillis() < fim && dormir(500)) { }
+            if (naTela == null && (p.conferir.isEmpty() || achar(p.conferir, ler()) == null)) { esquecerAtalho(p.id); return null; }
+            for (Passo s : p.passos)  // os passos opcionais do fim (Reproduzir com "toca")
+                if (s.opcional && "tocar".equals(s.acao) && !s.se.isEmpty() && Pattern.compile("\\b(?:" + s.se + ")\\b").matcher(falado).find()) passo(s);
+            return new Resultado(true, 0, null, p.pronto);
+        }
+
+        private Resultado pelosPassos(Padrao p, String pedido) {
             String falado = Texto.normalizar(pedido == null ? "" : pedido);
             int i = 0;
             for (Passo s : p.passos) {

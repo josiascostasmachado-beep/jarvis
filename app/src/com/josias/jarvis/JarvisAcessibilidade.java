@@ -44,6 +44,16 @@ public class JarvisAcessibilidade extends AccessibilityService {
 
     static int eventosPara(boolean ordensLigadas) { return ordensLigadas ? EVENTOS_ORDENS : EVENTOS_BASE; }
 
+    /** Enquanto o agente ou um padrão trabalha: todos os eventos e os ids das views. O Chromium (Chrome, Brave) só monta o
+     *  conteúdo das páginas para um serviço assim; com o modo leve a tela do Brave vinha só com a barra (caso de 27/12). */
+    private static volatile boolean web;
+
+    static void modoWeb(boolean sim) {
+        web = sim;
+        JarvisAcessibilidade a = instancia;
+        if (a != null) a.mao.post(a::ajustarEventos);
+    }
+
     /** Chamada ao conectar e quando o Jorge liga ou desliga as ordens do Claude. */
     static void ordensMudaram() {
         JarvisAcessibilidade a = instancia;
@@ -54,9 +64,12 @@ public class JarvisAcessibilidade extends AccessibilityService {
         try {
             android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
             if (info == null) return;
-            int quer = eventosPara(com.josias.jarvis.cerebro.OrdensClaude.ligado());
-            if (info.eventTypes == quer) return;
+            int quer = web ? AccessibilityEvent.TYPES_ALL_MASK : eventosPara(com.josias.jarvis.cerebro.OrdensClaude.ligado());
+            int flags = web ? info.flags | android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                    : info.flags & ~android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+            if (info.eventTypes == quer && info.flags == flags) return;
             info.eventTypes = quer;
+            info.flags = flags;
             setServiceInfo(info);
         } catch (RuntimeException e) { Log.w(TAG, "ajustar eventos: " + e); }
     }

@@ -59,6 +59,8 @@ public final class ControleAcessibilidade implements Controle {
         return j != null && j.abrirApp(pacote);
     }
 
+    @Override public void webCompleto(boolean sim) { JarvisAcessibilidade.modoWeb(sim); }
+
     @Override public boolean abrirUrl(String url, String pacote) {
         JarvisAcessibilidade a = s();
         if (a != null && a.abrirUrl(url, pacote)) return true;
