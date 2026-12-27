@@ -178,6 +178,12 @@ public class TesteProvedor {
         pergunta(new Provedor("", base + "/ollama/api/generate", "qwen", "", "", "", ""));
         confere(new JSONObject(ultimoCorpo).getString("prompt").equals("oi") && !new JSONObject(ultimoCorpo).has("system"), "generate sem system: só a pergunta");
 
+        // aquecer a conexão: só a origem (sem caminho, sem chave), no máximo a cada 20 s
+        confere("https://api.exemplo.com".equals(Provedor.origem("https://api.exemplo.com/v1/chat/completions?key=SEGREDO")), "origem sem caminho nem chave");
+        confere("http://10.0.0.5:8080".equals(Provedor.origem("http://10.0.0.5:8080/v1/chat")), "origem mantém a porta");
+        confere(Provedor.origem("ftp://x/y") == null && Provedor.origem("lixo") == null && Provedor.origem("") == null, "origem inválida dá null");
+        confere(Provedor.podeAquecer(1_000_000L) && !Provedor.podeAquecer(1_005_000L) && Provedor.podeAquecer(1_000_000L + Provedor.AQUECER_A_CADA_MS), "aquecer: uma vez a cada 20 s");
+
         s.stop(0);
         System.out.println(falhas == 0 ? "TesteProvedor: tudo certo" : "TesteProvedor: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);

@@ -111,3 +111,10 @@ Escuta da palavra ainda aberta: E5 (lock do `calibrar`), E7 (nome e pedido na me
 - E7: "Safira, que horas são" na mesma frase hoje é rejeitado como "longo demais"; dizer só "Safira" e esperar vibrar funciona. Quer que o nome valha dentro de frase? (aumenta falso disparo com TV)
 - E9: se a escuta ainda corta o pedido numa pausa de 1 s, subir o silêncio de fim (hoje 0,9 s).
 - Alarme (PR 92): disparar um alarme com outro na tela.
+
+## 7. Conversa fluida (velocidade)
+- [x] V1 Regex da fala compiladas uma vez (`Router.pedeAcao/pedido/negado`, `Cerebro`): rodavam a cada frase.
+- [x] V2 Aquecer a conexão TLS com a API quando o nome é detectado (`Provedor.aquecer`, só GET na raiz, sem chave, 1x a cada 20 s): a 1ª frase não espera o aperto de mão.
+- [ ] V3 (Jorge) Medir no celular: o diagnóstico "resposta: N frases, chegou em X s" mostra o tempo até a 1ª frase; comparar antes/depois do V2.
+- Já eram rápidos: streaming por frase, 1ª frase cortada na pausa, histórico lido pelo fim, TTS em fila.
+- Decisão do Jorge: silêncio de fim da fala 1,3 s (2,3 s se incompleta) é o maior tempo fixo; baixar deixa mais ágil mas corta quem pensa.
