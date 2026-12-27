@@ -52,7 +52,7 @@ public final class Cerebro {
     public static final Pattern ENCERRAR_CONVERSA = Pattern.compile(
             "^\\s*(obrigad[oa]|valeu|(é |e )?s[oó] isso|tchau|at[eé] (mais|logo)|pode (parar|ir)|chega|era isso)\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final java.util.Set<String> PERMITIDAS_BLOQUEADO = new java.util.HashSet<>(java.util.Arrays.asList(
-            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima", "acao:avisos"));
+            "acao:hora_atual", "acao:toggle_wifi", "acao:controle_midia", "acao:clima", "acao:avisos", "acao:ajuste"));
 
     public static final int SEGUIR_MAX = 40;  // a conversa segue enquanto ele responder (eram 5 falas e ela parava de ouvir no meio)
     public static final int SEGUIR_ESPERA_S = 15;
@@ -81,6 +81,10 @@ public final class Cerebro {
     }
 
     private final Padroes.Executor padroes;
+    private volatile Ajustes.Sistema sistemaAjustes;
+
+    /** Os testes trocam o celular de verdade por um falso nos ajustes rápidos. */
+    public void usarSistemaAjustes(Ajustes.Sistema s) { sistemaAjustes = s; }
 
     /** Quem roda os padrões (os testes ajustam o ritmo das esperas). */
     public Padroes.Executor padroes() { return padroes; }
@@ -272,6 +276,10 @@ public final class Cerebro {
         // "cria um caminho...", "muda o passo 2 da playlist de rock para...": mexe na memória antes de rodar qualquer caminho
         String daMemoria = MemoriaExecucao.comando(texto);
         if (daMemoria != null) return lembrar(texto, "caminho", daMemoria);
+        // botões da aba de configurações rápidas (Bluetooth, lanterna, volume, brilho...): direto pela API ou pelo shell, antes
+        // de qualquer caminho na tela (nos testes de 27/12 ela não conseguia abrir a aba nem mexer nas barras)
+        Router.Rota ajuste = Ajustes.rota(texto);
+        if (ajuste != null) return lembrar(texto, ajuste.nome, executarAcao(ajuste, texto));
         String doPadrao = rodarPadrao(texto);  // pedido de sempre: sequência fixa, sem IA
         if (doPadrao != null) return lembrar(texto, "padrao", doPadrao);
         String doCaminho = comandoDeCaminho(texto);
@@ -358,6 +366,10 @@ public final class Cerebro {
             case "acao:toggle_wifi": {
                 boolean ligar = par.containsKey("estado") ? par.get("estado").equals("ligar") : !DESLIGAR_PALAVRA.matcher(Texto.normalizar(texto)).find();
                 return ok(ponte.toggleWifi(ligar));
+            }
+            case "acao:ajuste": {
+                Ajustes.Sistema s = sistemaAjustes != null ? sistemaAjustes : new AjustesAndroid(amb.contexto(), controle);
+                return ok(Ajustes.executar(Ajustes.itens(par), s, ponte::toggleWifi));
             }
             case "acao:controle_midia": {
                 String acao;
@@ -587,7 +599,8 @@ public final class Cerebro {
             // bloqueado dá para marcar lembrete/alarme (e responder a hora), mas não ouvir a lista nem apagar
             boolean lembrete = ("acao:lembrete".equals(r.nome) && "criar".equals(r.parametros.get("op")))
                     || Lembretes.respondeHora(texto, System.currentTimeMillis());
-            if (!lembrete && !PERMITIDAS_BLOQUEADO.contains(r.nome)) {
+            // avião, dados, localização, ponto de acesso e NFC passam pelo desbloqueio (lanterna, volume, brilho... não)
+            if (!lembrete && (!PERMITIDAS_BLOQUEADO.contains(r.nome) || Ajustes.precisaDesbloqueio(r))) {
                 Boolean abriu = porVoz ? amb.desbloquearPorVoz() : null;
                 if (abriu == null) return BLOQUEADO;
                 if (!abriu) return null;  // o motivo já foi falado

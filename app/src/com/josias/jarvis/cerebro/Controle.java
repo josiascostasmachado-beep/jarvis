@@ -83,6 +83,11 @@ public interface Controle {
      *  -1 não achou, 0 já estava assim, 1 tocou. */
     int alternarSwitch(String contem, boolean ligar);
 
+    /** Abre a aba de configurações rápidas (a que desce no canto superior direito), toca no botão com um dos {@code nomes}
+     *  para deixá-lo em {@code ligar} e fecha a aba. -1 não achou, 0 já estava assim, 1 tocou. Último recurso dos
+     *  {@link Ajustes}: a API e o shell vêm antes. */
+    default int blocoRapido(String[] nomes, boolean ligar) { return -1; }
+
     int largura();
 
     int altura();

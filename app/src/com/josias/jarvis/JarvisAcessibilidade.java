@@ -475,6 +475,116 @@ public class JarvisAcessibilidade extends AccessibilityService {
 
     boolean global(int acao) { return performGlobalAction(acao); }
 
+    // ------------------------------------------------------------------ aba de configurações rápidas
+    /** Último recurso dos ajustes rápidos ({@link com.josias.jarvis.cerebro.Ajustes}): abre a aba que desce no canto superior
+     *  direito (no HyperOS, a central de controle), acha o botão por um dos nomes, toca se precisar e fecha a aba.
+     *  -1 não achou, 0 já estava assim, 1 tocou. */
+    int blocoRapido(String[] nomes, boolean ligar) {
+        String[] chaves = new String[nomes.length];
+        for (int i = 0; i < nomes.length; i++) chaves[i] = chave(nomes[i]).trim();
+        boolean abriu = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+        if (!abriu && JarvisService.instancia != null)  // reserva: o shell abre a aba
+            abriu = com.josias.jarvis.adb.DepuracaoSemFio.shell(JarvisService.instancia, "cmd statusbar expand-settings", 4000) != null;
+        if (!abriu) return -1;
+        try {
+            for (int t = 0; t < 4; t++) {
+                try { Thread.sleep(t == 0 ? 800 : 500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return -1; }
+                AccessibilityNodeInfo b = acharBloco(chaves);
+                if (b == null) { if (t >= 1) rolarAba(); continue; }
+                Boolean estado = estadoBloco(b);
+                if (estado != null && estado == ligar) return 0;
+                AccessibilityNodeInfo alvo = b;
+                for (int i = 0; i < 4 && alvo != null && !alvo.isClickable(); i++) alvo = alvo.getParent();
+                boolean ok = alvo != null && alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                if (!ok) {  // sem clique pela árvore: toca no meio do botão
+                    Rect r = new Rect(); b.getBoundsInScreen(r);
+                    ok = !r.isEmpty() && tocar(r.centerX(), r.centerY());
+                }
+                try { Thread.sleep(600); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                return ok ? 1 : -1;
+            }
+            return -1;
+        } finally {
+            if (android.os.Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+            else performGlobalAction(GLOBAL_ACTION_BACK);
+        }
+    }
+
+    private List<AccessibilityNodeInfo> raizesDoSistema() {
+        List<AccessibilityNodeInfo> out = new ArrayList<>();
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && (r.getPackageName() == null || !r.getPackageName().toString().equals(getPackageName()))) out.add(r);
+            }
+        } catch (RuntimeException e) { Log.w(TAG, "janelas: " + e); }
+        return out;
+    }
+
+    /** O botão cujo nome (texto ou descrição) é um dos nomes; o nome exato antes do que só começa igual ("Bluetooth, ligado"). */
+    private AccessibilityNodeInfo acharBloco(String[] chaves) {
+        AccessibilityNodeInfo[] melhor = new AccessibilityNodeInfo[2];
+        for (AccessibilityNodeInfo r : raizesDoSistema()) procurarBloco(r, chaves, melhor, 0);
+        return melhor[0] != null ? melhor[0] : melhor[1];
+    }
+
+    private static String rotulo(AccessibilityNodeInfo n) {
+        CharSequence t = n.getText(), d = n.getContentDescription();
+        String s = (t != null ? t : d != null ? d : "").toString();
+        return chave(s).replaceAll("[,.;:]", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private void procurarBloco(AccessibilityNodeInfo n, String[] chaves, AccessibilityNodeInfo[] melhor, int prof) {
+        if (n == null || prof > 40 || melhor[0] != null) return;
+        if (n.isVisibleToUser()) {
+            String r = rotulo(n);
+            if (!r.isEmpty() && r.length() <= 50) {
+                for (String c : chaves) {
+                    if (r.equals(c)) { melhor[0] = n; return; }
+                    if (melhor[1] == null && r.startsWith(c + " ")) melhor[1] = n;
+                }
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) procurarBloco(n.getChild(i), chaves, melhor, prof + 1);
+    }
+
+    /** Ligado, desligado ou null: pelo interruptor (checkable) ou pelas palavras do estado ("Desativado", "Ativado"). */
+    private static Boolean estadoBloco(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo a = n;
+        StringBuilder palavras = new StringBuilder();
+        for (int i = 0; i < 4 && a != null; i++, a = a.getParent()) {
+            if (a.isCheckable()) return a.isChecked();
+            if (android.os.Build.VERSION.SDK_INT >= 30 && a.getStateDescription() != null) palavras.append(' ').append(a.getStateDescription());
+            if (a.getContentDescription() != null) palavras.append(' ').append(a.getContentDescription());
+            if (a.getText() != null) palavras.append(' ').append(a.getText());
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo f = n.getChild(i);
+            if (f == null) continue;
+            if (f.isCheckable()) return f.isChecked();
+            if (f.getText() != null) palavras.append(' ').append(f.getText());
+        }
+        String p = " " + chave(palavras.toString()).replaceAll("[,.;:]", " ") + " ";
+        if (p.matches("(?s).*\\b(?:desativad[oa]|desligad[oa]|desativ\\w*|off|inativ[oa])\\b.*")) return false;
+        if (p.matches("(?s).*\\b(?:ativad[oa]|ligad[oa]|ativ[oa]|on)\\b.*")) return true;
+        return null;
+    }
+
+    /** Passa a aba para o lado ou para baixo (botões que ficam na segunda página). */
+    private void rolarAba() {
+        for (AccessibilityNodeInfo r : raizesDoSistema()) {
+            AccessibilityNodeInfo s = rolavel(r, 0);
+            if (s != null && s.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return;
+        }
+    }
+
+    private static AccessibilityNodeInfo rolavel(AccessibilityNodeInfo n, int prof) {
+        if (n == null || prof > 30) return null;
+        if (n.isScrollable() && n.isVisibleToUser()) return n;
+        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo x = rolavel(n.getChild(i), prof + 1); if (x != null) return x; }
+        return null;
+    }
+
     // ------------------------------------------------------------------ teclado do bloqueio (desbloqueio por voz)
     /** Acha as teclas 0-9 do teclado do PIN do bloqueio em qualquer janela (a do bloqueio é do SystemUI). */
     private AccessibilityNodeInfo[] teclado(AccessibilityNodeInfo[] confirmar) {
