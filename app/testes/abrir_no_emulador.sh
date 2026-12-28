@@ -185,7 +185,7 @@ if m:
     print((x1 + x2) // 2, (y1 + y2) // 2)
 PY4
 )
-  [ -n "$xy" ] && "$ADB" shell input tap $xy
+  if [ -n "$xy" ]; then "$ADB" shell input tap $xy; else echo "::warning::não achei \"$1\" na tela"; fi
 }
 
 # rosto anime da Safira: liga o cartão, abre a configuração no cartão "Rosto da Safira", tira prints da prévia em alguns
@@ -195,7 +195,7 @@ conferir_rosto() {
   gravar_pref rosto '    <boolean name="ligado" value="true" />
     <boolean name="perguntou" value="true" />'
   gravar_pref identidade '    <string name="modo">safira</string>'
-  "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Rosto da Safira'" >/dev/null
+  "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Rosto da Safira'" >/dev/null || echo "::warning::am start do cartão do rosto falhou"
   sleep 4
   "$ADB" exec-out screencap -p > "$OUT/rosto_1_cartao.png" || true
   if tem_na_tela 'Falando'; then
@@ -209,7 +209,7 @@ conferir_rosto() {
   "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::o cartão do rosto fechou o Jarvis"; exit 1; }
   echo "OK: o cartão do rosto abriu"
   # a bolha com o rosto: liga o Jarvis e vai para a tela inicial
-  "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity --ez ligar true >/dev/null
+  "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity --ez ligar true >/dev/null || echo "::warning::am start ligar falhou"
   sleep 6
   "$ADB" shell input keyevent KEYCODE_HOME
   sleep 4
