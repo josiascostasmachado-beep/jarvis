@@ -34,6 +34,7 @@ VC=$(( TEMPO / 60 ))
 printf 'commit=%s\ntempo=%s\nversionCode=%s\n' "$COMMIT" "$TEMPO" "$VC" > assets/versao.txt
 echo "  versão: commit ${COMMIT:0:7}, versionCode $VC"
 [ -f lib/llama/arm64-v8a/libllama_server.so ] || echo "  (sem lib/llama/arm64-v8a/libllama_server.so: o modelo do celular fica indisponível)"
+mkdir -p assets/rosto; cp rosto/*.webp assets/rosto/   # a ilustração do rosto da Safira (quadros em camadas)
 mkdir -p assets/memory; cp ../memory/perfil_usuario.md ../memory/personalidade.md ../memory/mapas_apps.json assets/memory/   # arquivos de partida (o app copia para a pasta dele)
 CLASSES=$(find "$B/classes" -name '*.class')
 java -cp "$SDK/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$SDK/android.jar" \

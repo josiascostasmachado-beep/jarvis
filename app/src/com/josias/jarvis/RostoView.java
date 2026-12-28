@@ -23,6 +23,7 @@ public class RostoView extends View {
         super(c);
         borda.setStyle(Paint.Style.STROKE);
         borda.setColor(0xFF3DD9FF);
+        rosto.usarArte(c);
     }
 
     public void setAparencia(Aparencia a) { rosto.setAparencia(a); invalidate(); }
@@ -37,6 +38,8 @@ public class RostoView extends View {
     }
 
     public String estado() { return estado; }
+
+    public boolean temArte() { return rosto.temArte(); }
 
     public void reagir(int marca) { rosto.reagir(marca, SystemClock.uptimeMillis()); invalidate(); }
 

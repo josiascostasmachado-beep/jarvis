@@ -112,7 +112,7 @@ public class BolhaView extends View {
     public void setRosto(com.josias.jarvis.cerebro.Aparencia a) {
         if (a == null) { rosto = null; quadro.liberar(); }
         else {
-            if (rosto == null) { rosto = new Rosto(); rosto.setEstado(estado, SystemClock.uptimeMillis()); }
+            if (rosto == null) { rosto = new Rosto(); rosto.usarArte(getContext()); rosto.setEstado(estado, SystemClock.uptimeMillis()); }
             rosto.setAparencia(a);
         }
         invalidate();

@@ -77,6 +77,18 @@ public final class Rosto {
 
     public Rosto() { setAparencia(Aparencia.padrao()); }
 
+    // ------------------------------------------------------------------ ilustração (quadros pintados)
+    private RostoArte arte;
+
+    /** Usa a ilustração de anime (assets/rosto) no lugar do desenho por código. false se a arte não carregou (fica o
+     *  desenho por código, como reserva). */
+    public boolean usarArte(android.content.Context ctx) {
+        if (arte == null && RostoArte.carregar(ctx)) arte = new RostoArte();
+        return arte != null;
+    }
+
+    public boolean temArte() { return arte != null; }
+
     public Aparencia aparencia() { return ap; }
 
     // ------------------------------------------------------------------ entradas
@@ -545,7 +557,7 @@ public final class Rosto {
         float ruborA = 0.12f + Math.max(0, Math.min(1, (afeto - 60) / 380f)) * 0.8f + Math.max(0, marca) * 0.1f * dec;
         float raivaA = Math.max(0, Math.min(1, -a * 1.6f - 0.18f));
         float sobeA = 0, abertA = 1, fechadaA = 0, inclA = (float) Math.sin(agora / 7000.0 * 2 * Math.PI) * 1.6f;
-        float felizA = marca >= 2 && agora - marcaEm < 1400 ? 1 : 0;
+        float felizA = marca >= 2 && agora - marcaEm < 2200 ? 1 : 0;
         float amorA = a > 0.66f ? 1 : 0;
         boolean olharLivre = true;
         float alvoX = gxAlvo, alvoY = gyAlvo;
@@ -642,6 +654,7 @@ public final class Rosto {
         boolean mexendo = pisca || Math.abs(gx - gxAlvo) > 0.03f || Math.abs(gy - gyAlvo) > 0.03f || Math.abs(bocaAb - bocaAbAlvo) > 0.03f
                 || feliz > 0.02f && feliz < 0.98f || agora - t0Estado < 700;
         if ("falando".equals(estado) || mexendo) return 33;
+        if (arte != null && !"pausado".equals(estado) && !"semPython".equals(estado)) return 80;  // a arte respira e balança o cabelo
         if ("ouvindo".equals(estado) || "pensando".equals(estado)) return 66;
         if ("pausado".equals(estado) || "semPython".equals(estado)) return 250;
         long ate = piscaEm - agora;  // em espera: lento, mas acorda a tempo da próxima piscada e do próximo olhar
@@ -661,6 +674,13 @@ public final class Rosto {
         float sono = fechada;
         float piscada = sono > 0.5f ? 0 : piscar(agora);
         float resp = (float) Math.sin(agora / (sono > 0.5f ? 5200.0 : 4000.0) * 2 * Math.PI);
+        if (arte != null) {
+            if (recortar) { c.save(); c.scale(raio / R, raio / R); c.clipPath(circulo); c.scale(R / raio, R / raio); }
+            arte.desenhar(c, raio, Math.max(piscada, sono), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
+                    Math.max(0, Math.min(1, rubor)), agora);
+            if (recortar) c.restore();
+            return;
+        }
 
         c.save();
         c.scale(raio / R, raio / R);
