@@ -318,9 +318,8 @@ public class ConfiguracaoActivity extends Activity {
 
     private void montarRosto(LinearLayout raiz) {
         LinearLayout c = cartao(raiz, "Rosto da Safira");
-        c.addView(texto("No lugar da bolinha do canto da tela, um rosto anime da Safira: pisca, olha em volta, mexe a boca quando fala "
-                + "e muda de expressão com o que sente por você. Ela mesma escolhe como se vê: toque em Perguntar para ela, ou diga "
-                + "\"Safira, como você se imagina?\" (ou \"muda seu cabelo para ruivo\"). Embaixo dá para ajustar à mão. "
+        c.addView(texto("No lugar da bolinha do canto da tela, a Safira em ilustração de anime: pisca, respira, balança o cabelo, "
+                + "inclina a cabeça quando ouve, mexe a boca com a fala e sorri de olhos fechados quando fica feliz. "
                 + "Desligado, fica a bolinha de sempre.", 13, SUAVE), cheio(dp(6)));
         Switch ligado = new Switch(this);
         ligado.setText("Mostrar o rosto no lugar da bolinha");
@@ -339,7 +338,7 @@ public class ConfiguracaoActivity extends Activity {
         // estados para ver na prévia
         LinearLayout estados = new LinearLayout(this);
         String[][] es = {{"Espera", "espera"}, {"Ouvindo", "ouvindo"}, {"Pensando", "pensando"}, {"Falando", "falando"},
-                {"Executando", "executando"}, {"Dormindo", "pausado"}, {"Feliz", "feliz"}, {"Brava", "brava"}};
+                {"Executando", "executando"}, {"Dormindo", "pausado"}, {"Feliz", "feliz"}};
         java.util.List<Button> botoesEstado = new java.util.ArrayList<>();
         for (String[] e : es) {
             Button b = botao(e[0], "espera".equals(e[1]));
@@ -361,33 +360,22 @@ public class ConfiguracaoActivity extends Activity {
         hs.addView(estados);
         c.addView(hs, cheio(dp(8)));
 
-        falaRosto = texto("", 14, TEXTO);
-        falaRosto.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.ITALIC));
-        c.addView(falaRosto, cheio(dp(10)));
         avisoRosto = texto("", 13, SUAVE);
-
-        LinearLayout linha = new LinearLayout(this);
-        Button perguntar = botao("Perguntar para ela", true);
-        perguntar.setOnClickListener(v -> perguntarRosto());
-        Button padrao = botao("Voltar ao padrão", false);
-        padrao.setOnClickListener(v -> { rostoAtual = com.josias.jarvis.cerebro.Aparencia.padrao(); salvarRosto(); });
-        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
-        metade.rightMargin = dp(8);
-        linha.addView(perguntar, metade);
-        linha.addView(padrao, new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(linha, cheio(dp(10)));
         c.addView(avisoRosto, cheio(dp(8)));
-
-        editorRosto = new LinearLayout(this);
-        editorRosto.setOrientation(LinearLayout.VERTICAL);
-        c.addView(editorRosto, cheio(dp(6)));
-        montarEditorRosto();
-        mostrarFalaRosto();
+        if (!previaRosto.temArte()) {  // sem a ilustração (não deveria acontecer): fica o desenho por código, que dá para ajustar
+            falaRosto = texto("", 14, TEXTO);
+            c.addView(falaRosto, cheio(dp(10)));
+            editorRosto = new LinearLayout(this);
+            editorRosto.setOrientation(LinearLayout.VERTICAL);
+            c.addView(editorRosto, cheio(dp(6)));
+            montarEditorRosto();
+            mostrarFalaRosto();
+        }
 
         ligado.setOnCheckedChangeListener((b, sim) -> {
             com.josias.jarvis.cerebro.RostoSafira.ligar(sim);
-            if (sim && !com.josias.jarvis.cerebro.RostoSafira.jaPerguntou() && Identidade.safira()) perguntarRosto();  // na primeira vez, ela escolhe
-            else avisoRosto.setText(sim ? "Ligado: o rosto aparece no lugar da bolinha." : "Desligado: volta a bolinha.");
+            avisoRosto.setTextColor(SUAVE);
+            avisoRosto.setText(sim ? "Ligado: o rosto aparece no lugar da bolinha." : "Desligado: volta a bolinha.");
         });
     }
 

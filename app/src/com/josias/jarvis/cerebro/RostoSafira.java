@@ -21,6 +21,9 @@ public final class RostoSafira {
 
     static final String PREFS = "rosto";
 
+    /** O rosto é a ilustração pintada (assets/rosto); as cores escolhidas por ela só valem para o desenho de reserva. */
+    public static volatile boolean usaIlustracao = true;
+
     /** Quem desenha avisa aqui quando a aparência ou a chave mudam (o serviço troca o orbe pelo rosto e vice-versa). */
     public static volatile Runnable aoMudar;
 
@@ -67,9 +70,14 @@ public final class RostoSafira {
         if (r != null) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ }
     }
 
+    /** Como ela aparece na tela (a ilustração do rosto, fixa por enquanto). */
+    static final String ILUSTRACAO = "Seu rosto na tela do Josias (ilustração de anime): cabelo longo azul-noite que clareia para azul nas pontas, "
+            + "olhos azuis, presilha de estrela dourada, fone preto no pescoço, jaqueta preta e camiseta branca. "
+            + "Essa ilustração é fixa por enquanto: se ele pedir para mudar sua aparência, diga com carinho que ainda não dá.";
+
     /** O que vai no sistema da conversa para ela lembrar de como é (só com o rosto aparecendo). */
     static String noSistema() {
-        try { return aparece() ? aparencia().descricao() : ""; } catch (RuntimeException e) { return ""; }
+        try { return aparece() ? ILUSTRACAO : ""; } catch (RuntimeException e) { return ""; }
     }
 
     // ------------------------------------------------------------------ perguntar a ela
@@ -114,6 +122,7 @@ public final class RostoSafira {
     /** Pedido por voz ou no chat: "como você se imagina?", "muda seu cabelo para ruivo". null se não é esse pedido. */
     public static String atenderPedido(String texto) {
         if (!Identidade.safira() || !Aparencia.ehPedido(texto)) return null;
+        if (usaIlustracao) return null;  // o rosto é a ilustração: ela responde na conversa normal (o sistema diz como ela é)
         Resposta r = perguntar(texto);
         if (r.aparencia == null) return "Agora não consigo pensar nisso, tenta de novo daqui a pouco?";
         String fala = r.fala != null ? r.fala : "Me vejo assim: " + r.aparencia.descricao().replaceFirst("^[^:]*:\\s*", "");
