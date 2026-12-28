@@ -330,6 +330,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Personalidade.aoReagir = m -> ui.post(() -> {
             if (raiz != null && raiz.temRosto()) { raiz.reagir(m); raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto()); }
         });
+        com.josias.jarvis.cerebro.Personalidade.aoGesto = g -> ui.post(() -> { if (raiz != null) raiz.gesto(g); });  // o gesto que ela escolheu
         Despertador.reagendarTudo(this);  // lembretes e alarmes por voz (marca de novo, caso o Android tenha esquecido)
         iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -399,6 +400,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.RostoSafira.aoMudar = null;
         if (volumeFala != null) { volumeFala.liberar(); volumeFala = null; }
         com.josias.jarvis.cerebro.Personalidade.aoReagir = null;
+        com.josias.jarvis.cerebro.Personalidade.aoGesto = null;
         fecharCartao();  // direto: o removeCallbacksAndMessages abaixo apagaria um post e o cartão ficaria na tela
         instancia = null;
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }

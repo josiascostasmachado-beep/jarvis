@@ -70,14 +70,38 @@ public final class RostoSafira {
         if (r != null) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ }
     }
 
-    /** Como ela aparece na tela (a ilustração do rosto, fixa por enquanto). */
-    static final String ILUSTRACAO = "Seu rosto na tela do Josias (ilustração de anime): cabelo longo azul-noite que clareia para azul nas pontas, "
-            + "olhos azuis, presilha de estrela dourada, fone preto no pescoço, jaqueta preta e camiseta branca. "
-            + "Essa ilustração é fixa por enquanto: se ele pedir para mudar sua aparência, diga com carinho que ainda não dá.";
+    /** Como ela aparece na tela (a ilustração do rosto: cabelo azul ou rosa, o resto igual). */
+    static String ilustracao() {
+        String cabelo = "rosa".equals(variante()) ? "cabelo longo rosa que fica mais forte nas pontas" : "cabelo longo azul-noite que clareia para azul nas pontas";
+        return "Seu rosto na tela do Josias (ilustração de anime): " + cabelo + ", olhos azuis, presilha de estrela dourada, "
+                + "fone preto no pescoço, jaqueta preta e camiseta branca. Dá para trocar o cabelo entre azul e rosa (ele pede ou "
+                + "você mesma decide, com [cabelo:rosa] ou [cabelo:azul]); o resto da aparência é fixo por enquanto. "
+                + GESTOS;
+    }
+
+    /** O rosto mexe do jeito dela: a marca [gesto:nome] é escolha dela, não roteiro. */
+    static final String GESTOS = "Seu rosto se mexe do seu jeito: quando der vontade, no meio ou no fim da fala, escreva "
+            + "[gesto:nome] (não é falado) com um destes: rir, sorrir, piscadinha, timida, surpresa, inclinar, assentir, negar, "
+            + "pensar, suspirar, revirar, cabelo (jogar o cabelo). Escolha pelo que você sente na hora; não precisa usar sempre, "
+            + "nem repetir o mesmo.";
+
+    /** Cabelo da ilustração: "azul" (padrão) ou "rosa". */
+    public static String variante() {
+        SharedPreferences p = prefs();
+        String v = p == null ? "azul" : p.getString("cabelo", "azul");
+        return "rosa".equals(v) ? "rosa" : "azul";
+    }
+
+    public static void setVariante(String v) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
+        p.edit().putString("cabelo", "rosa".equals(v) ? "rosa" : "azul").apply();
+        avisar();
+    }
 
     /** O que vai no sistema da conversa para ela lembrar de como é (só com o rosto aparecendo). */
     static String noSistema() {
-        try { return aparece() ? ILUSTRACAO : ""; } catch (RuntimeException e) { return ""; }
+        try { return aparece() ? ilustracao() : ""; } catch (RuntimeException e) { return ""; }
     }
 
     // ------------------------------------------------------------------ perguntar a ela
@@ -122,7 +146,13 @@ public final class RostoSafira {
     /** Pedido por voz ou no chat: "como você se imagina?", "muda seu cabelo para ruivo". null se não é esse pedido. */
     public static String atenderPedido(String texto) {
         if (!Identidade.safira() || !Aparencia.ehPedido(texto)) return null;
-        if (usaIlustracao) return null;  // o rosto é a ilustração: ela responde na conversa normal (o sistema diz como ela é)
+        if (usaIlustracao) {  // o rosto é a ilustração: só a cor do cabelo muda; o resto ela responde na conversa normal
+            String t = Texto.normalizar(texto);
+            boolean cabelo = t.contains("cabel");
+            if (cabelo && t.contains("rosa")) { setVariante("rosa"); return ligado() ? "Pronto, cabelo rosa! Ficou fofo, né?" : "Pronto, cabelo rosa. Liga o cartão Rosto da Safira para me ver."; }
+            if (cabelo && t.contains("azul")) { setVariante("azul"); return ligado() ? "Voltei pro azul. Combina comigo." : "Pronto, cabelo azul. Liga o cartão Rosto da Safira para me ver."; }
+            return null;
+        }
         Resposta r = perguntar(texto);
         if (r.aparencia == null) return "Agora não consigo pensar nisso, tenta de novo daqui a pouco?";
         String fala = r.fala != null ? r.fala : "Me vejo assim: " + r.aparencia.descricao().replaceFirst("^[^:]*:\\s*", "");
