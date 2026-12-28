@@ -293,6 +293,10 @@ public class BolhaView extends View {
         }
         quadro.desenhar(c, rosto, 31.2f, dens * (1 + (ESCALA_HOME - 1) * k), SystemClock.uptimeMillis());
         pLinha.setStyle(Paint.Style.STROKE);
+        if (rosto.temArte()) {  // anel escuro por baixo: cobre a borda do recorte (a GPU recorta sem suavizar)
+            pLinha.setStrokeWidth(1.5f); pLinha.setColor(0xFF0E1624); pLinha.setAlpha(255);
+            c.drawCircle(0, 0, 31.3f, pLinha);
+        }
         pLinha.setStrokeWidth(1.6f);
         pLinha.setColor(cor);
         pLinha.setAlpha(Math.round(255 * alfa));

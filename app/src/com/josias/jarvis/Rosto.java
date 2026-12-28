@@ -89,6 +89,18 @@ public final class Rosto {
 
     public boolean temArte() { return arte != null; }
 
+    /** A ilustração direto no canvas da tela (acelerado), recortada no círculo: {@code raio} nas unidades do canvas,
+     *  {@code pxPorUnidade} para a arte ser reduzida ao tamanho real em pixels. */
+    public void desenharArte(Canvas c, float raio, float pxPorUnidade, long agora) {
+        atualizar(agora);
+        float sono = fechada;
+        float piscada = sono > 0.5f ? 0 : piscar(agora);
+        float resp = (float) Math.sin(agora / (sono > 0.5f ? 5200.0 : 4000.0) * 2 * Math.PI);
+        contarQuadro(agora);
+        arte.desenhar(c, raio, pxPorUnidade, Math.max(piscada, sono), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
+                Math.max(0, Math.min(1, rubor)), agora);
+    }
+
     private long fpsDesde = -1; private int fpsQuadros = 0;
     /** Quantos quadros por segundo a arte está saindo (vai para o log a cada 10 s; o teste do emulador lê). */
     private void contarQuadro(long agora) {
@@ -697,18 +709,11 @@ public final class Rosto {
     /** {@code recortar}: corta no círculo com clipPath. No celular quem chama é o {@link RostoQuadro}, que desenha sem
      *  recorte num bitmap e apaga fora do círculo com borda suave (o clipPath da GPU deixa a borda serrilhada). */
     public void desenhar(Canvas c, float raio, long agora, boolean recortar) {
+        if (arte != null) { desenharArte(c, raio, 1f, agora); return; }
         atualizar(agora);
         float sono = fechada;
         float piscada = sono > 0.5f ? 0 : piscar(agora);
         float resp = (float) Math.sin(agora / (sono > 0.5f ? 5200.0 : 4000.0) * 2 * Math.PI);
-        if (arte != null) {
-            contarQuadro(agora);
-            if (recortar) { c.save(); c.scale(raio / R, raio / R); c.clipPath(circulo); c.scale(R / raio, R / raio); }
-            arte.desenhar(c, raio, Math.max(piscada, sono), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
-                    Math.max(0, Math.min(1, rubor)), agora);
-            if (recortar) c.restore();
-            return;
-        }
 
         c.save();
         c.scale(raio / R, raio / R);

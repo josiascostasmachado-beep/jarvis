@@ -66,7 +66,7 @@ public class RostoView extends View {
         c.translate(getWidth() / 2f, getHeight() / 2f);
         quadro.desenhar(c, rosto, raio, 1f, agora);
         borda.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
-        borda.setAlpha(150);
+        borda.setAlpha(rosto.temArte() ? 235 : 150);  // com a arte o anel cobre a borda do recorte
         c.drawCircle(0, 0, raio, borda);
         c.restore();
         if (isShown()) { int ms = rosto.proximoQuadroMs(agora); if (ms <= 17) postInvalidateOnAnimation(); else postInvalidateDelayed(ms); }

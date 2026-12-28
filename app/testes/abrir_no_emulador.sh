@@ -193,6 +193,7 @@ PY4
 gravar_video_rosto() {
   "$ADB" shell screenrecord --time-limit 3 --size 540x1200 /sdcard/rosto.mp4 >/dev/null 2>&1 || { echo "::warning::screenrecord falhou"; return 0; }
   "$ADB" pull /sdcard/rosto.mp4 "$OUT/rosto.mp4" >/dev/null 2>&1 || return 0
+  command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
   command -v ffmpeg >/dev/null || { echo "::warning::sem ffmpeg para o vídeo do rosto"; return 0; }
   python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
   rm -rf "$OUT/qv"; mkdir -p "$OUT/qv"

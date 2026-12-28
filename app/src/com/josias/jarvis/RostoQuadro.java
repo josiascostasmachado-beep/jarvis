@@ -30,6 +30,7 @@ final class RostoQuadro {
 
     /** {@code raio} nas unidades do canvas de destino; {@code pxPorUnidade}: quantos pixels da tela cada unidade tem. */
     void desenhar(Canvas c, Rosto r, float raio, float pxPorUnidade, long agora) {
+        if (r.temArte()) { liberar(); r.desenharArte(c, raio, pxPorUnidade, agora); return; }  // a arte vai direto na GPU
         int n = Math.max(8, (int) Math.ceil(2 * raio * pxPorUnidade));
         if (bmp == null || bmp.getWidth() < n) {
             bmp = Bitmap.createBitmap(n + 16, n + 16, Bitmap.Config.ARGB_8888);
