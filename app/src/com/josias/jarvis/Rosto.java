@@ -517,7 +517,11 @@ public final class Rosto {
 
     // ------------------------------------------------------------------ desenho
     /** Desenha centrado em (0,0) do canvas, no raio {@code raio} (px do canvas atual). */
-    public void desenhar(Canvas c, float raio, long agora) {
+    public void desenhar(Canvas c, float raio, long agora) { desenhar(c, raio, agora, true); }
+
+    /** {@code recortar}: corta no círculo com clipPath. No celular quem chama é o {@link RostoQuadro}, que desenha sem
+     *  recorte num bitmap e apaga fora do círculo com borda suave (o clipPath da GPU deixa a borda serrilhada). */
+    public void desenhar(Canvas c, float raio, long agora, boolean recortar) {
         atualizar(agora);
         float sono = fechada;
         float piscada = sono > 0.5f ? 0 : piscar(agora);
@@ -525,7 +529,7 @@ public final class Rosto {
 
         c.save();
         c.scale(raio / R, raio / R);
-        c.clipPath(circulo);
+        if (recortar) c.clipPath(circulo);
 
         // fundo: noite com estrelinhas
         ps.setShader(shFundo); ps.setStyle(Paint.Style.FILL); ps.setAlpha(255);
@@ -620,7 +624,8 @@ public final class Rosto {
         c.restore();
 
         if (sono > 0.5f) zzz(c, agora);
-        c.restore();
+        c.restore();  // cabeça
+        c.restore();  // escala do círculo
     }
 
     /** Transformação da cabeça: inclina em volta do pescoço. */

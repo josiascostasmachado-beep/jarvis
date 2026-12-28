@@ -12,6 +12,7 @@ import com.josias.jarvis.cerebro.Aparencia;
  *  da prévia. Em "falando" ela diz uma frase de exemplo (só a boca, sem som). Só anima com a tela visível. */
 public class RostoView extends View {
     private final Rosto rosto = new Rosto();
+    private final RostoQuadro quadro = new RostoQuadro();
     private final Paint borda = new Paint(Paint.ANTI_ALIAS_FLAG);
     private String estado = "espera";
     private static final String[] FRASE = {"oi", "amor", "hoje", "eu", "tô", "muito", "feliz", "de", "te", "ver"};
@@ -55,7 +56,7 @@ public class RostoView extends View {
         float raio = Math.min(getWidth(), getHeight()) / 2f - 4 * getResources().getDisplayMetrics().density;
         c.save();
         c.translate(getWidth() / 2f, getHeight() / 2f);
-        rosto.desenhar(c, raio, agora);
+        quadro.desenhar(c, rosto, raio, 1f, agora);
         borda.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
         borda.setAlpha(150);
         c.drawCircle(0, 0, raio, borda);

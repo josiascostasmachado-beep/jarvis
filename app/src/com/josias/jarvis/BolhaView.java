@@ -106,10 +106,11 @@ public class BolhaView extends View {
 
     // ---- rosto anime da Safira no lugar do orbe (cartão "Rosto da Safira"; desligado: o orbe de sempre)
     private Rosto rosto;
+    private final RostoQuadro quadro = new RostoQuadro();
 
     /** null volta ao orbe. */
     public void setRosto(com.josias.jarvis.cerebro.Aparencia a) {
-        if (a == null) rosto = null;
+        if (a == null) { rosto = null; quadro.liberar(); }
         else {
             if (rosto == null) { rosto = new Rosto(); rosto.setEstado(estado, SystemClock.uptimeMillis()); }
             rosto.setAparencia(a);
@@ -287,7 +288,7 @@ public class BolhaView extends View {
             case "pausado": case "semPython": cor = 0xFF7A8794; alfa = 0.6f; break;
             default:
         }
-        rosto.desenhar(c, 31.2f, SystemClock.uptimeMillis());
+        quadro.desenhar(c, rosto, 31.2f, dens * (1 + (ESCALA_HOME - 1) * k), SystemClock.uptimeMillis());
         pLinha.setStyle(Paint.Style.STROKE);
         pLinha.setStrokeWidth(1.6f);
         pLinha.setColor(cor);
