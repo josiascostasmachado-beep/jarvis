@@ -31,8 +31,10 @@ import javax.crypto.spec.GCMParameterSpec;
  *  <li><b>Aprender</b> ({@link #aprender}): depois de cada conversa, os fatos novos saem da fala dele. Com a API (Luna ou
  *      outro provedor) um pedido curto ao modelo separa os fatos; com os modelos do celular, regras simples ("eu gosto
  *      de…", "minha irmã se chama…", "amanhã eu vou…"). Fato repetido não entra de novo.</li>
- *  <li><b>Usar</b> ({@link #paraPrompt}): só as lembranças ligadas ao assunto vão junto da personalidade, num limite de
- *      tamanho que cresce com a intimidade; com intimidade alta ela também lembra de coisas da vida dele fora do assunto.</li>
+ *  <li><b>Guardar só o que dura</b> ({@link #fatoBom}): coisa do momento, frase quebrada e o que é sobre a Safira não
+ *      entram; o que já entrou assim sai na faxina ({@link #faxinar}). O que ele escreveu na tela vale sempre.</li>
+ *  <li><b>Usar</b> ({@link #paraPrompt}): as lembranças ligadas ao assunto vão junto da personalidade, mais umas poucas
+ *      "de cabeça" (pessoas, dados dele, gostos), num limite de tamanho que cresce com a intimidade.</li>
  *  <li><b>Intimidade</b>: só fato novo de verdade faz a intimidade subir ({@link Personalidade#conhecer}). Fato que
  *      contradiz uma lembrança vira dúvida: ela pergunta com jeito, não acusa; mudança de vida só atualiza a lembrança.</li>
  *  </ul>
@@ -61,6 +63,8 @@ public final class Lembrancas {
         public String tipo = "vida", texto = "";
         /** Dia (época, fuso do celular) em que ele contou; e o último dia em que ela usou. */
         public long dia, usado;
+        /** Escrita ou corrigida por ele na tela: vale sempre (a faxina e o "muda N" do modelo não mexem). */
+        public boolean manual;
         Lembranca() { }
         Lembranca(long id, String tipo, String texto, long dia) { this.id = id; this.tipo = tipo; this.texto = texto; this.dia = dia; this.usado = dia; }
     }
@@ -75,6 +79,8 @@ public final class Lembrancas {
         final List<Lembranca> itens = new ArrayList<>();
         final List<Duvida> duvidas = new ArrayList<>();
         long proximo = 1;
+        /** Versão da faxina já feita neste caderno (caderno novo já nasce limpo). */
+        int faxina = FAXINA;
 
         Lembranca achar(long id) { for (Lembranca l : itens) if (l.id == id) return l; return null; }
 
@@ -82,10 +88,10 @@ public final class Lembrancas {
             try {
                 JSONArray a = new JSONArray();
                 for (Lembranca l : itens) a.put(new JSONObject().put("id", l.id).put("tipo", l.tipo).put("texto", l.texto)
-                        .put("dia", l.dia).put("usado", l.usado));
+                        .put("dia", l.dia).put("usado", l.usado).put("m", l.manual));
                 JSONArray d = new JSONArray();
                 for (Duvida u : duvidas) d.put(new JSONObject().put("antes", u.antes).put("agora", u.agora).put("dia", u.dia));
-                return new JSONObject().put("v", 1).put("proximo", proximo).put("itens", a).put("duvidas", d).toString();
+                return new JSONObject().put("v", 1).put("faxina", faxina).put("proximo", proximo).put("itens", a).put("duvidas", d).toString();
             } catch (JSONException e) { throw new IllegalStateException(e); }
         }
 
@@ -95,11 +101,13 @@ public final class Lembrancas {
             try {
                 JSONObject o = new JSONObject(json);
                 c.proximo = o.optLong("proximo", 1);
+                c.faxina = o.optInt("faxina", 0);
                 JSONArray a = o.optJSONArray("itens");
                 for (int i = 0; a != null && i < a.length(); i++) {
                     JSONObject j = a.getJSONObject(i);
                     Lembranca l = new Lembranca(j.getLong("id"), j.optString("tipo", "vida"), j.optString("texto"), j.optLong("dia"));
                     l.usado = j.optLong("usado", l.dia);
+                    l.manual = j.optBoolean("m", false);
                     if (!l.texto.isEmpty()) { c.itens.add(l); c.proximo = Math.max(c.proximo, l.id + 1); }
                 }
                 JSONArray d = o.optJSONArray("duvidas");
@@ -172,8 +180,9 @@ public final class Lembrancas {
         if (!temOnde()) return new Caderno();
         File f = arquivo();
         if (!f.exists()) return new Caderno();
+        Caderno c;
         try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-            return Caderno.de(new String(cofre.abrir(Armazem.lerTudo(in)), StandardCharsets.UTF_8));
+            c = Caderno.de(new String(cofre.abrir(Armazem.lerTudo(in)), StandardCharsets.UTF_8));
         } catch (Exception e) {
             aviso("não consegui abrir as lembranças: " + e);
             // guarda o arquivo ilegível: a próxima gravação sobrescreveria o caderno cifrado sem volta
@@ -182,6 +191,13 @@ public final class Lembrancas {
             } catch (Exception ignorada) { }
             return new Caderno();
         }
+        if (c.faxina < FAXINA) {
+            int saiu = faxinar(c, Personalidade.hoje());
+            c.faxina = FAXINA;
+            guardar(c);
+            if (saiu > 0) aviso("faxina: " + saiu + " lembrança(s) momentânea(s), quebrada(s) ou repetida(s) saíram");
+        }
+        return c;
     }
 
     static synchronized boolean guardar(Caderno c) {
@@ -205,6 +221,7 @@ public final class Lembrancas {
         Lembranca l = c.achar(id);
         if (l == null) return false;
         l.texto = t;
+        l.manual = true;
         return guardar(c);
     }
 
@@ -217,7 +234,10 @@ public final class Lembrancas {
     /** Anotada à mão na tela: vale como dita por ele, mas não mexe na intimidade. */
     public static synchronized boolean anotar(String texto) {
         Caderno c = carregar();
-        return juntar(c, "vida", texto, Personalidade.hoje()) != null && guardar(c);
+        Lembranca l = juntar(c, "vida", texto, Personalidade.hoje());
+        if (l == null) return false;
+        l.manual = true;
+        return guardar(c);
     }
 
     public static synchronized void esquecerTudo() {
@@ -253,6 +273,76 @@ public final class Lembrancas {
         c.itens.add(l);
         podar(c);
         return l;
+    }
+
+    // ------------------------------------------------------------------ o que vale guardar
+    /** Versão da faxina: subir quando as regras de {@link #fatoBom} mudarem, para limpar o que já está guardado. */
+    static final int FAXINA = 1;
+    /** Plano com dia relativo ("amanhã", "sábado") some depois disto: o dia já passou. */
+    static final int DIAS_PLANO = 7;
+
+    /** Coisa do momento: o que ele está fazendo ou sentindo agora não é lembrança, é a conversa (essa fica no histórico). */
+    private static final Pattern MOMENTO = Pattern.compile(
+            "\\b(agora|agorinha|neste momento|nesse momento|no momento|hoje|hj|esta noite|essa noite|ultimamente|por enquanto|"
+                    + "acabou de|acordou|vai dormir|foi dormir|almocou|jantou|esta conversando|conversou)\\b");
+    /** "está/estava/tá ..." é estado do momento, salvo o que dura (namorando, casado, estudando, trabalhando...). */
+    private static final Pattern ESTADO = Pattern.compile("\\b(esta|estava|ta|to|estou|ficou)\\b(?!\\s+(namorando|noiv[oa]|casad[oa]|"
+            + "estudando|trabalhando|morando|fazendo (faculdade|curso|academia|terapia)|aprendendo|desempregad[oa]|gravid[oa]))");
+    /** Pronome de quem fala ("eu", "você") num fato em terceira pessoa: a frase veio quebrada. "nele", "isso": sem referência. */
+    private static final Pattern QUEBRADO = Pattern.compile(
+            "\\b(eu|voce|vc|te|me|mim|comigo|contigo|tu|nele|nela|neles|nelas|nisso|disso|isso|aquilo|daquilo|safira|jarvis)\\b");
+    /** Gosto sem objeto: "gosta de e tá", "gosta de tudo", "adora que". */
+    private static final Pattern GOSTO_VAZIO = Pattern.compile(
+            "\\b(gosta|gostava|adora|ama|curte|odeia|detesta|prefere)( (de|do|da|dos|das))? (e|que|quando|como|se|mas|porque|quem|tudo|nada|ser|estar)\\b");
+    /** Pedido ou fala da conversa, não fato da vida dele. */
+    private static final Pattern CONVERSA = Pattern.compile("\\b(pediu|perguntou|mandou|quer que|queria que|falou que|disse que)\\b");
+    private static final Set<String> FIM_SOLTO = new HashSet<>(Arrays.asList(
+            "um", "uma", "o", "a", "os", "as", "de", "do", "da", "dos", "das", "e", "que", "com", "para", "pra", "no", "na", "em",
+            "se", "mas", "por", "ao", "mais", "muito", "meu", "minha", "seu", "sua", "ele", "ela", "quando", "porque", "como",
+            "tao", "bem", "nao", "num", "numa", "pelo", "pela"));
+    private static final Pattern DIA_RELATIVO = Pattern.compile(
+            "\\b(amanha|hoje|depois de amanha|semana que vem|mes que vem|fim de semana|sabado|domingo|segunda|terca|quarta|quinta|sexta)\\b");
+
+    /** Vale guardar sozinho (sem ele ter escrito na tela)? Só fato duradouro e frase inteira que faz sentido sozinha:
+     *  gosto, pessoa, rotina, dado dele, plano, acontecimento. Fica de fora o que é do momento ("não está fazendo nada
+     *  agora", "estava apaixonado"), frase quebrada ("gosta de e tá sempre junto", "se desentenderam um") e o que é
+     *  sobre a Safira (isso o afeto e a intimidade já guardam). */
+    static boolean fatoBom(String tipo, String texto) {
+        String t = Texto.normalizar(texto == null ? "" : texto);
+        if (t.length() < 10 || radicais(texto).isEmpty()) return false;
+        boolean plano = "plano".equals(tipoValido(tipo));
+        if (!plano && MOMENTO.matcher(t).find()) return false;
+        if (ESTADO.matcher(t).find()) return false;
+        if (QUEBRADO.matcher(t).find() || GOSTO_VAZIO.matcher(t).find() || CONVERSA.matcher(t).find()) return false;
+        String[] p = t.split(" ");
+        return !FIM_SOLTO.contains(p[p.length - 1]);
+    }
+
+    /** Plano de dia relativo que já passou (ou guardado há muito tempo e nunca mais lembrado). */
+    static boolean vencido(Lembranca l, long hoje) {
+        if (l.manual || !"plano".equals(l.tipo)) return false;
+        return DIA_RELATIVO.matcher(Texto.normalizar(l.texto)).find() ? hoje - l.dia > DIAS_PLANO : hoje - l.usado > 90;
+    }
+
+    /** Tira do caderno o que não devia estar lá (momentâneo, quebrado, plano vencido) e as repetidas. A escrita por ele
+     *  na tela nunca sai. Devolve quantas saíram. */
+    static int faxinar(Caderno c, long hoje) {
+        int antes = c.itens.size();
+        c.itens.removeIf(l -> !l.manual && (!fatoBom(l.tipo, l.texto) || vencido(l, hoje)));
+        List<Lembranca> ficam = new ArrayList<>();
+        for (Lembranca l : c.itens) {
+            Lembranca igual = null;
+            Set<String> r = radicais(l.texto);
+            for (Lembranca f : ficam) if (parecido(r, radicais(f.texto))) { igual = f; break; }
+            if (igual == null) { ficam.add(l); continue; }
+            // fica a dele (manual), senão a mais nova; a que fica herda o uso mais recente
+            boolean trocar = (l.manual && !igual.manual) || (l.manual == igual.manual && l.dia > igual.dia);
+            Lembranca fica = trocar ? l : igual, sai = trocar ? igual : l;
+            fica.usado = Math.max(fica.usado, sai.usado);
+            if (trocar) ficam.set(ficam.indexOf(igual), l);
+        }
+        c.itens.retainAll(ficam);
+        return antes - c.itens.size();
     }
 
     /** Passou do máximo: saem as menos usadas (e, empatadas, as mais velhas). */
@@ -338,8 +428,10 @@ public final class Lembrancas {
     static String texto(List<Lembranca> escolhidas, List<Duvida> duvidas, long hoje) {
         StringBuilder sb = new StringBuilder();
         if (!escolhidas.isEmpty()) {
-            sb.append("O que você sabe do Josias, porque ele te contou (lembre como quem conhece ele, sem recitar nem listar; "
-                    + "use só se vier ao caso; o que é antigo pode ter mudado):");
+            sb.append("O que você sabe do Josias, porque ele te contou. Use como quem conhece ele de verdade: quando combinar com "
+                    + "a conversa, traga isso naturalmente (o gosto dele, a pessoa que ele citou, o plano que ele tinha) e puxe "
+                    + "assunto com isso de vez em quando; se ele perguntar o que você sabe ou lembra dele, responda com isso. "
+                    + "Nunca recite a lista, nem diga \"você me contou que\" toda hora; o que é antigo pode ter mudado:");
             for (Lembranca l : escolhidas) sb.append("\n- ").append(l.texto).append(" (contou ").append(quando(l.dia, hoje)).append(")");
         }
         if (!duvidas.isEmpty()) {
@@ -355,23 +447,51 @@ public final class Lembrancas {
         return sb.toString();
     }
 
-    /** As lembranças ligadas ao assunto, mais as da vida dele que ela lembraria de cabeça (planos recentes e, com
-     *  intimidade, o que é mais importante e mais usado), até o orçamento. */
+    /** Ele pergunta o que ela sabe ou lembra dele: aí vão as lembranças principais, mesmo fora do assunto. */
+    private static final Pattern SOBRE_ELE = Pattern.compile("\\b((o )?que (voce|vc) (sabe|lembra)( de| sobre)? (mim|eu)|"
+            + "(voce|vc) (me conhece|lembra de mim|sabe quem eu sou)|sobre mim|quem (sou eu|eu sou)|"
+            + "(o )?que eu (gosto|curto|odeio)|do que eu gosto|meus? gostos?|minha idade|quantos anos eu tenho|"
+            + "meu aniversario|quando (eu )?faco aniversario|onde eu moro|minhas? (coisas? )?favorit)");
+    /** Conversa sobre gostos (música, anime, comida...): os gostos dele sobem. */
+    private static final Pattern SOBRE_GOSTO = Pattern.compile("\\b(gost|favorit|prefer|recomend|indica|anime|desenho|musica|"
+            + "banda|cantor|cantora|filme|serie|jogo|game|comida|livro|playlist)");
+
+    /** Peso de cada tipo entre as lembranças "de cabeça": quem ele é e quem ele ama vêm antes dos gostos. */
+    private static int pesoTipo(String tipo) {
+        switch (tipo) {
+            case "pessoa": return 8;
+            case "vida": return 6;
+            case "rotina": return 5;
+            case "gosto": return 4;
+            default: return 0;
+        }
+    }
+
+    /** As lembranças ligadas ao assunto, mais as da vida dele que ela lembraria de cabeça (sempre umas poucas, como quem
+     *  conhece alguém: o nome da irmã, a idade, um gosto; planos recentes; e, com intimidade, mais), até o orçamento. Se
+     *  ele pergunta o que ela sabe dele, vão as principais. */
     static List<Lembranca> escolher(Caderno c, String assunto, int intimidade, boolean local, long hoje) {
         int limite = orcamento(intimidade, local), max = maxItens(intimidade);
+        String n = Texto.normalizar(assunto == null ? "" : assunto);
+        boolean sobreEle = SOBRE_ELE.matcher(n).find(), sobreGosto = SOBRE_GOSTO.matcher(n).find();
+        if (sobreEle) { limite = Math.max(limite, local ? 300 : 700); max = Math.max(max, 10); }
         Set<String> q = radicais(assunto);
         List<Object[]> pontos = new ArrayList<>();
         for (Lembranca l : c.itens) {
+            if (vencido(l, hoje)) continue;
             int comum = 0;
             for (String p : radicais(l.texto)) if (q.contains(p)) comum++;
+            boolean cabeca = pesoTipo(l.tipo) > 0 || l.manual;
             double s;
             if (comum > 0) s = 100 + comum * 20;
+            else if (sobreEle) s = 70 + pesoTipo(l.tipo);
             else if ("plano".equals(l.tipo) && hoje - l.dia <= 3) s = 60;        // "amanhã tenho prova": no dia seguinte ela lembra
-            else if (intimidade >= 150 && ("pessoa".equals(l.tipo) || "gosto".equals(l.tipo))) s = 20;
+            else if (sobreGosto && "gosto".equals(l.tipo)) s = 50;
+            else if (intimidade > -150 && cabeca) s = 15 + pesoTipo(l.tipo) + (intimidade >= 150 ? 10 : 0);  // de cabeça
             else if (intimidade >= 400) s = 10;
             else continue;
-            s -= Math.min(30, (hoje - l.dia) / 10.0);                              // o recente pesa mais
-            s += Math.min(10, Math.max(0, 10 - (hoje - l.usado)));                 // e o que ela usou há pouco
+            s -= Math.min(10, (hoje - l.dia) / 30.0);                              // o recente pesa um pouco mais
+            s += Math.min(5, Math.max(0, 5 - (hoje - l.usado) / 2.0));             // e o que ela usou há pouco
             pontos.add(new Object[]{s, l});
         }
         Collections.sort(pontos, (a, b) -> Double.compare((Double) b[0], (Double) a[0]));
@@ -424,7 +544,8 @@ public final class Lembrancas {
             List<String[]> fatos = r == null ? null : lerExtracao(r, c, relacionadas, hoje);
             if (fatos == null) fatos = extrairSimples(fala);
             int novos = 0;
-            for (String[] f : fatos) if (juntar(c, f[0], f[1], hoje) != null) novos++;
+            for (String[] f : fatos) if (fatoBom(f[0], f[1]) && juntar(c, f[0], f[1], hoje) != null) novos++;
+            c.itens.removeIf(l -> vencido(l, hoje));
             c.duvidas.removeIf(d -> hoje - d.dia > DIAS_DUVIDA);
             while (c.duvidas.size() > MAX_DUVIDAS) c.duvidas.remove(0);
             guardar(c);
@@ -432,15 +553,20 @@ public final class Lembrancas {
         }
     }
 
-    static final String SISTEMA_EXTRACAO = "Você anota fatos sobre o Josias a partir do que ele disse numa conversa com a Safira. "
-            + "Anote só o que ele contou sobre ele mesmo nesta fala e é verdade para ele: gostos, pessoas da vida dele (com nome e "
-            + "relação), rotina, trabalho, estudo, planos com data, o que ele sentiu. Não invente nem deduza; ignore pedidos e "
-            + "comandos ao celular, perguntas, piadas, hipóteses, o que a Safira disse e o que já está nas lembranças. "
-            + "Uma linha por fato, curta, em terceira pessoa, no formato tipo: fato, com tipo entre gosto, pessoa, rotina, plano, "
-            + "sentimento, vida. Plano e sentimento levam a data dita (\"amanhã\", \"sábado\"). "
+    static final String SISTEMA_EXTRACAO = "Você anota fatos DURADOUROS sobre o Josias a partir do que ele disse numa conversa "
+            + "com a Safira, para ela lembrar daqui a semanas. Anote só o que ele contou sobre ele mesmo nesta fala e continua "
+            + "verdade com o tempo: gostos e o que não gosta, pessoas da vida dele (com nome e relação), onde mora, trabalho, "
+            + "estudo, rotina, idade, aniversário, planos com data, acontecimentos importantes da vida dele. "
+            + "NÃO anote: o que ele está fazendo ou sentindo agora (sono, fome, tédio, humor do dia, \"não está fazendo nada\"), "
+            + "o que ele sente pela Safira ou o que rolou entre os dois (carinho, briga, paixão), pedidos e comandos ao celular, "
+            + "perguntas, piadas, hipóteses, o que a Safira disse, o que já está nas lembranças, nem o que você deduziu. "
+            + "Cada fato é uma frase completa e certa, que faz sentido sozinha, em terceira pessoa e começando por \"Josias\" "
+            + "(\"Josias gosta de pizza de calabresa\", nunca \"gosta de tudo nele\" ou \"gosta de e tá\"). "
+            + "Uma linha por fato, curta, no formato tipo: fato, com tipo entre gosto, pessoa, rotina, plano, vida. "
+            + "Plano leva a data dita (\"amanhã\", \"sábado\"). "
             + "Se o que ele disse contradiz uma lembrança numerada: se a vida dele mudou (mudou de emprego, terminou, mudou de "
             + "gosto), escreva muda N: fato novo; se as duas coisas não podem ser verdade ao mesmo tempo, escreva duvida N: o que "
-            + "ele disse agora. Se não houver nada para anotar, escreva só NADA.";
+            + "ele disse agora. Na dúvida se é duradouro, não anote. Se não houver nada para anotar, escreva só NADA.";
 
     private static final String[] SEMANA = {"quinta", "sexta", "sábado", "domingo", "segunda", "terça", "quarta"};
 
@@ -484,7 +610,8 @@ public final class Lembrancas {
                 entendeu = true;
                 Lembranca atual = alvo == null ? null : c.achar(alvo.id);
                 String t = limparFato(fato);
-                if (atual != null && !t.isEmpty()) { atual.texto = t; atual.dia = hoje; atual.usado = hoje; }
+                if (!fatoBom(atual == null ? "vida" : atual.tipo, t)) continue;  // troca por coisa do momento ou quebrada: não
+                if (atual != null) { if (!atual.manual) { atual.texto = t; atual.dia = hoje; atual.usado = hoje; } }
                 else if (alvo == null) out.add(new String[]{"vida", fato});
             } else if (chave.equals("duvida")) {
                 entendeu = true;
@@ -515,11 +642,6 @@ public final class Lembrancas {
     private static final Pattern PLANO = Pattern.compile(
             "\\b(amanh[ãa]|depois de amanh[ãa]|hoje [àa] noite|semana que vem|m[êe]s que vem|no fim de semana|s[áa]bado|domingo|"
                     + "segunda|ter[çc]a|quarta|quinta|sexta)\\s+(?:eu\\s+)?(vou|tenho|preciso)\\s+" + FIM,
-            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern SENTIMENTO = Pattern.compile(
-            "\\b(?:eu\\s+)?(?:t[ôo]|to|estou|fiquei|me sinto|me senti|ando)\\s+(?:muito\\s+|meio\\s+|t[ãa]o\\s+|bem\\s+)?"
-                    + "(triste|feliz|cansad[oa]|estressad[oa]|ansios[oa]|preocupad[oa]|animad[oa]|chatead[oa]|sozinh[oa]|"
-                    + "doente|nervos[oa]|com saudade[^.!?,]{0,30}|com raiva[^.!?,]{0,30}|apaixonad[oa][^.!?,]{0,30})",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern ANIVERSARIO = Pattern.compile(
             "\\bmeu anivers[áa]rio [ée] (?:dia |no dia |em )?([0-9]{1,2}(?: de [\\p{L}]+|/[0-9]{1,2})?)",
@@ -572,8 +694,6 @@ public final class Lembrancas {
             while (m.find()) out.add(new String[]{"rotina", "Josias " + terceira(m.group(1)) + " " + m.group(2).trim()});
             m = PLANO.matcher(f);
             while (m.find()) out.add(new String[]{"plano", "Josias " + terceira(m.group(2)) + " " + m.group(3).trim() + " " + m.group(1).toLowerCase(Locale.ROOT)});
-            m = SENTIMENTO.matcher(f);
-            while (m.find()) out.add(new String[]{"sentimento", "Josias estava " + m.group(1).trim()});
             m = ANIVERSARIO.matcher(f);
             while (m.find()) out.add(new String[]{"vida", "O aniversário do Josias é dia " + m.group(1)});
         }
