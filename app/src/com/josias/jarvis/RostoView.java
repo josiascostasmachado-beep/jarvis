@@ -17,7 +17,7 @@ public class RostoView extends View {
     private String estado = "espera";
     private static final String[] FRASE = {"oi", "amor", "hoje", "eu", "tô", "muito", "feliz", "de", "te", "ver"};
     private int palavra = 0;
-    private long proxima = 0;
+    private long proxima = 0, fimPalavra = 0;
 
     public RostoView(Context c) {
         super(c);
@@ -53,8 +53,13 @@ public class RostoView extends View {
         if ("falando".equals(estado) && agora >= proxima) {  // frase de exemplo, palavra por palavra
             String w = FRASE[palavra % FRASE.length];
             rosto.falarPalavra(w, agora);
-            proxima = agora + 70L * w.length() + (palavra % FRASE.length == FRASE.length - 1 ? 900 : 120);
+            fimPalavra = agora + 70L * w.length();
+            proxima = fimPalavra + (palavra % FRASE.length == FRASE.length - 1 ? 900 : 120);
             palavra++;
+        }
+        if ("falando".equals(estado)) {  // sem som na prévia: um volume de sílabas (abre e fecha ~6 vezes por segundo)
+            float v = agora < fimPalavra ? 0.45f + 0.55f * (float) Math.abs(Math.sin((agora - (fimPalavra - 70L * 4)) / 160.0 * Math.PI)) : 0f;
+            rosto.volumeFala(v, agora);
         }
         float raio = Math.min(getWidth(), getHeight()) / 2f - 4 * getResources().getDisplayMetrics().density;
         c.save();
@@ -64,6 +69,6 @@ public class RostoView extends View {
         borda.setAlpha(150);
         c.drawCircle(0, 0, raio, borda);
         c.restore();
-        if (isShown()) postInvalidateDelayed(rosto.proximoQuadroMs(agora));
+        if (isShown()) { int ms = rosto.proximoQuadroMs(agora); if (ms <= 17) postInvalidateOnAnimation(); else postInvalidateDelayed(ms); }
     }
 }

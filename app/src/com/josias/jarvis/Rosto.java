@@ -89,6 +89,17 @@ public final class Rosto {
 
     public boolean temArte() { return arte != null; }
 
+    private long fpsDesde = -1; private int fpsQuadros = 0;
+    /** Quantos quadros por segundo a arte está saindo (vai para o log a cada 10 s; o teste do emulador lê). */
+    private void contarQuadro(long agora) {
+        if (fpsDesde < 0 || agora - fpsDesde > 20_000) { fpsDesde = agora; fpsQuadros = 0; return; }
+        fpsQuadros++;
+        if (agora - fpsDesde >= 10_000) {
+            android.util.Log.i("Jarvis", "rosto: " + Math.round(fpsQuadros * 1000f / (agora - fpsDesde)) + " fps (" + estado + ")");
+            fpsDesde = agora; fpsQuadros = 0;
+        }
+    }
+
     public Aparencia aparencia() { return ap; }
 
     // ------------------------------------------------------------------ entradas
@@ -111,6 +122,11 @@ public final class Rosto {
         palavraDur = palavra == null ? 0 : Math.max(160, 66L * letras(palavra));
         ultimaPalavra = agora;
     }
+
+    private float volume = 0; private long volumeEm = -1_000_000;
+
+    /** O volume da fala agora (0..1, medido no som do TTS): com ele a boca abre pelo som, e as letras só dão o formato. */
+    public void volumeFala(float nivel, long agora) { volume = Math.max(0, Math.min(1, nivel)); volumeEm = agora; }
 
     static int letras(String w) { int n = 0; for (int i = 0; i < w.length(); i++) if (Character.isLetter(w.charAt(i))) n++; return Math.max(1, n); }
 
@@ -542,7 +558,8 @@ public final class Rosto {
             return 0;
         }
         float f = d / (float) piscaDur;  // fecha rápido, abre mais devagar
-        return f < 0.38f ? f / 0.38f : f < 0.5f ? 1f : 1f - (f - 0.5f) / 0.5f;
+        float q = f < 0.38f ? f / 0.38f : f < 0.5f ? 1f : 1f - (f - 0.5f) / 0.5f;
+        return q * q * (3 - 2 * q);  // entra e sai devagar (sem degrau)
     }
 
     private void atualizar(long agora) {
@@ -601,12 +618,22 @@ public final class Rosto {
         sobeSobr = suave(sobeSobr, sobeA, dt, 180);
         abertura = suave(abertura, abertA, dt, 160);
         fechada = suave(fechada, fechadaA, dt, 300);
-        feliz = suave(feliz, felizA, dt, 90);
+        feliz = suave(feliz, felizA, dt, 140);
         amor = suave(amor, amorA, dt, 500);
         incl = suave(incl, inclA, dt, 380);
 
         // boca: letras da palavra do TTS; sem palavra há mais de 350 ms, sílabas inventadas
-        if ("falando".equals(estado)) {
+        boolean comVolume = agora - volumeEm < 160;
+        if ("falando".equals(estado) && comVolume) {
+            // a boca abre pelo som de verdade; a letra da palavra (se o TTS avisou) só escolhe o formato
+            if (palavra != null && agora - palavraEm <= palavraDur) {
+                int n = letras(palavra);
+                int i = (int) Math.min(n - 1, (agora - palavraEm) * n / Math.max(1, palavraDur));
+                visema(letraN(palavra, i));
+            } else bocaLargAlvo = 0.65f;
+            float v = volume < 0.06f ? 0 : Math.min(1f, (volume - 0.06f) * 1.35f);
+            bocaAbAlvo = v * (bocaLargAlvo < 0.45f ? 0.8f : 1f);
+        } else if ("falando".equals(estado)) {
             if (palavra != null && agora - palavraEm <= palavraDur) {
                 int n = letras(palavra);
                 int i = (int) Math.min(n - 1, (agora - palavraEm) * n / Math.max(1, palavraDur));
@@ -653,8 +680,8 @@ public final class Rosto {
         boolean pisca = agora >= piscaEm - 20 && agora <= piscaEm + piscaDur + 20;
         boolean mexendo = pisca || Math.abs(gx - gxAlvo) > 0.03f || Math.abs(gy - gyAlvo) > 0.03f || Math.abs(bocaAb - bocaAbAlvo) > 0.03f
                 || feliz > 0.02f && feliz < 0.98f || agora - t0Estado < 700;
+        if (arte != null) return "pausado".equals(estado) || "semPython".equals(estado) ? 33 : 16;  // a arte respira e balança o cabelo: 60 fps
         if ("falando".equals(estado) || mexendo) return 33;
-        if (arte != null && !"pausado".equals(estado) && !"semPython".equals(estado)) return 80;  // a arte respira e balança o cabelo
         if ("ouvindo".equals(estado) || "pensando".equals(estado)) return 66;
         if ("pausado".equals(estado) || "semPython".equals(estado)) return 250;
         long ate = piscaEm - agora;  // em espera: lento, mas acorda a tempo da próxima piscada e do próximo olhar
@@ -675,6 +702,7 @@ public final class Rosto {
         float piscada = sono > 0.5f ? 0 : piscar(agora);
         float resp = (float) Math.sin(agora / (sono > 0.5f ? 5200.0 : 4000.0) * 2 * Math.PI);
         if (arte != null) {
+            contarQuadro(agora);
             if (recortar) { c.save(); c.scale(raio / R, raio / R); c.clipPath(circulo); c.scale(R / raio, R / raio); }
             arte.desenhar(c, raio, Math.max(piscada, sono), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
                     Math.max(0, Math.min(1, rubor)), agora);

@@ -76,6 +76,26 @@ final class RostoArte {
     private static final int MW = 16, MH = 16;
     private final float[] verts = new float[(MW + 1) * (MH + 1) * 2];
 
+    private long ultimoQuadro = -1;
+    private final Mola cabX = new Mola(7f, 1f), cabY = new Mola(7f, 1f), inc = new Mola(5.5f, 0.92f), cabelo = new Mola(4.2f, 0.32f);
+
+    /** Mola amortecida (ômega em rad/s, zeta 1 = sem passar do ponto, menor balança). */
+    static final class Mola {
+        final float w, z; float x, v; boolean iniciou;
+        Mola(float w, float z) { this.w = w; this.z = z; }
+        void passo(float alvo, float h) {
+            if (!iniciou) { x = alvo; v = 0; iniciou = true; return; }
+            v += (w * w * (alvo - x) - 2 * z * w * v) * h;
+            x += v * h;
+        }
+    }
+
+    private void camada(int q, int nivel) {
+        if (nivel <= 0) return;
+        pb.setAlpha(Math.round(255 * nivel / 24f));
+        cc.drawBitmap(red[q], POS[q][0] * esc, POS[q][1] * esc, pb);
+    }
+
     private static float ss(float a, float b, float x) {
         float t = Math.max(0, Math.min(1, (x - a) / (b - a)));
         return t * t * (3 - 2 * t);
@@ -114,11 +134,15 @@ final class RostoArte {
                   float gx, float gy, float resp, float rubor, long agora) {
         prepararTamanho(raio);
 
-        // ---- quadro composto: olhos, boca e rubor (só refaz quando muda)
-        int olhos = feliz > 0.6f ? 4 : feliz > 0.2f ? 3 : olho > 0.72f ? 2 : olho > 0.28f ? 1 : 0;
-        int boca = bocaAb < 0.18f ? 0 : bocaLarg < 0.45f || bocaAb < 0.5f ? 1 : 2;
+        // ---- quadro composto: os recortes entram com transparência contínua (piscar e boca em dissolvência curta,
+        // sem degrau entre um quadro e outro). Só refaz quando algum nível muda.
+        float aPisca = ss(0.08f, 0.92f, olho);
+        float aFeliz = ss(0.05f, 0.85f, feliz);
+        float aO = ss(0.08f, 0.34f, bocaAb);                                    // abrindo: primeiro o "o"
+        float aA = ss(0.34f, 0.78f, bocaAb) * (bocaLarg < 0.45f ? 0.3f : 1f);   // mais aberta: o "a" por cima
         int rub = Math.max(0, Math.min(6, Math.round((rubor - 0.3f) * 9)));
-        int k = olhos * 100 + boca * 10 + rub;
+        int qP = Math.round(aPisca * 24), qF = Math.round(aFeliz * 24), qO = Math.round(aO * 24), qA = Math.round(aA * 24);
+        int k = ((((qP * 25 + qF) * 25 + qO) * 25 + qA) * 8) + rub;
         if (k != chave) {
             chave = k;
             comp.eraseColor(0);
@@ -132,24 +156,28 @@ final class RostoArte {
                     cc.save(); cc.scale(1f, 0.55f, bx, by); cc.drawCircle(bx, by, r, pr); cc.restore();
                 }
             }
-            if (olhos > 0) {
-                int q = olhos >= 3 ? FELIZ : PISCA;
-                pb.setAlpha(olhos == 1 || olhos == 3 ? 150 : 255);
-                cc.drawBitmap(red[q], POS[q][0] * esc, POS[q][1] * esc, pb);
-                pb.setAlpha(255);
-            }
-            if (boca > 0) {
-                int q = boca == 1 ? BOCA_O : BOCA_A;
-                cc.drawBitmap(red[q], POS[q][0] * esc, POS[q][1] * esc, pb);
-            }
+            camada(PISCA, qP); camada(FELIZ, qF); camada(BOCA_O, qO); camada(BOCA_A, qA);
+            pb.setAlpha(255);
         }
+
+        // ---- molas: a cabeça vai e volta com aceleração e freio (nada de salto quando o olhar ou o estado muda), e o
+        // cabelo vem atrasado, balança e assenta
+        float dt = ultimoQuadro < 0 ? 16 : Math.min(120, agora - ultimoQuadro);
+        ultimoQuadro = agora;
+        for (float t = dt; t > 0; t -= 8) {
+            float h = Math.min(8, t) / 1000f;
+            cabX.passo(gx, h); cabY.passo(gy, h); inc.passo(incl, h);
+            cabelo.passo(inc.x * 0.6f + cabX.x * 4f, h);
+        }
+        float atraso = Math.max(-6, Math.min(6, (cabelo.x - (inc.x * 0.6f + cabX.x * 4f)) * 1.4f));
+        incl = inc.x; gx = cabX.x; gy = cabY.x;
 
         // ---- malha: cabeça inclina no pescoço, rosto vira para o olhar, mechas balançam, respira
         float s = raio / VISTO;  // px de tela por px da arte, no destino
         double th = Math.toRadians(incl * 0.42f);
         float cos = (float) Math.cos(th), sin = (float) Math.sin(th);
         float px = gx * 7f, py = gy * 5f;
-        float balanco = 2.2f * (float) Math.sin(agora / 2700.0 * 2 * Math.PI) + incl * 0.25f;
+        float balanco = 2.0f * (float) Math.sin(agora / 2700.0 * 2 * Math.PI) + incl * 0.25f + atraso;
         int i = 0;
         for (int yy = 0; yy <= MH; yy++) {
             float v = LADO * yy / (float) MH;
