@@ -397,6 +397,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Confirmacao.cancelar();
         com.josias.jarvis.cerebro.Avisos.usar(null);
         com.josias.jarvis.cerebro.RostoSafira.aoMudar = null;
+        if (volumeFala != null) { volumeFala.liberar(); volumeFala = null; }
         com.josias.jarvis.cerebro.Personalidade.aoReagir = null;
         fecharCartao();  // direto: o removeCallbacksAndMessages abaixo apagaria um post e o cartão ficaria na tela
         instancia = null;
@@ -580,6 +581,15 @@ public class JarvisService extends Service {
     }
 
     /** Orbe ou rosto anime da Safira, conforme o cartão "Rosto da Safira" (e só com a Safira). */
+    /** O volume da voz dela, para a boca do rosto (só com o rosto ligado). */
+    private volatile VolumeDaFala volumeFala;
+
+    /** Põe a fala na sessão de áudio que o rosto mede (se o rosto está ligado e o aparelho deixou). */
+    private void naSessaoDoRosto(Bundle p) {
+        VolumeDaFala v = volumeFala;
+        if (v != null && v.sessao() != 0) p.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, v.sessao());
+    }
+
     void aplicarRosto() {
         ui.post(() -> {
             if (raiz == null) return;
@@ -588,7 +598,11 @@ public class JarvisService extends Service {
             if (com.josias.jarvis.cerebro.RostoSafira.aparece()) {
                 raiz.setRosto(com.josias.jarvis.cerebro.RostoSafira.aparencia());
                 raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto());
-            } else raiz.setRosto(null);
+                if (volumeFala == null) volumeFala = new VolumeDaFala(this, n -> ui.post(() -> { if (raiz != null) raiz.volumeFala(n); }));
+            } else {
+                raiz.setRosto(null);
+                if (volumeFala != null) { volumeFala.liberar(); volumeFala = null; }
+            }
         });
     }
 
@@ -1851,6 +1865,7 @@ public class JarvisService extends Service {
                         ttsInicio.put(id, System.currentTimeMillis());
                         falandoAgora.incrementAndGet();
                         abaixarPor("falando", true);  // a música dos outros apps abaixa enquanto ela fala
+                        VolumeDaFala vf = volumeFala; if (vf != null) vf.ligar(true);
                         String t = ttsTexto.get(id);
                         ttsComNome = t != null && com.josias.jarvis.cerebro.FimDaFala.temNome(t, Identidade.nome());
                         enfileirar("{\"tipo\":\"inicio_fala\",\"id\":\"" + id + "\",\"t\":" + System.currentTimeMillis() + "}");
@@ -1889,6 +1904,7 @@ public class JarvisService extends Service {
         Long ini = ttsInicio.remove(id);
         if (ini != null && falandoAgora.decrementAndGet() <= 0) {
             falandoAgora.set(0);
+            VolumeDaFala vf = volumeFala; if (vf != null) vf.ligar(false);
             // espera um pouco: entre uma frase e outra da resposta a música não sobe e desce
             ui.postDelayed(() -> { if (falandoAgora.get() == 0 && (tts == null || !tts.isSpeaking())) abaixarPor("falando", false); }, VOLTA_MUSICA_MS);
         }
@@ -1902,6 +1918,7 @@ public class JarvisService extends Service {
         ttsFrases.put(id, texto);
         Bundle p = new Bundle();
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
+        naSessaoDoRosto(p);
         int r = tts.speak(texto, TextToSpeech.QUEUE_FLUSH, p, id);
         return r == TextToSpeech.SUCCESS ? id : null;
     }
@@ -2257,6 +2274,7 @@ public class JarvisService extends Service {
         ttsFrases.put(id, texto);
         Bundle p = new Bundle();
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
+        naSessaoDoRosto(p);
         ttsPendentes.incrementAndGet();
         if (tts.speak(texto, TextToSpeech.QUEUE_ADD, p, id) != TextToSpeech.SUCCESS) ttsPendentes.decrementAndGet();
     }

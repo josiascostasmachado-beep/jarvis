@@ -127,6 +127,9 @@ public class BolhaView extends View {
     public void reagir(int marca) { if (rosto != null) { rosto.reagir(marca, SystemClock.uptimeMillis()); reiniciarLoop(); } }
 
     /** A palavra que o TTS está falando agora: a boca do rosto acompanha. */
+    /** O volume da fala agora (0..1): a boca do rosto abre pelo som. */
+    public void volumeFala(float nivel) { if (rosto != null) rosto.volumeFala(nivel, SystemClock.uptimeMillis()); }
+
     public void falarPalavra(String palavra) { if (rosto != null) rosto.falarPalavra(palavra, SystemClock.uptimeMillis()); }
 
     /** Modo grande (home) ou pequeno (app), com a mesma transição curta da janela. */
@@ -145,7 +148,7 @@ public class BolhaView extends View {
         @Override public void run() {
             if (!rodando) return;
             invalidate();
-            if (!estatico()) postDelayed(this, intervaloQuadro());
+            if (!estatico()) { int ms = intervaloQuadro(); if (ms <= 17) postOnAnimation(this); else postDelayed(this, ms); }  // 60 fps no ritmo da tela
             else rodando = false;  // estático: nada a animar
         }
     };
@@ -290,6 +293,10 @@ public class BolhaView extends View {
         }
         quadro.desenhar(c, rosto, 31.2f, dens * (1 + (ESCALA_HOME - 1) * k), SystemClock.uptimeMillis());
         pLinha.setStyle(Paint.Style.STROKE);
+        if (rosto.temArte()) {  // anel escuro por baixo: cobre a borda do recorte (a GPU recorta sem suavizar)
+            pLinha.setStrokeWidth(1.5f); pLinha.setColor(0xFF0E1624); pLinha.setAlpha(255);
+            c.drawCircle(0, 0, 31.3f, pLinha);
+        }
         pLinha.setStrokeWidth(1.6f);
         pLinha.setColor(cor);
         pLinha.setAlpha(Math.round(255 * alfa));

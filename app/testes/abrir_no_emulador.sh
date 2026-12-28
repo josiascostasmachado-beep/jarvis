@@ -188,6 +188,33 @@ PY4
   if [ -n "$xy" ]; then "$ADB" shell input tap $xy; else echo "::warning::não achei \"$1\" na tela"; fi
 }
 
+# vídeo curto da prévia falando (3 s): 24 quadros seguidos (20 por segundo) num print só, para ver a fluidez, e a
+# diferença entre quadros vizinhos (saltos aparecem como números bem maiores que os outros)
+gravar_video_rosto() {
+  "$ADB" shell screenrecord --time-limit 3 --size 540x1200 /sdcard/rosto.mp4 >/dev/null 2>&1 || { echo "::warning::screenrecord falhou"; return 0; }
+  "$ADB" pull /sdcard/rosto.mp4 "$OUT/rosto.mp4" >/dev/null 2>&1 || { echo "::warning::sem o vídeo do rosto"; return 0; }
+  echo "rosto: vídeo de $(stat -c %s "$OUT/rosto.mp4" 2>/dev/null) bytes"
+  command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+  command -v ffmpeg >/dev/null || { echo "::warning::sem ffmpeg para o vídeo do rosto"; return 0; }
+  python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
+  rm -rf "$OUT/qv"; mkdir -p "$OUT/qv"
+  ffmpeg -loglevel error -i "$OUT/rosto.mp4" -vf "fps=20,crop=220:220:160:290" "$OUT/qv/q%03d.png" || { echo "::warning::ffmpeg não leu o vídeo"; return 0; }
+  echo "rosto: $(ls "$OUT/qv" | wc -l) quadros extraídos"
+  python3 -I - "$OUT/qv" "$OUT/rosto_6_video.png" <<'PY6' || true
+import glob, sys
+from PIL import Image, ImageChops, ImageStat
+fs = sorted(glob.glob(sys.argv[1] + "/q*.png"))
+fs = fs[6:30] if len(fs) > 30 else fs[:24]
+if not fs: sys.exit(0)
+ims = [Image.open(f).convert("RGB") for f in fs]
+dif = [round(sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3, 2) for a, b in zip(ims, ims[1:])]
+print("rosto: video", len(fs), "quadros; diferença entre vizinhos:", dif)
+W = Image.new("RGB", (6 * 180, 4 * 180))
+for i, im in enumerate(ims): W.paste(im.resize((180, 180)), ((i % 6) * 180, (i // 6) * 180))
+W.save(sys.argv[2])
+PY6
+}
+
 # rosto anime da Safira: liga o cartão, abre a configuração no cartão "Rosto da Safira", tira prints da prévia em alguns
 # estados e da bolha com o rosto; falha se o Jarvis fechar. Os prints vão para o log (base64) e para o artefato.
 conferir_rosto() {
@@ -200,8 +227,12 @@ conferir_rosto() {
   "$ADB" exec-out screencap -p > "$OUT/rosto_1_cartao.png" || true
   if tem_na_tela 'Falando'; then
     tocar_texto 'Falando'; sleep 1.2; "$ADB" exec-out screencap -p > "$OUT/rosto_2_falando.png" || true
+    gravar_video_rosto
     tocar_texto 'Ouvindo'; sleep 1.5; "$ADB" exec-out screencap -p > "$OUT/rosto_3_ouvindo.png" || true
+    "$ADB" shell input swipe 900 1110 150 1110 300; sleep 0.6   # os botões de estado rolam: o Feliz fica no fim
+    tem_na_tela 'Feliz' >/dev/null || true
     tocar_texto 'Feliz'; sleep 0.8; "$ADB" exec-out screencap -p > "$OUT/rosto_4_feliz.png" || true
+    "$ADB" logcat -d | grep -E "rosto: [0-9]+ fps" | tail -3 || true
   else
     echo "::warning::não achei os botões da prévia do rosto"
   fi
