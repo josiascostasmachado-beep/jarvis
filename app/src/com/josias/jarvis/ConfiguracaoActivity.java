@@ -319,8 +319,8 @@ public class ConfiguracaoActivity extends Activity {
     private void montarRosto(LinearLayout raiz) {
         LinearLayout c = cartao(raiz, "Rosto da Safira");
         c.addView(texto("No lugar da bolinha do canto da tela, a Safira em ilustração de anime: pisca, respira, balança o cabelo, "
-                + "inclina a cabeça quando ouve, mexe a boca com a fala e sorri de olhos fechados quando fica feliz. "
-                + "Desligado, fica a bolinha de sempre.", 13, SUAVE), cheio(dp(6)));
+                + "mexe a boca com a voz e faz gestos do jeito dela, sem roteiro: ri, dá piscadinha, fica tímida, revira os olhos, "
+                + "pelo humor dela e pelo que ela escolhe dizer. Desligado, fica a bolinha de sempre.", 13, SUAVE), cheio(dp(6)));
         Switch ligado = new Switch(this);
         ligado.setText("Mostrar o rosto no lugar da bolinha");
         ligado.setTextColor(TEXTO);
@@ -359,6 +359,37 @@ public class ConfiguracaoActivity extends Activity {
         hs.setHorizontalScrollBarEnabled(false);
         hs.addView(estados);
         c.addView(hs, cheio(dp(8)));
+
+        // gestos: ela faz sozinha (quando dá vontade, ou quando escolhe na resposta); aqui dá para ver cada um
+        c.addView(texto("Gestos (ela faz sozinha, pelo humor, e escolhe na fala; toque para ver)", 12, SUAVE), cheio(dp(10)));
+        LinearLayout gs = new LinearLayout(this);
+        String[][] gestosRosto = {{"Rir", "rir"}, {"Piscadinha", "piscadinha"}, {"Tímida", "timida"}, {"Surpresa", "surpresa"},
+                {"Assentir", "assentir"}, {"Negar", "negar"}, {"Revirar os olhos", "revirar"}, {"Jogar o cabelo", "cabelo"}, {"Suspirar", "suspirar"}};
+        for (String[] g : gestosRosto) {
+            Button b = botao(g[0], false);
+            b.setTextSize(13);
+            b.setOnClickListener(v -> previaRosto.gesto(g[1]));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            gs.addView(b, lp);
+        }
+        HorizontalScrollView hg = new HorizontalScrollView(this);
+        hg.setHorizontalScrollBarEnabled(false);
+        hg.addView(gs);
+        c.addView(hg, cheio(dp(4)));
+
+        // cor do cabelo
+        c.addView(texto("Cabelo (ela também troca sozinha, ou diga \"muda seu cabelo para rosa\")", 12, SUAVE), cheio(dp(10)));
+        LinearLayout cores = new LinearLayout(this);
+        Button azul = botao("Azul", !"rosa".equals(com.josias.jarvis.cerebro.RostoSafira.variante()));
+        Button rosa = botao("Rosa", "rosa".equals(com.josias.jarvis.cerebro.RostoSafira.variante()));
+        azul.setOnClickListener(v -> { com.josias.jarvis.cerebro.RostoSafira.setVariante("azul"); previaRosto.setVariante("azul"); estiloBotao(azul, true); estiloBotao(rosa, false); });
+        rosa.setOnClickListener(v -> { com.josias.jarvis.cerebro.RostoSafira.setVariante("rosa"); previaRosto.setVariante("rosa"); estiloBotao(rosa, true); estiloBotao(azul, false); });
+        LinearLayout.LayoutParams lpc = new LinearLayout.LayoutParams(-2, -2);
+        lpc.rightMargin = dp(6);
+        cores.addView(azul, lpc);
+        cores.addView(rosa, new LinearLayout.LayoutParams(-2, -2));
+        c.addView(cores, cheio(dp(4)));
 
         avisoRosto = texto("", 13, SUAVE);
         c.addView(avisoRosto, cheio(dp(8)));

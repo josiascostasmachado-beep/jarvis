@@ -23,7 +23,7 @@ public class RostoView extends View {
         super(c);
         borda.setStyle(Paint.Style.STROKE);
         borda.setColor(0xFF3DD9FF);
-        rosto.usarArte(c);
+        rosto.usarArte(c, com.josias.jarvis.cerebro.RostoSafira.variante());
     }
 
     public void setAparencia(Aparencia a) { rosto.setAparencia(a); invalidate(); }
@@ -40,6 +40,11 @@ public class RostoView extends View {
     public String estado() { return estado; }
 
     public boolean temArte() { return rosto.temArte(); }
+
+    /** Troca a cor do cabelo da prévia (azul ou rosa). */
+    public void setVariante(String v) { rosto.usarArte(getContext(), v); invalidate(); }
+
+    public void gesto(String nome) { rosto.gesto(nome, SystemClock.uptimeMillis()); invalidate(); }
 
     public void reagir(int marca) { rosto.reagir(marca, SystemClock.uptimeMillis()); invalidate(); }
 
