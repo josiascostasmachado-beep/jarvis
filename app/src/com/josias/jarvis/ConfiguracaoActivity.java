@@ -176,6 +176,7 @@ public class ConfiguracaoActivity extends Activity {
 
         // ---- personalidade (Safira ou o Jarvis original)
         montarPersonalidade(raiz);
+        montarRosto(raiz);
 
         // ---- código de voz
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
@@ -293,6 +294,226 @@ public class ConfiguracaoActivity extends Activity {
         if (getIntent() != null && getIntent().getBooleanExtra("ligar", false)) ui.post(this::ligar);
         if (getIntent() != null && getIntent().getBooleanExtra("atualizar", false)) ui.post(this::verificarAtualizacao);
         if (irDepois != null) { String t = irDepois; irDepois = null; ui.postDelayed(() -> irPara(t), 300); }
+        String cartaoPedido = getIntent() != null ? getIntent().getStringExtra("cartao") : null;  // atalho: abre num cartão (o teste do emulador usa)
+        if (cartaoPedido != null) ui.postDelayed(() -> irPara(cartaoPedido), 500);
+    }
+
+    // ------------------------------------------------------------------ rosto anime da Safira
+    private RostoView previaRosto;
+    private TextView falaRosto, avisoRosto;
+    private LinearLayout editorRosto;
+    private com.josias.jarvis.cerebro.Aparencia rostoAtual;
+
+    private static final Object[][] OP_CABELO = {{"preto azulado", 0xFF1E2140}, {"preto", 0xFF1A1A22}, {"castanho", 0xFF5C3A2A},
+            {"castanho claro", 0xFF8A5A3C}, {"loiro", 0xFFF0CF7A}, {"platinado", 0xFFF3E6C4}, {"ruivo", 0xFFC8522A}, {"vermelho", 0xFFC0263A},
+            {"rosa", 0xFFF27FB2}, {"roxo", 0xFF6A3FB5}, {"azul", 0xFF2F62F0}, {"branco", 0xFFF2F2F5}};
+    private static final Object[][] OP_MECHAS = {{"nenhuma", 0}, {"azul safira", 0xFF2F62F0}, {"azul claro", 0xFF7DB8F0}, {"rosa", 0xFFF27FB2},
+            {"roxo", 0xFF6A3FB5}, {"vermelho", 0xFFC0263A}, {"turquesa", 0xFF2EC4C4}, {"loiro", 0xFFF0CF7A}, {"verde", 0xFF2E9E6A}};
+    private static final Object[][] OP_OLHOS = {{"azul safira", 0xFF2C6BEF}, {"azul claro", 0xFF5FA8F5}, {"verde", 0xFF3E9E4E},
+            {"esmeralda", 0xFF1E9E6A}, {"mel", 0xFFC88A2E}, {"castanho", 0xFF7A4A2A}, {"violeta", 0xFF8A4FE0}, {"vermelho", 0xFFD0303E}, {"cinza", 0xFF8A94A6}};
+    private static final Object[][] OP_PELE = {{"bem clara", 0xFFFFEDE4}, {"clara", 0xFFFFE4D6}, {"morena clara", 0xFFF1C9A5},
+            {"morena", 0xFFD9A47E}, {"morena escura", 0xFF9C6644}, {"negra", 0xFF8A5A3E}};
+    private static final Object[][] OP_ROUPA = {{"preto", 0xFF17161D}, {"branco", 0xFFEDEDF2}, {"cinza", 0xFF55595F}, {"azul", 0xFF2D57C8},
+            {"azul marinho", 0xFF1C2A55}, {"vinho", 0xFF6A1E2E}, {"vermelho", 0xFFB32535}, {"rosa", 0xFFF08DB8}, {"roxo", 0xFF5B3A9A}, {"verde", 0xFF2E7D55}};
+
+    private void montarRosto(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Rosto da Safira");
+        c.addView(texto("No lugar da bolinha do canto da tela, um rosto anime da Safira: pisca, olha em volta, mexe a boca quando fala "
+                + "e muda de expressão com o que sente por você. Ela mesma escolhe como se vê: toque em Perguntar para ela, ou diga "
+                + "\"Safira, como você se imagina?\" (ou \"muda seu cabelo para ruivo\"). Embaixo dá para ajustar à mão. "
+                + "Desligado, fica a bolinha de sempre.", 13, SUAVE), cheio(dp(6)));
+        Switch ligado = new Switch(this);
+        ligado.setText("Mostrar o rosto no lugar da bolinha");
+        ligado.setTextColor(TEXTO);
+        ligado.setTextSize(15);
+        ligado.setChecked(com.josias.jarvis.cerebro.RostoSafira.ligado());
+        c.addView(ligado, cheio(dp(10)));
+        if (!Identidade.safira()) c.addView(texto("Só aparece com a Safira: no Jarvis original fica a bolinha.", 13, AMBAR), cheio(dp(6)));
+
+        rostoAtual = com.josias.jarvis.cerebro.RostoSafira.aparencia();
+        previaRosto = new RostoView(this);
+        previaRosto.setAparencia(rostoAtual);
+        previaRosto.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto());
+        c.addView(previaRosto, cheio(dp(12)));
+
+        // estados para ver na prévia
+        LinearLayout estados = new LinearLayout(this);
+        String[][] es = {{"Espera", "espera"}, {"Ouvindo", "ouvindo"}, {"Pensando", "pensando"}, {"Falando", "falando"},
+                {"Executando", "executando"}, {"Dormindo", "pausado"}, {"Feliz", "feliz"}, {"Brava", "brava"}};
+        java.util.List<Button> botoesEstado = new java.util.ArrayList<>();
+        for (String[] e : es) {
+            Button b = botao(e[0], "espera".equals(e[1]));
+            b.setTextSize(13);
+            b.setOnClickListener(v -> {
+                int afeto = com.josias.jarvis.cerebro.Personalidade.afeto();
+                if ("feliz".equals(e[1])) { previaRosto.setAfeto(Math.max(afeto, 380)); previaRosto.setEstado("espera"); previaRosto.reagir(3); }
+                else if ("brava".equals(e[1])) { previaRosto.setAfeto(Math.min(afeto, -380)); previaRosto.setEstado("espera"); previaRosto.reagir(-3); }
+                else { previaRosto.setAfeto(afeto); previaRosto.setEstado(e[1]); }
+                for (Button o : botoesEstado) estiloBotao(o, o == v);
+            });
+            botoesEstado.add(b);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            estados.addView(b, lp);
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(estados);
+        c.addView(hs, cheio(dp(8)));
+
+        falaRosto = texto("", 14, TEXTO);
+        falaRosto.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.ITALIC));
+        c.addView(falaRosto, cheio(dp(10)));
+        avisoRosto = texto("", 13, SUAVE);
+
+        LinearLayout linha = new LinearLayout(this);
+        Button perguntar = botao("Perguntar para ela", true);
+        perguntar.setOnClickListener(v -> perguntarRosto());
+        Button padrao = botao("Voltar ao padrão", false);
+        padrao.setOnClickListener(v -> { rostoAtual = com.josias.jarvis.cerebro.Aparencia.padrao(); salvarRosto(); });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(8);
+        linha.addView(perguntar, metade);
+        linha.addView(padrao, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(10)));
+        c.addView(avisoRosto, cheio(dp(8)));
+
+        editorRosto = new LinearLayout(this);
+        editorRosto.setOrientation(LinearLayout.VERTICAL);
+        c.addView(editorRosto, cheio(dp(6)));
+        montarEditorRosto();
+        mostrarFalaRosto();
+
+        ligado.setOnCheckedChangeListener((b, sim) -> {
+            com.josias.jarvis.cerebro.RostoSafira.ligar(sim);
+            if (sim && !com.josias.jarvis.cerebro.RostoSafira.jaPerguntou() && Identidade.safira()) perguntarRosto();  // na primeira vez, ela escolhe
+            else avisoRosto.setText(sim ? "Ligado: o rosto aparece no lugar da bolinha." : "Desligado: volta a bolinha.");
+        });
+    }
+
+    private void estiloBotao(Button b, boolean principal) {
+        b.setTextColor(principal ? FUNDO : CIAN);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(24));
+        if (principal) g.setColor(CIAN); else { g.setColor(Color.TRANSPARENT); g.setStroke(dp(1), CIAN); }
+        b.setBackground(g);
+    }
+
+    private void mostrarFalaRosto() {
+        String f = rostoAtual.fala;
+        falaRosto.setText(f == null || f.isEmpty() ? "" : "\u201C" + f + "\u201D (" + Identidade.nome() + ")");
+        falaRosto.setVisibility(f == null || f.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void salvarRosto() {
+        com.josias.jarvis.cerebro.RostoSafira.salvar(rostoAtual);
+        previaRosto.setAparencia(rostoAtual);
+        montarEditorRosto();
+        mostrarFalaRosto();
+    }
+
+    private void perguntarRosto() {
+        avisoRosto.setTextColor(SUAVE);
+        avisoRosto.setText("Perguntando para " + Identidade.oNome() + " como ela se vê…");
+        previaRosto.setEstado("pensando");
+        new Thread(() -> {
+            com.josias.jarvis.cerebro.RostoSafira.Resposta r = com.josias.jarvis.cerebro.RostoSafira.perguntar(null);
+            ui.post(() -> {
+                previaRosto.setEstado("espera");
+                if (r.aparencia == null) {
+                    avisoRosto.setTextColor(AMBAR);
+                    avisoRosto.setText("Ela não respondeu agora (sem internet ou sem modelo). Tente de novo, ou ajuste à mão abaixo.");
+                    return;
+                }
+                rostoAtual = r.aparencia;
+                previaRosto.setAparencia(rostoAtual);
+                previaRosto.reagir(2);
+                montarEditorRosto();
+                mostrarFalaRosto();
+                avisoRosto.setTextColor(VERDE);
+                avisoRosto.setText("Pronto: " + rostoAtual.descricao().replaceFirst("^[^:]*:\\s*", ""));
+            });
+        }, "rosto-pergunta").start();
+    }
+
+    /** Linhas de botões para ajustar à mão (o escolhido fica preenchido). */
+    private void montarEditorRosto() {
+        if (editorRosto == null) return;
+        editorRosto.removeAllViews();
+        com.josias.jarvis.cerebro.Aparencia a = rostoAtual;
+        linhaCores("Cabelo", OP_CABELO, a.cabelo, cor -> { rostoAtual.cabelo = cor; salvarRosto(); });
+        linhaCores("Pontas e mechas", OP_MECHAS, a.mechas, cor -> { rostoAtual.mechas = cor; salvarRosto(); });
+        String[][] est = {{"Longo", "LONGO"}, {"Ondulado", "ONDULADO"}, {"Curto", "CURTO"}, {"Rabo de cavalo", "RABO"}, {"Maria-chiquinha", "CHIQUINHA"}};
+        linhaTextos("Penteado", est, a.estilo.name(), v -> { rostoAtual.estilo = com.josias.jarvis.cerebro.Aparencia.Estilo.valueOf(v); salvarRosto(); });
+        String[][] fr = {{"Franja reta", "RETA"}, {"De lado", "LADO"}};
+        linhaTextos("Franja", fr, a.franja.name(), v -> { rostoAtual.franja = com.josias.jarvis.cerebro.Aparencia.Franja.valueOf(v); salvarRosto(); });
+        linhaCores("Olhos", OP_OLHOS, a.olhos, cor -> { rostoAtual.olhos = cor; salvarRosto(); });
+        linhaCores("Pele", OP_PELE, a.pele, cor -> { rostoAtual.pele = cor; salvarRosto(); });
+        String[][] rp = {{"Moletom", "MOLETOM"}, {"Camiseta", "CAMISETA"}, {"Jaqueta", "JAQUETA"}};
+        linhaTextos("Roupa", rp, a.tipoRoupa.name(), v -> { rostoAtual.tipoRoupa = com.josias.jarvis.cerebro.Aparencia.Roupa.valueOf(v); salvarRosto(); });
+        linhaCores("Cor da roupa", OP_ROUPA, a.roupa, cor -> { rostoAtual.roupa = cor; salvarRosto(); });
+        // acessórios: cada um liga e desliga
+        editorRosto.addView(texto("Acessórios", 12, SUAVE), cheio(dp(10)));
+        LinearLayout l = new LinearLayout(this);
+        String[][] ac = {{"Fone no pescoço", com.josias.jarvis.cerebro.Aparencia.FONE}, {"Presilha de estrela", com.josias.jarvis.cerebro.Aparencia.ESTRELA},
+                {"Laço", com.josias.jarvis.cerebro.Aparencia.LACO}, {"Óculos", com.josias.jarvis.cerebro.Aparencia.OCULOS}};
+        for (String[] x : ac) {
+            boolean tem = a.acessorios.contains(x[1]);
+            Button b = botao(x[0], tem);
+            b.setTextSize(13);
+            b.setOnClickListener(v -> { if (!rostoAtual.acessorios.remove(x[1])) rostoAtual.acessorios.add(x[1]); salvarRosto(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            l.addView(b, lp);
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(l);
+        editorRosto.addView(hs, cheio(dp(4)));
+    }
+
+    private void linhaCores(String titulo, Object[][] ops, int atual, java.util.function.IntConsumer escolher) {
+        editorRosto.addView(texto(titulo, 12, SUAVE), cheio(dp(10)));
+        LinearLayout l = new LinearLayout(this);
+        for (Object[] o : ops) {
+            int cor = (Integer) o[1];
+            Button b = botao((String) o[0], cor == atual);
+            b.setTextSize(13);
+            if (cor != 0) {  // bolinha com a cor
+                GradientDrawable bola = new GradientDrawable();
+                bola.setShape(GradientDrawable.OVAL);
+                bola.setColor(cor);
+                bola.setStroke(dp(1), 0x66FFFFFF);
+                bola.setSize(dp(14), dp(14));
+                b.setCompoundDrawablesRelativeWithIntrinsicBounds(bola, null, null, null);
+                b.setCompoundDrawablePadding(dp(6));
+            }
+            b.setOnClickListener(v -> escolher.accept(cor));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            l.addView(b, lp);
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(l);
+        editorRosto.addView(hs, cheio(dp(4)));
+    }
+
+    private void linhaTextos(String titulo, String[][] ops, String atual, java.util.function.Consumer<String> escolher) {
+        editorRosto.addView(texto(titulo, 12, SUAVE), cheio(dp(10)));
+        LinearLayout l = new LinearLayout(this);
+        for (String[] o : ops) {
+            Button b = botao(o[0], o[1].equals(atual));
+            b.setTextSize(13);
+            b.setOnClickListener(v -> escolher.accept(o[1]));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            l.addView(b, lp);
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(l);
+        editorRosto.addView(hs, cheio(dp(4)));
     }
 
     /** Cartão para onde rolar depois de refazer a tela (trocar entre a Safira e o Jarvis original). */

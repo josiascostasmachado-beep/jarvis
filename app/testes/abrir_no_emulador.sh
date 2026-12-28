@@ -161,6 +161,81 @@ conferir_telas() {
   return 0
 }
 
+# grava um arquivo de preferências do app (como root do emulador): $1 = nome sem .xml, $2 = linhas dentro do <map>
+gravar_pref() {
+  local arq=/data/data/$PKG/shared_prefs/$1.xml dono
+  dono=$("$ADB" shell stat -c %u:%g /data/data/$PKG | tr -d '\r')
+  printf "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n%s\n</map>\n" "$2" > "$OUT/pref_$1.xml"
+  "$ADB" shell mkdir -p /data/data/$PKG/shared_prefs
+  "$ADB" push "$OUT/pref_$1.xml" $arq >/dev/null
+  "$ADB" shell chown "$dono" /data/data/$PKG/shared_prefs $arq
+  "$ADB" shell chmod 660 $arq
+  "$ADB" shell restorecon -R /data/data/$PKG/shared_prefs || true
+}
+
+# toca no centro do elemento com esse texto
+tocar_texto() {
+  local xy
+  xy=$(python3 -I - "$OUT/ui.xml" "$1" <<'PY4'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r'text="' + re.escape(sys.argv[2]) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m:
+    x1, y1, x2, y2 = map(int, m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+PY4
+)
+  if [ -n "$xy" ]; then "$ADB" shell input tap $xy; else echo "::warning::não achei \"$1\" na tela"; fi
+}
+
+# rosto anime da Safira: liga o cartão, abre a configuração no cartão "Rosto da Safira", tira prints da prévia em alguns
+# estados e da bolha com o rosto; falha se o Jarvis fechar. Os prints vão para o log (base64) e para o artefato.
+conferir_rosto() {
+  "$ADB" shell am force-stop $PKG
+  gravar_pref rosto '    <boolean name="ligado" value="true" />
+    <boolean name="perguntou" value="true" />'
+  gravar_pref identidade '    <string name="modo">safira</string>'
+  "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Rosto da Safira'" >/dev/null || echo "::warning::am start do cartão do rosto falhou"
+  sleep 4
+  "$ADB" exec-out screencap -p > "$OUT/rosto_1_cartao.png" || true
+  if tem_na_tela 'Falando'; then
+    tocar_texto 'Falando'; sleep 1.2; "$ADB" exec-out screencap -p > "$OUT/rosto_2_falando.png" || true
+    tocar_texto 'Ouvindo'; sleep 1.5; "$ADB" exec-out screencap -p > "$OUT/rosto_3_ouvindo.png" || true
+    tocar_texto 'Feliz'; sleep 0.8; "$ADB" exec-out screencap -p > "$OUT/rosto_4_feliz.png" || true
+  else
+    echo "::warning::não achei os botões da prévia do rosto"
+  fi
+  [ -n "$("$ADB" shell pidof $PKG 2>/dev/null | tr -d '\r')" ] || { "$ADB" logcat -b crash -d; echo "::error::o cartão do rosto fechou o Jarvis"; exit 1; }
+  "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::o cartão do rosto fechou o Jarvis"; exit 1; }
+  echo "OK: o cartão do rosto abriu"
+  # a bolha com o rosto: liga o Jarvis e vai para a tela inicial
+  "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity --ez ligar true >/dev/null || echo "::warning::am start ligar falhou"
+  sleep 6
+  "$ADB" shell input keyevent KEYCODE_HOME
+  sleep 4
+  "$ADB" exec-out screencap -p > "$OUT/rosto_5_bolha.png" || true
+  "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::a bolha com o rosto fechou o Jarvis"; exit 1; }
+  "$ADB" logcat -d | grep -E "rosto:|bolha vis" | tail -8 || true
+  "$ADB" shell cat /data/data/$PKG/shared_prefs/rosto.xml /data/data/$PKG/shared_prefs/identidade.xml || true
+  echo "OK: a bolha com o rosto não fechou o Jarvis"
+  # prints no log, menores (o artefato nem sempre sobe)
+  python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
+  for f in "$OUT"/rosto_*.png; do
+    [ -s "$f" ] || continue
+    echo "=== PRINT $(basename "$f")"
+    python3 -I - "$f" <<'PY5' || base64 -w0 "$f"
+import base64, io, sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+im.thumbnail((540, 1200))
+b = io.BytesIO(); im.save(b, "JPEG", quality=82)
+print(base64.b64encode(b.getvalue()).decode())
+PY5
+    echo
+    echo "=== FIM $(basename "$f")"
+  done
+}
+
 # 1) como quem acabou de instalar
 abrir_e_olhar "instalacao nova"
 conferir_telas
@@ -192,6 +267,7 @@ PY
   sleep 5
   [ -n "$("$ADB" shell pidof $PKG 2>/dev/null | tr -d '\r')" ] || { "$ADB" logcat -b crash -d; echo "::error::a configuração fechou o Jarvis (ja pareado)"; exit 1; }
   echo "OK (ja pareado): a configuração abriu"
+  conferir_rosto
 else
   echo "::warning::sem root no emulador: pulei a rodada como celular já pareado"
 fi

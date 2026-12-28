@@ -1,0 +1,123 @@
+package com.josias.jarvis.cerebro;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * O rosto anime da Safira no lugar do orbe: se está ligado (o Josias liga no cartão "Rosto da Safira"; vem desligado),
+ * como ela se vê ({@link Aparencia}) e o pedido para ela mesma dizer como se imagina.
+ *
+ * "Safira, como você se imagina?", "muda seu cabelo para ruivo", ou o botão do cartão: o app pergunta a ela pelo cérebro
+ * de sempre (a API da conversa ou o modelo do celular), com a personalidade dela, e o que ela responder vira o rosto.
+ * Ela fala só a frase dela sobre como se vê; o resto da resposta são os campos do desenho.
+ */
+public final class RostoSafira {
+    private RostoSafira() { }
+
+    static final String PREFS = "rosto";
+
+    /** Quem desenha avisa aqui quando a aparência ou a chave mudam (o serviço troca o orbe pelo rosto e vice-versa). */
+    public static volatile Runnable aoMudar;
+
+    private static SharedPreferences prefs() {
+        Context c = Armazem.contexto();
+        return c == null ? null : c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static boolean ligado() {
+        SharedPreferences p = prefs();
+        return p != null && p.getBoolean("ligado", false);
+    }
+
+    /** O rosto aparece agora? Só com a chave ligada e com a Safira (o Jarvis original continua com o orbe). */
+    public static boolean aparece() { return ligado() && Identidade.safira(); }
+
+    public static void ligar(boolean sim) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
+        p.edit().putBoolean("ligado", sim).apply();
+        avisar();
+    }
+
+    public static Aparencia aparencia() {
+        SharedPreferences p = prefs();
+        return p == null ? Aparencia.padrao() : Aparencia.deTexto(p.getString("aparencia", ""));
+    }
+
+    public static void salvar(Aparencia a) {
+        SharedPreferences p = prefs();
+        if (p == null || a == null) return;
+        p.edit().putString("aparencia", a.comoTexto()).apply();
+        avisar();
+    }
+
+    /** Ela já disse como se vê (pelo pedido ou pelo botão)? Na primeira vez que o rosto liga, o cartão pergunta. */
+    public static boolean jaPerguntou() {
+        SharedPreferences p = prefs();
+        return p != null && p.getBoolean("perguntou", false);
+    }
+
+    static void avisar() {
+        Runnable r = aoMudar;
+        if (r != null) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ }
+    }
+
+    /** O que vai no sistema da conversa para ela lembrar de como é (só com o rosto aparecendo). */
+    static String noSistema() {
+        try { return aparece() ? aparencia().descricao() : ""; } catch (RuntimeException e) { return ""; }
+    }
+
+    // ------------------------------------------------------------------ perguntar a ela
+    /** Só para os testes: responde no lugar do cérebro. */
+    static java.util.function.Function<List<JSONObject>, String> respostaTeste;
+
+    static List<JSONObject> mensagens(String pedidoDele) {
+        String sistema = Personalidade.sistema(Personalidade.lerArquivo(), Personalidade.afeto(), Personalidade.intimidade())
+                + "\n\nAgora é uma exceção às regras de fala: responda nas linhas pedidas, uma por linha.";
+        String atual = aparencia().descricao();
+        String pedido = (pedidoDele == null || pedidoDele.trim().isEmpty() ? "" : "O Josias disse: \"" + pedidoDele.trim() + "\". ")
+                + "Hoje você é assim: " + atual.replaceFirst("^[^:]*:\\s*", "") + " Mude só o que você quiser (ou o que ele pediu, se você topar).\n"
+                + Aparencia.PERGUNTA;
+        List<JSONObject> m = new ArrayList<>();
+        try {
+            m.add(new JSONObject().put("role", "system").put("content", sistema));
+            m.add(new JSONObject().put("role", "user").put("content", pedido));
+        } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
+        return m;
+    }
+
+    /** Resultado de perguntar: a aparência nova (null se ninguém respondeu) e a frase dela. */
+    public static final class Resposta {
+        public final Aparencia aparencia; public final String fala; public final String bruta;
+        Resposta(Aparencia a, String f, String b) { aparencia = a; fala = f; bruta = b; }
+    }
+
+    /** Pergunta a ela como se imagina (bloqueia: rodar fora da tela). Salva a aparência nova. */
+    public static Resposta perguntar(String pedidoDele) {
+        List<JSONObject> m = mensagens(pedidoDele);
+        String r = respostaTeste != null ? respostaTeste.apply(m) : Conversa.completar(m, 360);
+        if (r == null || r.trim().isEmpty()) return new Resposta(null, null, r);
+        Aparencia antes = aparencia();
+        Aparencia nova = Aparencia.daResposta(r, antes);
+        String fala = nova.fala == null || nova.fala.isEmpty() ? null : nova.fala;
+        if (!nova.comoTexto().equals(antes.comoTexto())) salvar(nova);
+        SharedPreferences p = prefs();
+        if (p != null) p.edit().putBoolean("perguntou", true).apply();
+        return new Resposta(nova, fala, r);
+    }
+
+    /** Pedido por voz ou no chat: "como você se imagina?", "muda seu cabelo para ruivo". null se não é esse pedido. */
+    public static String atenderPedido(String texto) {
+        if (!Identidade.safira() || !Aparencia.ehPedido(texto)) return null;
+        Resposta r = perguntar(texto);
+        if (r.aparencia == null) return "Agora não consigo pensar nisso, tenta de novo daqui a pouco?";
+        String fala = r.fala != null ? r.fala : "Me vejo assim: " + r.aparencia.descricao().replaceFirst("^[^:]*:\\s*", "");
+        if (!ligado()) fala += " Liga o cartão Rosto da Safira na configuração para me ver.";
+        return fala;
+    }
+}

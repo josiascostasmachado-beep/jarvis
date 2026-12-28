@@ -325,6 +325,11 @@ public class JarvisService extends Service {
         cerebro.iniciarAgendador();
         AutoanaliseNoite.agendar(this);  // autoanálise todo dia às 01:30
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
+        // rosto anime da Safira (cartão "Rosto da Safira"): troca o orbe pelo rosto e reage à marca de cada resposta dela
+        com.josias.jarvis.cerebro.RostoSafira.aoMudar = this::aplicarRosto;
+        com.josias.jarvis.cerebro.Personalidade.aoReagir = m -> ui.post(() -> {
+            if (raiz != null && raiz.temRosto()) { raiz.reagir(m); raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto()); }
+        });
         Despertador.reagendarTudo(this);  // lembretes e alarmes por voz (marca de novo, caso o Android tenha esquecido)
         iniciarTts();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -391,6 +396,8 @@ public class JarvisService extends Service {
     public void onDestroy() {
         com.josias.jarvis.cerebro.Confirmacao.cancelar();
         com.josias.jarvis.cerebro.Avisos.usar(null);
+        com.josias.jarvis.cerebro.RostoSafira.aoMudar = null;
+        com.josias.jarvis.cerebro.Personalidade.aoReagir = null;
         fecharCartao();  // direto: o removeCallbacksAndMessages abaixo apagaria um post e o cartão ficaria na tela
         instancia = null;
         if (cerebro != null) { cerebro.parar(); cerebro.fila.shutdownNow(); }
@@ -572,11 +579,25 @@ public class JarvisService extends Service {
         }
     }
 
+    /** Orbe ou rosto anime da Safira, conforme o cartão "Rosto da Safira" (e só com a Safira). */
+    void aplicarRosto() {
+        ui.post(() -> {
+            if (raiz == null) return;
+            Log.i(TAG, "rosto: cartão " + (com.josias.jarvis.cerebro.RostoSafira.ligado() ? "ligado" : "desligado")
+                    + ", " + (Identidade.safira() ? "Safira" : "Jarvis original"));
+            if (com.josias.jarvis.cerebro.RostoSafira.aparece()) {
+                raiz.setRosto(com.josias.jarvis.cerebro.RostoSafira.aparencia());
+                raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto());
+            } else raiz.setRosto(null);
+        });
+    }
+
     private void criarJanela() {
         raiz = new BolhaView(this, APP_CY / APP_A, HOME_CY / HOME_A);
         raiz.setToque(this::tratarToque);
         raiz.setEstado(escutaPausada ? "pausado" : semPython ? "semPython" : estado);
         raiz.setModo("home".equals(modoAtual), false);
+        aplicarRosto();
 
         lp = new WindowManager.LayoutParams(larg(modoAtual), alt(modoAtual),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -1834,6 +1855,14 @@ public class JarvisService extends Service {
                         ttsComNome = t != null && com.josias.jarvis.cerebro.FimDaFala.temNome(t, Identidade.nome());
                         enfileirar("{\"tipo\":\"inicio_fala\",\"id\":\"" + id + "\",\"t\":" + System.currentTimeMillis() + "}");
                     }
+                    /** A palavra que vai sair agora (o Google TTS avisa): a boca do rosto acompanha. */
+                    @Override public void onRangeStart(String id, int ini, int fim, int quadro) {
+                        String t = ttsFrases.get(id);
+                        if (t == null) return;
+                        int a = Math.max(0, Math.min(ini, t.length())), b = Math.max(a, Math.min(fim, t.length()));
+                        String w = t.substring(a, b);
+                        ui.post(() -> { if (raiz != null) raiz.falarPalavra(w); });
+                    }
                     public void onDone(String id) { fimTts(id, 0); }
                     public void onError(String id) { fimTts(id, -1); }
                     public void onError(String id, int code) { fimTts(id, code); }
@@ -1856,6 +1885,7 @@ public class JarvisService extends Service {
         if (id != null && id.startsWith("c")) {  // fala do cérebro
             if (ttsPendentes.decrementAndGet() <= 0) { ttsPendentes.set(0); synchronized (ttsMonitor) { ttsMonitor.notifyAll(); } }
         }
+        if (id != null) ttsFrases.remove(id);
         Long ini = ttsInicio.remove(id);
         if (ini != null && falandoAgora.decrementAndGet() <= 0) {
             falandoAgora.set(0);
@@ -1869,6 +1899,7 @@ public class JarvisService extends Service {
     private String falarTexto(String texto) {
         if (!ttsPronto || tts == null) return null;
         String id = "f" + ttsSeq.incrementAndGet();
+        ttsFrases.put(id, texto);
         Bundle p = new Bundle();
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
         int r = tts.speak(texto, TextToSpeech.QUEUE_FLUSH, p, id);
@@ -2179,6 +2210,8 @@ public class JarvisService extends Service {
     private volatile int falaGeracao = 0, geracaoCortada = -1;
     /** Texto de cada fala na fila do TTS e se a que toca agora tem o nome dela (aí "Safira" é ela mesma, não ele). */
     private final java.util.concurrent.ConcurrentHashMap<String, String> ttsTexto = new java.util.concurrent.ConcurrentHashMap<>();
+    /** O texto de cada fala, para a boca do rosto achar a palavra do onRangeStart (sai no fim da fala). */
+    private final java.util.concurrent.ConcurrentHashMap<String, String> ttsFrases = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile boolean ttsComNome = false;
 
     private int novaFala() { return ++falaGeracao; }
@@ -2198,7 +2231,7 @@ public class JarvisService extends Service {
         if (recAtivo) return;
         geracaoCortada = falaGeracao;
         try { if (tts != null) tts.stop(); } catch (Exception e) { }
-        ttsTexto.clear(); ttsComNome = false;
+        ttsTexto.clear(); ttsFrases.clear(); ttsComNome = false;
         ttsPendentes.set(0);
         synchronized (ttsMonitor) { ttsMonitor.notifyAll(); }
         if (palavra != null) palavra.parar();
@@ -2221,6 +2254,7 @@ public class JarvisService extends Service {
         if (falaCortada()) return;  // ele cortou: o resto desta resposta não é falado
         String id = "c" + ttsSeq.incrementAndGet();
         ttsTexto.put(id, texto);
+        ttsFrases.put(id, texto);
         Bundle p = new Bundle();
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC);
         ttsPendentes.incrementAndGet();

@@ -35,7 +35,9 @@ public final class Identidade {
     public static boolean escolher(String modo) {
         Context c = Armazem.contexto();
         if (c == null || !(SAFIRA.equals(modo) || JARVIS.equals(modo))) return false;
-        return prefs(c).edit().putString("modo", modo).commit();
+        boolean ok = prefs(c).edit().putString("modo", modo).commit();
+        RostoSafira.avisar();  // o rosto é da Safira: o Jarvis original volta ao orbe
+        return ok;
     }
 
     /** Na primeira abertura depois desta versão: instalação nova vai para o Jarvis original, quem já tinha a Safira fica nela.

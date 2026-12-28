@@ -118,3 +118,9 @@ Escuta da palavra ainda aberta: E5 (lock do `calibrar`), E7 (nome e pedido na me
 - [ ] V3 (Jorge) Medir no celular: o diagnóstico "resposta: N frases, chegou em X s" mostra o tempo até a 1ª frase; comparar antes/depois do V2.
 - Já eram rápidos: streaming por frase, 1ª frase cortada na pausa, histórico lido pelo fim, TTS em fila.
 - Decisão do Jorge: silêncio de fim da fala 1,3 s (2,3 s se incompleta) é o maior tempo fixo; baixar deixa mais ágil mas corta quem pensa.
+
+## 8. Rosto anime da Safira (2026-12-28)
+- [x] Rosto 2D original em vetores (`Rosto.java`) no lugar do orbe, com o mesmo tamanho e os mesmos sinais de estado em volta (anéis ouvindo/falando, arco âmbar pensando, verde executando, dormindo pausado). Pisca, respira, olha em volta, inclina a cabeça; a boca segue as letras da palavra que o TTS fala (`onRangeStart`), com sílabas inventadas se o motor não avisar; expressão pelo afeto e pela marca da última resposta (corações nos olhos apaixonada, sobrancelha franzida brava).
+- [x] Cartão "Rosto da Safira" (desligado por padrão): chave, prévia animada com os estados, "Perguntar para ela", ajuste à mão (cabelo, pontas, penteado, franja, olhos, pele, roupa, acessórios). Só com a Safira; o Jarvis original fica com o orbe.
+- [x] Ela mesma escolhe: "Safira, como você se imagina?" / "muda seu cabelo para ruivo" (`RostoSafira.atenderPedido`) pergunta a ela com a personalidade e a resposta vira o rosto (`Aparencia.daResposta`). Com o rosto ligado, o sistema da conversa diz como ela se desenhou.
+- [ ] (Jorge) Ligar o cartão, tocar em "Perguntar para ela" e ver se gosta; medir bateria com o rosto ligado.
