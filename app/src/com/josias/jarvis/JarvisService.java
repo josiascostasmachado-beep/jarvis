@@ -583,6 +583,8 @@ public class JarvisService extends Service {
     void aplicarRosto() {
         ui.post(() -> {
             if (raiz == null) return;
+            Log.i(TAG, "rosto: cartão " + (com.josias.jarvis.cerebro.RostoSafira.ligado() ? "ligado" : "desligado")
+                    + ", " + (Identidade.safira() ? "Safira" : "Jarvis original"));
             if (com.josias.jarvis.cerebro.RostoSafira.aparece()) {
                 raiz.setRosto(com.josias.jarvis.cerebro.RostoSafira.aparencia());
                 raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto());

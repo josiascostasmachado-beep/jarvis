@@ -195,7 +195,7 @@ conferir_rosto() {
   gravar_pref rosto '    <boolean name="ligado" value="true" />
     <boolean name="perguntou" value="true" />'
   gravar_pref identidade '    <string name="modo">safira</string>'
-  "$ADB" shell am start -W -n $PKG/.ConfiguracaoActivity --es cartao "Rosto da Safira" >/dev/null
+  "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Rosto da Safira'" >/dev/null
   sleep 4
   "$ADB" exec-out screencap -p > "$OUT/rosto_1_cartao.png" || true
   if tem_na_tela 'Falando'; then
@@ -215,7 +215,8 @@ conferir_rosto() {
   sleep 4
   "$ADB" exec-out screencap -p > "$OUT/rosto_5_bolha.png" || true
   "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::a bolha com o rosto fechou o Jarvis"; exit 1; }
-  "$ADB" logcat -d | grep -E "JarvisService|bolha|Rosto" | tail -15 || true
+  "$ADB" logcat -d | grep -E "rosto:|bolha vis" | tail -8 || true
+  "$ADB" shell cat /data/data/$PKG/shared_prefs/rosto.xml /data/data/$PKG/shared_prefs/identidade.xml || true
   echo "OK: a bolha com o rosto não fechou o Jarvis"
   # prints no log, menores (o artefato nem sempre sobe)
   python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
