@@ -99,9 +99,34 @@ public class BolhaView extends View {
     public void setEstado(String nome) {
         estado = nome;
         t0 = SystemClock.uptimeMillis();
+        if (rosto != null) rosto.setEstado(nome, t0);
         invalidate();
         reiniciarLoop();
     }
+
+    // ---- rosto anime da Safira no lugar do orbe (cartão "Rosto da Safira"; desligado: o orbe de sempre)
+    private Rosto rosto;
+
+    /** null volta ao orbe. */
+    public void setRosto(com.josias.jarvis.cerebro.Aparencia a) {
+        if (a == null) rosto = null;
+        else {
+            if (rosto == null) { rosto = new Rosto(); rosto.setEstado(estado, SystemClock.uptimeMillis()); }
+            rosto.setAparencia(a);
+        }
+        invalidate();
+        reiniciarLoop();
+    }
+
+    public boolean temRosto() { return rosto != null; }
+
+    public void setAfeto(int afeto) { if (rosto != null) rosto.setAfeto(afeto); }
+
+    /** A reação da última resposta dela ([afeto:N]). */
+    public void reagir(int marca) { if (rosto != null) { rosto.reagir(marca, SystemClock.uptimeMillis()); reiniciarLoop(); } }
+
+    /** A palavra que o TTS está falando agora: a boca do rosto acompanha. */
+    public void falarPalavra(String palavra) { if (rosto != null) rosto.falarPalavra(palavra, SystemClock.uptimeMillis()); }
 
     /** Modo grande (home) ou pequeno (app), com a mesma transição curta da janela. */
     public void setModo(boolean home, boolean animar) {
@@ -125,6 +150,12 @@ public class BolhaView extends View {
     };
 
     private int intervaloQuadro() {
+        if (rosto != null) {
+            int r = rosto.proximoQuadroMs(SystemClock.uptimeMillis());
+            if ("ouvindo".equals(estado) || "falando".equals(estado)) r = Math.min(r, FPS_ATIVO_MS);  // os anéis em volta
+            if ("pensando".equals(estado)) r = Math.min(r, FPS_PENSANDO_MS);
+            return r;
+        }
         return "espera".equals(estado) ? FPS_ESPERA_MS : "pensando".equals(estado) ? FPS_PENSANDO_MS : FPS_ATIVO_MS;
     }
 
@@ -143,7 +174,7 @@ public class BolhaView extends View {
         if (animK != null) animK.cancel();
     }
 
-    private boolean estatico() { return "executando".equals(estado) || "pausado".equals(estado) || "semPython".equals(estado); }
+    private boolean estatico() { return rosto == null && ("executando".equals(estado) || "pausado".equals(estado) || "semPython".equals(estado)); }
 
     private static float easeInOut(float p) { return 0.5f - 0.5f * (float) Math.cos(Math.PI * p); }
     private static float easeOut(float p) { float q = 1 - p; return 1 - q * q; }
@@ -179,6 +210,7 @@ public class BolhaView extends View {
         c.scale(dens * s, dens * s);   // a partir daqui tudo em dp, escalado como o .scale do CSS
 
         bmp(c, sombra, sombraMeia, 1f, 1f);
+        if (rosto != null) { desenharRosto(c, dt); c.restore(); etiqueta(c, cx, cy); return; }
         c.drawCircle(0, 0, 32f, pCorpo);
         pLinha.setStyle(Paint.Style.STROKE);
         pLinha.setStrokeWidth(1f);
@@ -236,7 +268,40 @@ public class BolhaView extends View {
         pLinha.setAlpha(Math.round(255 * opac));
         c.drawCircle(0, 0, 10f * esc, pLinha);
         c.restore();
+        etiqueta(c, cx, cy);
+    }
 
+    /** O rosto no lugar do orbe (mesmo tamanho, 64 dp), com os sinais do estado em volta: anéis ouvindo e falando,
+     *  arco âmbar pensando, contorno verde executando, cinza pausado. */
+    private void desenharRosto(Canvas c, long dt) {
+        int cor = CIAN; float alfa = 0.55f;
+        switch (estado) {
+            case "ouvindo":
+                anel(c, (dt % 1600) / 1600f);
+                if (dt >= 800) anel(c, ((dt - 800) % 1600) / 1600f);
+                alfa = 0.9f;
+                break;
+            case "falando": anel(c, (dt % 1200) / 1200f); alfa = 0.8f; break;
+            case "pensando": cor = AMBAR; alfa = 0.35f; break;
+            case "executando": cor = VERDE; alfa = 0.85f; break;
+            case "pausado": case "semPython": cor = 0xFF7A8794; alfa = 0.6f; break;
+            default:
+        }
+        rosto.desenhar(c, 31.2f, SystemClock.uptimeMillis());
+        pLinha.setStyle(Paint.Style.STROKE);
+        pLinha.setStrokeWidth(1.6f);
+        pLinha.setColor(cor);
+        pLinha.setAlpha(Math.round(255 * alfa));
+        c.drawCircle(0, 0, 31.6f, pLinha);
+        if ("pensando".equals(estado)) {
+            pLinha.setStrokeWidth(2.2f);
+            pLinha.setColor(AMBAR);
+            rf.set(-31.6f, -31.6f, 31.6f, 31.6f);
+            c.drawArc(rf, 225 + 360f * (dt % 1200) / 1200f, 110, false, pLinha);
+        }
+    }
+
+    private void etiqueta(Canvas c, float cx, float cy) {
         // etiqueta (fora da escala do orbe): 11 -> 13 px, 40 -> 98 dp abaixo do centro
         String t = rotulo();
         float tam = (11 + 2 * k) * dens;

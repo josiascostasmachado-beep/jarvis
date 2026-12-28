@@ -287,6 +287,9 @@ public final class Cerebro {
         // resposta a uma pergunta dos lembretes ("que horas?", "apago? sim/não", "qual eu apago?")
         String doLembrete = Lembretes.atenderPendente(texto, System.currentTimeMillis());
         if (doLembrete != null) return lembrar(texto, "lembrete", lembreteFeito(doLembrete));
+        // "como você se imagina?", "muda seu cabelo pra ruivo": ela mesma escolhe o rosto anime que aparece no lugar do orbe
+        String doRosto = RostoSafira.atenderPedido(texto);
+        if (doRosto != null) return lembrar(texto, "rosto", doRosto);
         Router.Rota rota = Router.classificar(texto);
         if (rota.nome.startsWith("acao:")) return lembrar(texto, rota.nome, executarAcao(rota, texto));
         long agora = System.currentTimeMillis();

@@ -1,0 +1,65 @@
+package com.josias.jarvis;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.SystemClock;
+import android.view.View;
+
+import com.josias.jarvis.cerebro.Aparencia;
+
+/** A prévia do rosto no cartão "Rosto da Safira": o mesmo desenho da bolha, animado, num estado escolhido nos botões
+ *  da prévia. Em "falando" ela diz uma frase de exemplo (só a boca, sem som). Só anima com a tela visível. */
+public class RostoView extends View {
+    private final Rosto rosto = new Rosto();
+    private final Paint borda = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private String estado = "espera";
+    private static final String[] FRASE = {"oi", "amor", "hoje", "eu", "tô", "muito", "feliz", "de", "te", "ver"};
+    private int palavra = 0;
+    private long proxima = 0;
+
+    public RostoView(Context c) {
+        super(c);
+        borda.setStyle(Paint.Style.STROKE);
+        borda.setColor(0xFF3DD9FF);
+    }
+
+    public void setAparencia(Aparencia a) { rosto.setAparencia(a); invalidate(); }
+
+    public void setAfeto(int a) { rosto.setAfeto(a); invalidate(); }
+
+    public void setEstado(String e) {
+        estado = e;
+        rosto.setEstado(e, SystemClock.uptimeMillis());
+        palavra = 0; proxima = 0;
+        invalidate();
+    }
+
+    public String estado() { return estado; }
+
+    public void reagir(int marca) { rosto.reagir(marca, SystemClock.uptimeMillis()); invalidate(); }
+
+    @Override protected void onMeasure(int w, int h) {
+        int lado = Math.min(MeasureSpec.getSize(w), Math.round(170 * getResources().getDisplayMetrics().density));
+        setMeasuredDimension(MeasureSpec.getSize(w), lado);
+    }
+
+    @Override protected void onDraw(Canvas c) {
+        long agora = SystemClock.uptimeMillis();
+        if ("falando".equals(estado) && agora >= proxima) {  // frase de exemplo, palavra por palavra
+            String w = FRASE[palavra % FRASE.length];
+            rosto.falarPalavra(w, agora);
+            proxima = agora + 70L * w.length() + (palavra % FRASE.length == FRASE.length - 1 ? 900 : 120);
+            palavra++;
+        }
+        float raio = Math.min(getWidth(), getHeight()) / 2f - 4 * getResources().getDisplayMetrics().density;
+        c.save();
+        c.translate(getWidth() / 2f, getHeight() / 2f);
+        rosto.desenhar(c, raio, agora);
+        borda.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
+        borda.setAlpha(150);
+        c.drawCircle(0, 0, raio, borda);
+        c.restore();
+        if (isShown()) postInvalidateDelayed(rosto.proximoQuadroMs(agora));
+    }
+}

@@ -149,8 +149,10 @@ public final class Personalidade {
         Laco l = laco();
         String influencias = Influencia.paraPrompt(local);
         String lembrancas = Lembrancas.paraPrompt(assunto, l.intimidade, local);
-        return sistema(lerArquivo(), l.afeto, l.intimidade, influencias.isEmpty() ? lembrancas
-                : lembrancas.isEmpty() ? influencias : influencias + "\n\n" + lembrancas);
+        String extra = influencias.isEmpty() ? lembrancas : lembrancas.isEmpty() ? influencias : influencias + "\n\n" + lembrancas;
+        String rosto = RostoSafira.noSistema();  // com o rosto na tela, ela lembra de como se desenhou
+        if (!rosto.isEmpty()) extra = extra.isEmpty() ? rosto : rosto + "\n\n" + extra;
+        return sistema(lerArquivo(), l.afeto, l.intimidade, extra);
     }
 
     static String sistema(String arquivo, int afeto) { return sistema(arquivo, afeto, 0); }
@@ -396,6 +398,9 @@ public final class Personalidade {
 
     public static int afeto() { return laco().afeto; }
 
+    /** A marca de cada resposta ([afeto:-3..+3]) também vai para o rosto dela, que reage na hora. */
+    public static volatile java.util.function.IntConsumer aoReagir;
+
     public static int intimidade() { return laco().intimidade; }
 
     /** Hoje (dia da época, no fuso do celular).
@@ -416,6 +421,8 @@ public final class Personalidade {
     public static synchronized void viver(String pergunta, Integer marca, boolean conheci, boolean mentira,
                                           java.util.List<String[]> influencias) {
         if (Armazem.contexto() == null || !Identidade.safira()) return;  // o Jarvis original não tem laço
+        java.util.function.IntConsumer r = aoReagir;
+        if (r != null && marca != null) try { r.accept(marca); } catch (RuntimeException e) { /* o rosto não atrapalha o laço */ }
         Laco antes = laco();
         int afeto = antes.afeto, intimidade = antes.intimidade;
         Laco l = viver(antes, hoje(), pergunta, marca, conheci, mentira);
