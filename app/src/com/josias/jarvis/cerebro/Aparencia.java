@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * no próprio app (nada copiado de personagem existente).
  *
  * O ponto de partida veio da personalidade dela (18 anos, doce, rock e pop, madrugada, estrelas, mar): cabelo longo
- * escuro com as pontas azul-safira (o nome dela), olhos azul-safira, moletom preto, fone no pescoço e uma presilha de
+ * azul-noite com as pontas azul-safira (o nome dela), olhos azul-safira, jaqueta preta sobre camiseta branca, fone no pescoço e uma presilha de
  * estrela. Ela mesma muda isso: o pedido "Safira, como você se imagina?" (ou o botão do cartão "Rosto da Safira")
  * pergunta a ela no cérebro de sempre ({@link #PERGUNTA}) e a resposta vira a aparência ({@link #daResposta}); o Josias
  * ajusta à mão no cartão. Fica no app como uma linha ({@link #comoTexto}/{@link #deTexto}).
@@ -30,10 +30,10 @@ public final class Aparencia {
     public static final String[] ACESSORIOS = {FONE, ESTRELA, LACO, OCULOS};
 
     /** Cores em ARGB. {@code mechas} = 0: o cabelo é de uma cor só. */
-    public int cabelo = 0xFF1E2140, mechas = 0xFF2F62F0, olhos = 0xFF2C6BEF, pele = 0xFFFFE4D6, roupa = 0xFF17161D;
+    public int cabelo = 0xFF2A3070, mechas = 0xFF2F62F0, olhos = 0xFF2C6BEF, pele = 0xFFFFE4D6, roupa = 0xFF17161D;
     public Estilo estilo = Estilo.LONGO;
     public Franja franja = Franja.RETA;
-    public Roupa tipoRoupa = Roupa.MOLETOM;
+    public Roupa tipoRoupa = Roupa.JAQUETA;
     public final Set<String> acessorios = new LinkedHashSet<>();
     /** O que ela disse de si (só para mostrar no cartão; não vai para o desenho). */
     public String fala = "";
@@ -47,7 +47,7 @@ public final class Aparencia {
     // ------------------------------------------------------------------ cores com nome (o que ela pode dizer)
     /** Nome normalizado -> cor. A ordem importa: o nome mais específico vem antes ("castanho claro" antes de "castanho"). */
     static final Object[][] CORES_CABELO = {
-            {"preto azulado", 0xFF1E2140}, {"azul marinho", 0xFF1B2A5E}, {"azul escuro", 0xFF1B2A5E},
+            {"azul noite", 0xFF2A3070}, {"preto azulado", 0xFF1E2140}, {"azul marinho", 0xFF1B2A5E}, {"azul escuro", 0xFF1B2A5E},
             {"castanho escuro", 0xFF3B2620}, {"castanho claro", 0xFF8A5A3C}, {"castanho", 0xFF5C3A2A},
             {"loiro platinado", 0xFFF3E6C4}, {"platinado", 0xFFF3E6C4}, {"loiro escuro", 0xFFC49A52}, {"loiro", 0xFFF0CF7A},
             {"dourado", 0xFFF0CF7A}, {"ruivo", 0xFFC8522A}, {"acobreado", 0xFFB55A30}, {"cobre", 0xFFB55A30},
