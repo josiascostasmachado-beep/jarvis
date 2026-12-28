@@ -206,7 +206,7 @@ final class Gestos {
             case "timida":
                 e = seg(p, 0.2f, 0.3f);
                 aceno += 4f * e * f; incl -= lado * 5f * e * f; gx = -0.55f * lado; gy = 0.45f; olharPeso = e; rubor = 0.7f * e;
-                olho = 0.25f * e;
+
                 break;
             case "surpresa":
                 e = seg(p, 0.08f, 0.45f);
@@ -230,11 +230,11 @@ final class Gestos {
                 break;
             case "suspirar":
                 e = seg(p, 0.3f, 0.4f);
-                aceno += (float) Math.sin(p * Math.PI * 2) * -2.5f * f; olho = 0.5f * e; incl += lado * 1.5f * e;
+                aceno += (float) Math.sin(p * Math.PI * 2) * -2.5f * f; incl += lado * 1.5f * e;
                 break;
             case "revirar":
                 e = seg(p, 0.15f, 0.3f);
-                gx = (float) Math.cos(p * Math.PI) * 0.55f * lado; gy = -0.85f; olharPeso = e; olho = 0.3f * e; incl += lado * 3f * e * f;
+                gx = (float) Math.cos(p * Math.PI) * 0.55f * lado; gy = -0.85f; olharPeso = e; incl += lado * 3f * e * f;
                 break;
             case "cabelo":
                 e = seg(p, 0.15f, 0.5f);
