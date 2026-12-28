@@ -83,7 +83,8 @@ public final class RostoSafira {
     static final String GESTOS = "Seu rosto se mexe do seu jeito: quando der vontade, no meio ou no fim da fala, escreva "
             + "[gesto:nome] (não é falado) com um destes: rir, sorrir, piscadinha, timida, surpresa, inclinar, assentir, negar, "
             + "pensar, suspirar, revirar, cabelo (jogar o cabelo). Escolha pelo que você sente na hora; não precisa usar sempre, "
-            + "nem repetir o mesmo.";
+            + "nem repetir o mesmo. Escreva sempre assim, com colchetes; nunca descreva a ação na fala (*ri*, (risos), emoji): "
+            + "o gesto aparece no seu rosto, não na sua voz.";
 
     /** Cabelo da ilustração: "azul" (padrão) ou "rosa". */
     public static String variante() {

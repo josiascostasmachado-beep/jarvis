@@ -30,7 +30,7 @@ final class RostoArte {
     private static final String[] NOMES = {"base", "pisca", "feliz", "boca_o", "boca_a"};
     private static final int BASE = 0, PISCA = 1, FELIZ = 2, BOCA_O = 3, BOCA_A = 4;
     /** Onde cada recorte entra na base (px da arte). */
-    private static final float[][] POS = {{0, 0}, {124.55f, 195.45f}, {124.55f, 195.45f}, {223.64f, 311.82f}, {223.64f, 311.82f}};
+    private static final float[][] POS = {{0, 0}, {130.0f, 199.09f}, {130.0f, 199.09f}, {220.91f, 310.0f}, {220.91f, 310.0f}};
     /** Bochechas (para o rubor), px da arte. */
     private static final float[][] BOCHECHA = {{206, 300}, {392, 300}};
 
@@ -237,7 +237,9 @@ final class RostoArte {
         }
 
         // olhos e boca em dissolvência curta (sem degrau entre um quadro e outro)
-        float aP = ss(0.08f, 0.92f, olho), aW = ss(0.05f, 0.9f, piscadinha);
+        // piscar como no anime: quase em degrau (aberto, um quadro no meio, fechado), sem dissolver devagar, senão os dois
+        // olhos (aberto e fechado) aparecem juntos e parece um tranco
+        float aP = ss(0.3f, 0.62f, olho), aW = ss(0.3f, 0.62f, piscadinha);
         if (aW > aP + 0.01f) {  // piscadinha: um olho só (o recorte dos olhos fechados cortado no meio do rosto)
             camada(c, PISCA, aP);
             deformar(300, 330);

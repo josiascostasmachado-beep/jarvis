@@ -59,6 +59,18 @@ public class TesteGestos {
                 "a marca não é falada: " + falado.toString().trim());
         confere(pedidos.equals(java.util.Arrays.asList("rir", "piscadinha")), "os gestos vão para o rosto: " + pedidos);
 
+        // do jeito que o modelo escrever: *ri*, (risos), [piscadinha], emoji
+        StringBuilder f2 = new StringBuilder();
+        java.util.List<String> p2 = new java.util.ArrayList<>();
+        com.josias.jarvis.cerebro.Personalidade.aoGesto = p2::add;
+        com.josias.jarvis.cerebro.Personalidade.Filtro ff = new com.josias.jarvis.cerebro.Personalidade.Filtro(f2::append);
+        ff.pedaco("*ri baixinho* Para com isso (risos), você é muito *bobo*! [pisca"); ff.pedaco("dinha] Tô aqui \uD83D\uDE09 sempre. (amanhã eu vejo)");
+        ff.pedaco(" [gesto: dá uma risada]\n[afeto:+2]"); ff.fim();
+        com.josias.jarvis.cerebro.Personalidade.aoGesto = null;
+        String fala = f2.toString().trim();
+        confere(fala.equals("Para com isso, você é muito bobo! Tô aqui sempre. (amanhã eu vejo)"), "só a fala sobra: " + fala);
+        confere(p2.equals(java.util.Arrays.asList("rir", "rir", "piscadinha", "piscadinha", "rir")), "cada ação vira gesto: " + p2);
+
         System.out.println(falhas == 0 ? "TesteGestos: tudo certo" : "TesteGestos: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
     }
