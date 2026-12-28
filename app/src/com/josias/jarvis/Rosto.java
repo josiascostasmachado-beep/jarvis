@@ -96,19 +96,22 @@ public final class Rosto {
         float sono = fechada;
         float piscada = sono > 0.5f ? 0 : piscar(agora);
         float resp = (float) Math.sin(agora / (sono > 0.5f ? 5200.0 : 4000.0) * 2 * Math.PI);
-        contarQuadro(agora);
+        long t0 = System.nanoTime();
         arte.desenhar(c, raio, pxPorUnidade, Math.max(piscada, sono), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
                 Math.max(0, Math.min(1, rubor)), agora);
+        fpsNanos += System.nanoTime() - t0;
+        contarQuadro(agora);
     }
 
-    private long fpsDesde = -1; private int fpsQuadros = 0;
+    private long fpsDesde = -1, fpsNanos = 0; private int fpsQuadros = 0;
     /** Quantos quadros por segundo a arte está saindo (vai para o log a cada 10 s; o teste do emulador lê). */
     private void contarQuadro(long agora) {
-        if (fpsDesde < 0 || agora - fpsDesde > 20_000) { fpsDesde = agora; fpsQuadros = 0; return; }
+        if (fpsDesde < 0 || agora - fpsDesde > 20_000) { fpsDesde = agora; fpsQuadros = 0; fpsNanos = 0; return; }
         fpsQuadros++;
         if (agora - fpsDesde >= 10_000) {
-            android.util.Log.i("Jarvis", "rosto: " + Math.round(fpsQuadros * 1000f / (agora - fpsDesde)) + " fps (" + estado + ")");
-            fpsDesde = agora; fpsQuadros = 0;
+            android.util.Log.i("Jarvis", "rosto: " + Math.round(fpsQuadros * 1000f / (agora - fpsDesde)) + " fps (" + estado + "), "
+                    + String.format(java.util.Locale.ROOT, "%.2f", fpsNanos / 1e6 / Math.max(1, fpsQuadros)) + " ms por quadro no desenho");
+            fpsDesde = agora; fpsQuadros = 0; fpsNanos = 0;
         }
     }
 

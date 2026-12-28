@@ -192,16 +192,19 @@ PY4
 # diferença entre quadros vizinhos (saltos aparecem como números bem maiores que os outros)
 gravar_video_rosto() {
   "$ADB" shell screenrecord --time-limit 3 --size 540x1200 /sdcard/rosto.mp4 >/dev/null 2>&1 || { echo "::warning::screenrecord falhou"; return 0; }
-  "$ADB" pull /sdcard/rosto.mp4 "$OUT/rosto.mp4" >/dev/null 2>&1 || return 0
+  "$ADB" pull /sdcard/rosto.mp4 "$OUT/rosto.mp4" >/dev/null 2>&1 || { echo "::warning::sem o vídeo do rosto"; return 0; }
+  echo "rosto: vídeo de $(stat -c %s "$OUT/rosto.mp4" 2>/dev/null) bytes"
   command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
   command -v ffmpeg >/dev/null || { echo "::warning::sem ffmpeg para o vídeo do rosto"; return 0; }
   python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
   rm -rf "$OUT/qv"; mkdir -p "$OUT/qv"
-  ffmpeg -loglevel error -i "$OUT/rosto.mp4" -vf "fps=20,crop=220:220:160:290" "$OUT/qv/q%03d.png" || return 0
+  ffmpeg -loglevel error -i "$OUT/rosto.mp4" -vf "fps=20,crop=220:220:160:290" "$OUT/qv/q%03d.png" || { echo "::warning::ffmpeg não leu o vídeo"; return 0; }
+  echo "rosto: $(ls "$OUT/qv" | wc -l) quadros extraídos"
   python3 -I - "$OUT/qv" "$OUT/rosto_6_video.png" <<'PY6' || true
 import glob, sys
 from PIL import Image, ImageChops, ImageStat
-fs = sorted(glob.glob(sys.argv[1] + "/q*.png"))[6:30]
+fs = sorted(glob.glob(sys.argv[1] + "/q*.png"))
+fs = fs[6:30] if len(fs) > 30 else fs[:24]
 if not fs: sys.exit(0)
 ims = [Image.open(f).convert("RGB") for f in fs]
 dif = [round(sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3, 2) for a, b in zip(ims, ims[1:])]
