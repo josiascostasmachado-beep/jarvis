@@ -27,7 +27,7 @@ public class TesteAparencia {
         confere(x.acessorios.contains(Aparencia.FONE) && x.acessorios.contains(Aparencia.OCULOS) && !x.acessorios.contains(Aparencia.ESTRELA),
                 "acessórios trocados: fone e óculos");
         confere(x.fala.startsWith("Me vejo ruiva") && !x.fala.contains("[afeto"), "a frase dela, sem a marca: " + x.fala);
-        confere(p.cabelo == 0xFF1E2140, "a base não muda (cópia)");
+        confere(p.cabelo == 0xFF2A3070, "a base não muda (cópia)");
 
         // campos na mesma linha, separados por | ; maria-chiquinha; hex
         Aparencia y = Aparencia.daResposta("cabelo: loira | mechas: rosa | estilo: maria-chiquinha | olhos: #8A4FE0", p);

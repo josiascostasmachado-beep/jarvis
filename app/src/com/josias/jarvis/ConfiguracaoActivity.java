@@ -304,7 +304,7 @@ public class ConfiguracaoActivity extends Activity {
     private LinearLayout editorRosto;
     private com.josias.jarvis.cerebro.Aparencia rostoAtual;
 
-    private static final Object[][] OP_CABELO = {{"preto azulado", 0xFF1E2140}, {"preto", 0xFF1A1A22}, {"castanho", 0xFF5C3A2A},
+    private static final Object[][] OP_CABELO = {{"azul noite", 0xFF2A3070}, {"preto azulado", 0xFF1E2140}, {"preto", 0xFF1A1A22}, {"castanho", 0xFF5C3A2A},
             {"castanho claro", 0xFF8A5A3C}, {"loiro", 0xFFF0CF7A}, {"platinado", 0xFFF3E6C4}, {"ruivo", 0xFFC8522A}, {"vermelho", 0xFFC0263A},
             {"rosa", 0xFFF27FB2}, {"roxo", 0xFF6A3FB5}, {"azul", 0xFF2F62F0}, {"branco", 0xFFF2F2F5}};
     private static final Object[][] OP_MECHAS = {{"nenhuma", 0}, {"azul safira", 0xFF2F62F0}, {"azul claro", 0xFF7DB8F0}, {"rosa", 0xFFF27FB2},

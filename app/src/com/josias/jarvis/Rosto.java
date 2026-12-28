@@ -11,11 +11,16 @@ import android.graphics.Shader;
 
 import com.josias.jarvis.cerebro.Aparencia;
 
+import java.util.ArrayList;
 import java.util.Random;
 
 /**
  * O rosto anime da Safira, desenhado em vetores (Canvas) no lugar do orbe: desenho original, sem imagem e sem
  * copiar personagem nenhum. A aparência vem de {@link Aparencia} (ela mesma escolhe).
+ *
+ * Retrato de busto em estilo de anime clássico (cel-shading): traço fino, cabelo em mechas com uma cor de sombra e um
+ * brilho, olhos com pálpebra grossa, íris em degradê e dois pontos de luz, sombra do queixo no pescoço, roupa com
+ * dobras. Tudo em formas chapadas (base, sombra, luz) com contorno, como célula de animação.
  *
  * Vivo: pisca (às vezes duas vezes), respira, olha em volta, inclina a cabeça, mexe a boca quando fala (as letras da
  * palavra que o TTS está falando viram formatos de boca: {@link #falarPalavra}) e muda de expressão com o que sente
@@ -29,12 +34,11 @@ import java.util.Random;
  */
 public final class Rosto {
     static final float R = 50f;
-    /** Enquadramento: quanto o retrato aproxima e desce dentro do círculo. */
-    static final float ZOOM = 1.17f, DESCE = 2.5f;
 
     // ------------------------------------------------------------------ aparência e cores
     private Aparencia ap = Aparencia.padrao();
-    private int cPele, cPeleSombra, cPeleLinha, cCabelo, cCabeloEsc, cCabeloClaro, cPontas, cCilio, cRoupa, cRoupaEsc, cRoupaClara, cLabio, cAcento;
+    private int cPele, cPeleSombra, cPeleSombra2, cPeleLinha, cCabelo, cCabeloSombra, cCabeloFundo, cCabeloLinha, cCabeloClaro, cPontas,
+            cCilio, cRoupa, cRoupaSombra, cRoupaClara, cRoupaLinha, cLabio, cAcento, cCamiseta, cCamisetaSombra;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG);  // linhas
@@ -42,11 +46,14 @@ public final class Rosto {
     private final RectF rf = new RectF();
 
     // formas fixas (por aparência)
-    private final Path circulo = new Path(), cabeloAtras = new Path(), rabos = new Path(), corpo = new Path(), golaAtras = new Path(),
-            pescoco = new Path(), face = new Path(), franja = new Path(), topoCabeca = new Path(), contornoTopo = new Path(), mechas = new Path(), fiosFranja = new Path(),
-            brilhoCabelo = new Path(), fiosAtras = new Path(), detalhesRoupa = new Path(), estampa = new Path();
-    private final java.util.ArrayList<Path> mechasFranja = new java.util.ArrayList<>(), bordasFranja = new java.util.ArrayList<>();
-    private Shader shBranco, shIris, shRuborE, shRuborD, shBordaFranja, shFundo, shCabelo, shCabeloAtras, shRoupa, shPescoco, shCabeloRabo;
+    private final Path circulo = new Path(), cabeloAtras = new Path(), cabeloAtrasSombra = new Path(), rabos = new Path(), rabosSombra = new Path(),
+            corpo = new Path(), corpoSombra = new Path(), corpoLuz = new Path(), dobras = new Path(), camiseta = new Path(), camisetaSombra = new Path(),
+            golaAtras = new Path(), pescoco = new Path(), sombraQueixo = new Path(), clavicula = new Path(), orelhas = new Path(),
+            face = new Path(), contornoFace = new Path(), topoCabeca = new Path(), contornoTopo = new Path(), topoSombra = new Path(),
+            mechasLado = new Path(), mechasLadoSombra = new Path(), brilhoCabelo = new Path(), fiosTopo = new Path(), estampa = new Path();
+    private final ArrayList<Path> mechasFranja = new ArrayList<>(), bordasFranja = new ArrayList<>(), sombrasFranja = new ArrayList<>();
+    private final ArrayList<Mecha> fiosAtras = new ArrayList<>(), fiosLado = new ArrayList<>();
+    private Shader shFranja, shTopo, shFundo, shCabeloAtras, shPescoco, shBranco, shIris, shRuborE, shRuborD;
     // formas por quadro
     private final Path olho = new Path(), cilio = new Path(), tmp = new Path(), boca = new Path();
 
@@ -108,182 +115,271 @@ public final class Rosto {
     static int alfa(int c, float a) { return (c & 0xFFFFFF) | (Math.round(255 * Math.max(0, Math.min(1, a))) << 24); }
     static float luz(int c) { return (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f; }
 
+    /** Sombra de cel: mais escura e puxada para o frio (como tinta de célula), sem virar preto. */
+    static int sombra(int c, float f) { return mix(escuro(c, f), 0xFF2A2350, f * 0.35f); }
+
     public void setAparencia(Aparencia a) {
         ap = a == null ? Aparencia.padrao() : a;
         cPele = ap.pele;
-        cPeleSombra = mix(cPele, 0xFFC8746A, 0.30f);
-        cPeleLinha = mix(cPele, 0xFF6E2E2A, 0.55f);
+        cPeleSombra = mix(cPele, 0xFFD27C78, 0.34f);
+        cPeleSombra2 = mix(cPele, 0xFFA85A62, 0.42f);
+        cPeleLinha = mix(cPele, 0xFF5A1E22, 0.62f);
         cCabelo = ap.cabelo;
         float l = luz(cCabelo);
-        cCabeloEsc = escuro(cCabelo, l > 0.6f ? 0.30f : 0.45f);
-        cCabeloClaro = l < 0.2f ? mix(cCabelo, 0xFF8FA6FF, 0.35f) : claro(cCabelo, 0.38f);
+        cCabeloSombra = sombra(cCabelo, l > 0.6f ? 0.28f : 0.42f);
+        cCabeloFundo = sombra(cCabelo, l > 0.6f ? 0.42f : 0.5f);
+        cCabeloLinha = mix(sombra(cCabelo, 0.62f), 0xFF120A18, 0.35f);
+        cCabeloClaro = l < 0.25f ? mix(cCabelo, 0xFFA8B8FF, 0.42f) : claro(cCabelo, 0.45f);
         cPontas = ap.mechas != 0 ? ap.mechas : cCabelo;
-        cCilio = l < 0.5f ? mix(escuro(cCabelo, 0.55f), 0xFF140C14, 0.5f) : mix(escuro(cCabelo, 0.6f), 0xFF2A1A1A, 0.6f);
+        cCilio = l < 0.5f ? mix(escuro(cCabelo, 0.6f), 0xFF120A14, 0.55f) : mix(escuro(cCabelo, 0.55f), 0xFF2A1416, 0.6f);
         cRoupa = ap.roupa;
-        cRoupaEsc = escuro(cRoupa, luz(cRoupa) > 0.7f ? 0.18f : 0.40f);
-        cRoupaClara = claro(cRoupa, luz(cRoupa) < 0.15f ? 0.16f : 0.22f);
-        cLabio = mix(cPele, 0xFF9C3446, 0.62f);
+        float lr = luz(cRoupa);
+        cRoupaSombra = lr < 0.15f ? mix(cRoupa, 0xFF000000, 0.55f) : sombra(cRoupa, lr > 0.7f ? 0.2f : 0.38f);
+        cRoupaClara = lr < 0.15f ? mix(cRoupa, 0xFF8090B0, 0.24f) : claro(cRoupa, 0.3f);
+        cRoupaLinha = lr < 0.15f ? mix(cRoupa, 0xFF7C88A8, 0.32f) : sombra(cRoupa, 0.6f);  // roupa escura: traço claro, senão some
+        cCamiseta = 0xFFF2F1F6;
+        cCamisetaSombra = 0xFFB9BCD6;
+        cLabio = mix(cPele, 0xFFB0404E, 0.55f);
         cAcento = ap.mechas != 0 ? ap.mechas : ap.olhos;
         montar();
     }
 
     // ------------------------------------------------------------------ formas fixas
+    // medidas do retrato (busto): centro dos olhos, queixo, pescoço
+    static final float OLHO_X = 7.6f, OLHO_Y = -2.8f, L = 4.9f, BOCA_Y = 7.6f, PIVO_Y = 18f;
+
     private void montar() {
         circulo.reset(); circulo.addCircle(0, 0, R, Path.Direction.CW);
-        shFundo = new RadialGradient(0, -14, R * 1.15f, new int[]{0xFF1B3352, 0xFF0D1A2C, 0xFF060B14}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-        int topo = cCabelo, ponta = cPontas;
-        shCabelo = new LinearGradient(0, -44, 0, 8, new int[]{claro(topo, 0.04f), topo, mix(topo, ponta, 0.45f)}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-        shCabeloAtras = new LinearGradient(0, -30, 0, 52, new int[]{escuro(topo, 0.22f), escuro(mix(topo, ponta, 0.5f), 0.12f), ponta},
+        shFundo = new RadialGradient(0, -12, R * 1.1f, new int[]{0xFF1D3150, 0xFF0F1B2E, 0xFF070C16}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+        shCabeloAtras = new LinearGradient(0, -24, 0, 48, new int[]{cCabeloSombra, mix(cCabeloSombra, sombra(cPontas, 0.3f), 0.6f), sombra(cPontas, 0.22f)},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-        shCabeloRabo = new LinearGradient(0, -36, 0, 50, new int[]{topo, mix(topo, ponta, 0.5f), ponta}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-        shBranco = new LinearGradient(0, OLHO_Y - 6, 0, OLHO_Y + 6, new int[]{mix(0xFFFFFFFF, cPeleSombra, 0.35f), 0xFFFFFFFF}, new float[]{0.05f, 0.4f}, Shader.TileMode.CLAMP);
-        shIris = new LinearGradient(0, -6.6f, 0, 6.6f, new int[]{escuro(ap.olhos, 0.62f), ap.olhos, claro(ap.olhos, 0.42f)}, new float[]{0.05f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-        shRuborE = new RadialGradient(-15.2f, 12.2f, 5.2f, new int[]{alfa(0xFFFF6F86, 0.55f), alfa(0xFFFF6F86, 0)}, null, Shader.TileMode.CLAMP);
-        shRuborD = new RadialGradient(15.2f, 12.2f, 5.2f, new int[]{alfa(0xFFFF6F86, 0.55f), alfa(0xFFFF6F86, 0)}, null, Shader.TileMode.CLAMP);
-        int borda = escuro(cCabelo, 0.62f);
-        shBordaFranja = new LinearGradient(0, -25, 0, -13, new int[]{alfa(borda, 0), alfa(borda, 0.85f)}, null, Shader.TileMode.CLAMP);
-        shRoupa = new LinearGradient(-30, 30, 20, 62, new int[]{cRoupaClara, cRoupa, cRoupaEsc}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-        shPescoco = new LinearGradient(0, 17, 0, 33, new int[]{escuro(cPeleSombra, 0.08f), cPeleSombra, cPele}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        shFranja = new LinearGradient(0, -30, 0, -16, new int[]{mix(cCabelo, cCabeloClaro, 0.22f), cCabelo}, null, Shader.TileMode.CLAMP);
+        shTopo = new LinearGradient(0, -44, 0, -16, new int[]{mix(cCabelo, cCabeloClaro, 0.3f), mix(cCabelo, cCabeloClaro, 0.22f), cCabelo}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+        shPescoco = new LinearGradient(0, 8, 0, 22, new int[]{cPeleSombra, cPele}, new float[]{0.35f, 1f}, Shader.TileMode.CLAMP);
+        shBranco = new LinearGradient(0, OLHO_Y - 4.5f, 0, OLHO_Y + 2.5f, new int[]{mix(0xFFFFFFFF, cPeleSombra, 0.5f), 0xFFFFFFFF}, new float[]{0.1f, 0.55f}, Shader.TileMode.CLAMP);
+        shIris = new LinearGradient(0, -4.2f, 0, 4.2f, new int[]{sombra(ap.olhos, 0.62f), ap.olhos, claro(ap.olhos, 0.5f)}, new float[]{0.08f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+        shRuborE = new RadialGradient(-9.4f, 2.6f, 3.6f, new int[]{alfa(0xFFFF6F86, 0.6f), alfa(0xFFFF6F86, 0)}, null, Shader.TileMode.CLAMP);
+        shRuborD = new RadialGradient(9.4f, 2.6f, 3.6f, new int[]{alfa(0xFFFF6F86, 0.6f), alfa(0xFFFF6F86, 0)}, null, Shader.TileMode.CLAMP);
 
         montarCabeloAtras();
-        montarFiosAtras();
         montarCorpo();
 
+        // pescoço, sombra do queixo e clavícula
         pescoco.reset();
-        pescoco.moveTo(-6.6f, 14f); pescoco.cubicTo(-6.6f, 24f, -7.4f, 30f, -8.6f, 35f);
-        pescoco.lineTo(8.6f, 35f); pescoco.cubicTo(7.4f, 30f, 6.6f, 24f, 6.6f, 14f); pescoco.close();
+        pescoco.moveTo(-4.7f, 6f); pescoco.cubicTo(-4.7f, 13f, -5.2f, 18f, -6.6f, 22.5f);
+        pescoco.lineTo(6.6f, 22.5f); pescoco.cubicTo(5.2f, 18f, 4.7f, 13f, 4.7f, 6f); pescoco.close();
+        sombraQueixo.reset();
+        sombraQueixo.moveTo(-5.2f, 8f); sombraQueixo.cubicTo(-3.5f, 12.4f, -1.2f, 14.2f, 0f, 14.6f);
+        sombraQueixo.cubicTo(1.6f, 14.2f, 3.6f, 12.6f, 5.2f, 8f); sombraQueixo.lineTo(5.2f, 4f); sombraQueixo.lineTo(-5.2f, 4f); sombraQueixo.close();
+        clavicula.reset();
+        clavicula.moveTo(-2.4f, 24.2f); clavicula.quadTo(-6f, 23.1f, -10.5f, 24f);
+        clavicula.moveTo(2.4f, 24.2f); clavicula.quadTo(6f, 23.1f, 10.5f, 24f);
 
+        // rosto (estilo clássico: queixo definido, bochecha suave)
         face.reset();
-        face.moveTo(-23.2f, -20f);
-        face.cubicTo(-24.6f, -8f, -24.4f, 0f, -22.8f, 7f);
-        face.cubicTo(-20.8f, 14.5f, -11.5f, 23.2f, 0f, 25.4f);
-        face.cubicTo(11.5f, 23.2f, 20.8f, 14.5f, 22.8f, 7f);
-        face.cubicTo(24.4f, 0f, 24.6f, -8f, 23.2f, -20f);
-        face.cubicTo(19f, -32f, -19f, -32f, -23.2f, -20f);
+        face.moveTo(-15.2f, -16f);
+        face.cubicTo(-16.2f, -9f, -16.3f, -3f, -15.4f, 1.5f);
+        face.cubicTo(-14.4f, 6f, -9.5f, 10.6f, -4.2f, 12.6f);
+        face.quadTo(-1.6f, 13.6f, 0f, 13.7f);
+        face.quadTo(1.6f, 13.6f, 4.2f, 12.6f);
+        face.cubicTo(9.5f, 10.6f, 14.4f, 6f, 15.4f, 1.5f);
+        face.cubicTo(16.3f, -3f, 16.2f, -9f, 15.2f, -16f);
+        face.cubicTo(12f, -24f, -12f, -24f, -15.2f, -16f);
         face.close();
+        contornoFace.reset();  // só a linha do queixo e das bochechas (o resto fica sob o cabelo)
+        contornoFace.moveTo(-15.6f, -4f);
+        contornoFace.cubicTo(-16f, -1f, -15.8f, 0f, -15.4f, 1.5f);
+        contornoFace.cubicTo(-14.4f, 6f, -9.5f, 10.6f, -4.2f, 12.6f);
+        contornoFace.quadTo(-1.6f, 13.6f, 0f, 13.7f);
+        contornoFace.quadTo(1.6f, 13.6f, 4.2f, 12.6f);
+        contornoFace.cubicTo(9.5f, 10.6f, 14.4f, 6f, 15.4f, 1.5f);
+        contornoFace.cubicTo(15.8f, 0f, 16f, -1f, 15.6f, -4f);
+        orelhas.reset();
+        for (int s = -1; s <= 1; s += 2) {
+            orelhas.moveTo(s * 15.4f, -5.5f);
+            orelhas.cubicTo(s * 18.2f, -7.4f, s * 19.2f, -2.5f, s * 17.6f, 1.2f);
+            orelhas.cubicTo(s * 17f, 2.8f, s * 16f, 3f, s * 15.2f, 2.2f);
+            orelhas.close();
+        }
 
         montarFranja();
     }
 
     private void montarCabeloAtras() {
-        cabeloAtras.reset(); rabos.reset();
+        cabeloAtras.reset(); cabeloAtrasSombra.reset(); rabos.reset(); rabosSombra.reset(); fiosAtras.clear();
         Path h = cabeloAtras;
         switch (ap.estilo) {
-            case CURTO:
-                h.moveTo(0, -45.5f);
-                h.cubicTo(-23, -46.5f, -34.5f, -34f, -33.5f, -12f);
-                h.cubicTo(-33.2f, 0, -34.5f, 9, -31.5f, 16.5f);
-                h.cubicTo(-29.5f, 21.5f, -24f, 22.5f, -19.5f, 19.5f);
-                h.lineTo(19.5f, 19.5f);
-                h.cubicTo(24f, 22.5f, 29.5f, 21.5f, 31.5f, 16.5f);
-                h.cubicTo(34.5f, 9, 33.2f, 0, 33.5f, -12f);
-                h.cubicTo(34.5f, -34f, 23, -46.5f, 0, -45.5f);
+            case CURTO:  // chanel na altura do queixo, pontas para dentro
+                h.moveTo(0, -42.5f);
+                h.cubicTo(-16, -43.5f, -24.5f, -33f, -24f, -16f);
+                h.cubicTo(-24f, -4, -25.5f, 6, -23.5f, 12.5f);
+                h.cubicTo(-21.5f, 16.5f, -16.5f, 16f, -13.5f, 12.5f);
+                h.lineTo(13.5f, 12.5f);
+                h.cubicTo(16.5f, 16f, 21.5f, 16.5f, 23.5f, 12.5f);
+                h.cubicTo(25.5f, 6, 24f, -4, 24f, -16f);
+                h.cubicTo(24.5f, -33f, 16, -43.5f, 0, -42.5f);
                 h.close();
                 break;
             case RABO:
             case CHIQUINHA:
-                h.moveTo(0, -45.5f);
-                h.cubicTo(-23, -46.5f, -33.5f, -34f, -32.5f, -14f);
-                h.cubicTo(-32f, -4, -31f, 4, -28f, 9f);
-                h.lineTo(28f, 9f);
-                h.cubicTo(31f, 4, 32f, -4, 32.5f, -14f);
-                h.cubicTo(33.5f, -34f, 23, -46.5f, 0, -45.5f);
+                h.moveTo(0, -42.5f);
+                h.cubicTo(-16, -43.5f, -23.5f, -33f, -23f, -16f);
+                h.cubicTo(-22.8f, -8, -22f, -2, -19.5f, 2.5f);
+                h.lineTo(19.5f, 2.5f);
+                h.cubicTo(22f, -2, 22.8f, -8, 23f, -16f);
+                h.cubicTo(23.5f, -33f, 16, -43.5f, 0, -42.5f);
                 h.close();
-                if (ap.estilo == Aparencia.Estilo.RABO) rabo(rabos, 1, false);
-                else { rabo(rabos, 1, true); rabo(rabos, -1, true); }
+                if (ap.estilo == Aparencia.Estilo.RABO) rabo(rabos, rabosSombra, 1, false);
+                else { rabo(rabos, rabosSombra, 1, true); rabo(rabos, rabosSombra, -1, true); }
                 break;
             case ONDULADO:
-                h.moveTo(0, -45.5f);
-                h.cubicTo(-23, -46.5f, -35, -34f, -34f, -12f);
-                h.cubicTo(-38.5f, -2, -31f, 8, -36.5f, 19f);
-                h.cubicTo(-42f, 29f, -33f, 37f, -40f, 48f);
-                h.lineTo(-44f, 62f); h.lineTo(44f, 62f); h.lineTo(40f, 48f);
-                h.cubicTo(33f, 37f, 42f, 29f, 36.5f, 19f);
-                h.cubicTo(31f, 8, 38.5f, -2, 34f, -12f);
-                h.cubicTo(35, -34f, 23, -46.5f, 0, -45.5f);
+                h.moveTo(0, -42.5f);
+                h.cubicTo(-16, -43.5f, -25.5f, -33f, -25f, -16f);
+                h.cubicTo(-29f, -6, -23.5f, 4, -28f, 14f);
+                h.cubicTo(-32.5f, 24f, -26f, 32f, -32f, 42f);
+                h.cubicTo(-35f, 47f, -34f, 54f, -38f, 60f);
+                h.lineTo(38f, 60f);
+                h.cubicTo(34f, 54f, 35f, 47f, 32f, 42f);
+                h.cubicTo(26f, 32f, 32.5f, 24f, 28f, 14f);
+                h.cubicTo(23.5f, 4, 29f, -6, 25f, -16f);
+                h.cubicTo(25.5f, -33f, 16, -43.5f, 0, -42.5f);
                 h.close();
                 break;
-            default:  // LONGO
-                h.moveTo(0, -45.5f);
-                h.cubicTo(-23, -46.5f, -34.5f, -34f, -33.5f, -12f);
-                h.cubicTo(-33f, 6f, -35.5f, 22f, -38.5f, 36f);
-                h.lineTo(-42f, 62f); h.lineTo(42f, 62f); h.lineTo(38.5f, 36f);
-                h.cubicTo(35.5f, 22f, 33f, 6f, 33.5f, -12f);
-                h.cubicTo(34.5f, -34f, 23, -46.5f, 0, -45.5f);
+            default:  // LONGO: liso até o meio das costas, em mechas com as pontas separadas
+                h.moveTo(0, -42.5f);
+                h.cubicTo(-16, -43.5f, -25f, -33f, -24.8f, -16f);
+                h.cubicTo(-25f, -6f, -24f, 2f, -21f, 10f);
+                h.lineTo(-14f, 40f); h.lineTo(14f, 40f); h.lineTo(21f, 10f);
+                h.cubicTo(24f, 2f, 25f, -6f, 24.8f, -16f);
+                h.cubicTo(25f, -33f, 16, -43.5f, 0, -42.5f);
                 h.close();
+                for (float[] f : FIOS_LONGO) for (int lado = -1; lado <= 1; lado += 2) fiosAtras.add(new Mecha(lado, f));
         }
+        // sombra funda atrás do pescoço (o vão entre o cabelo e a nuca)
+        Path s = cabeloAtrasSombra;
+        s.moveTo(-15f, -4f);
+        s.cubicTo(-16f, 8f, -12f, 20f, -9f, 30f);
+        s.lineTo(9f, 30f);
+        s.cubicTo(12f, 20f, 16f, 8f, 15f, -4f);
+        s.close();
     }
 
-    private void montarFiosAtras() {
-        fiosAtras.reset();
-        if (ap.estilo == Aparencia.Estilo.LONGO || ap.estilo == Aparencia.Estilo.ONDULADO) {
-            for (int s = -1; s <= 1; s += 2) {
-                fiosAtras.moveTo(s * 30.5f, -6f); fiosAtras.cubicTo(s * 31.5f, 10f, s * 32f, 22f, s * 34.5f, 40f);
-                fiosAtras.moveTo(s * 33f, 4f); fiosAtras.cubicTo(s * 34f, 16f, s * 35.5f, 28f, s * 38f, 44f);
+    /** Mechas de trás do cabelo longo (lado direito; o esquerdo é o espelho): raiz de dentro (x, y), raiz de fora
+     *  (x, y), ponta (x, y), curva. As de fora primeiro. */
+    static final float[][] FIOS_LONGO = {
+            {16f, -20f, 24.2f, -17f, 30f, 36f, 2f}, {19f, -8f, 25.6f, -5f, 35f, 52f, 3f},
+            {13.5f, 0f, 21f, 1f, 23.5f, 56f, 1f}, {21f, 4f, 26f, 7f, 38f, 44f, 3.5f}};
+
+    /** Mechas da frente dos lados do rosto, no cabelo longo (lado direito). */
+    static final float[][] LADO_LONGO = {
+            {18.2f, -11f, 21.8f, -7f, 27.5f, 31f, 2f}, {14.2f, -17f, 20.8f, -12f, 23.2f, 41f, 1.3f}, {15.0f, -8f, 17.6f, -6f, 18.6f, 23f, 0.6f}};
+
+    /** Uma mecha solta (de trás ou dos lados): contorno de duas bordas curvas até a ponta; a metade de dentro em sombra
+     *  (a luz vem da esquerda e de cima). */
+    final class Mecha {
+        final Path forma = new Path(), borda = new Path(), sombra = new Path();
+        Mecha(int lado, float[] f) {
+            float s = lado;
+            float ax = s * f[0], ay = f[1], bx = s * f[2], by = f[3], tx = s * f[4], ty = f[5], cv = s * f[6];
+            float w = bx - ax;
+            for (Path q : new Path[]{forma, borda}) {
+                q.moveTo(ax, ay);
+                q.cubicTo(ax + (tx - ax) * 0.12f, ay + (ty - ay) * 0.45f, tx - w * 0.3f + cv * 0.4f, ty - (ty - ay) * 0.3f, tx, ty);
+                q.cubicTo(tx + w * 0.1f + cv * 0.6f, ty - (ty - by) * 0.38f, bx + (tx - bx) * 0.1f + cv * 0.5f, by + (ty - by) * 0.42f, bx, by);
             }
-        } else if (ap.estilo == Aparencia.Estilo.CURTO) {
-            for (int s = -1; s <= 1; s += 2) { fiosAtras.moveTo(s * 30.5f, -4f); fiosAtras.cubicTo(s * 31.5f, 4f, s * 31f, 10f, s * 28.5f, 16f); }
+            forma.close();
+            // sombra: a faixa do lado de dentro (lado da luz oposto), do meio para baixo
+            float mx = ax + w * 0.5f, my = ay + (by - ay) * 0.5f;
+            float dentroX = s > 0 ? ax : bx, dentroY = s > 0 ? ay : by;
+            sombra.moveTo(mx, my + (ty - my) * 0.15f);
+            sombra.cubicTo(mx + (tx - mx) * 0.2f, my + (ty - my) * 0.55f, tx - w * 0.15f, ty - (ty - my) * 0.2f, tx, ty);
+            sombra.cubicTo(dentroX + (tx - dentroX) * 0.6f - w * 0.2f, dentroY + (ty - dentroY) * 0.65f,
+                    dentroX + (tx - dentroX) * 0.12f, dentroY + (ty - dentroY) * 0.4f, dentroX + (tx - dentroX) * 0.05f, dentroY + (ty - dentroY) * 0.15f);
+            sombra.close();
         }
     }
 
     /** Rabo de cavalo (um lado) ou uma das maria-chiquinhas; {@code lado}: +1 direita, -1 esquerda. */
-    private static void rabo(Path r, int lado, boolean chiquinha) {
+    private static void rabo(Path r, Path sombra, int lado, boolean chiquinha) {
         float s = lado;
-        float ax = chiquinha ? 26f : 22f, ay = chiquinha ? -31f : -37f;
+        float ax = chiquinha ? 18f : 15f, ay = chiquinha ? -29f : -35f;
         r.moveTo(s * ax, ay - 3);
-        r.cubicTo(s * (ax + 14), ay - 8, s * (ax + 21), ay + 8, s * (ax + 19.5f), ay + 28);
-        r.cubicTo(s * (ax + 18), ay + 46, s * (ax + 22), ay + 60, s * (ax + 16), ay + 80);
-        r.cubicTo(s * (ax + 13), ay + 62, s * (ax + 10.5f), ay + 46, s * (ax + 10.5f), ay + 30);
-        r.cubicTo(s * (ax + 10.5f), ay + 16, s * (ax + 8), ay + 6, s * (ax - 1), ay + 4);
+        r.cubicTo(s * (ax + 12), ay - 8, s * (ax + 17), ay + 8, s * (ax + 16), ay + 26);
+        r.cubicTo(s * (ax + 15), ay + 44, s * (ax + 19), ay + 58, s * (ax + 14), ay + 80);
+        r.cubicTo(s * (ax + 10), ay + 60, s * (ax + 8.5f), ay + 44, s * (ax + 8.5f), ay + 28);
+        r.cubicTo(s * (ax + 8.5f), ay + 14, s * (ax + 6), ay + 5, s * (ax - 1), ay + 3);
         r.close();
+        sombra.moveTo(s * (ax + 9f), ay + 8);
+        sombra.cubicTo(s * (ax + 13f), ay + 18, s * (ax + 12f), ay + 40, s * (ax + 14f), ay + 70);
+        sombra.cubicTo(s * (ax + 10.5f), ay + 52, s * (ax + 9.2f), ay + 36, s * (ax + 9f), ay + 8);
+        sombra.close();
     }
 
     private void montarCorpo() {
-        corpo.reset(); golaAtras.reset(); detalhesRoupa.reset(); estampa.reset();
+        corpo.reset(); corpoSombra.reset(); corpoLuz.reset(); dobras.reset(); camiseta.reset(); camisetaSombra.reset(); golaAtras.reset(); estampa.reset();
+        // ombros e tronco (comum aos três)
         Path b = corpo;
-        b.moveTo(-64, 78); b.lineTo(-58, 54);
-        b.cubicTo(-54, 41, -41, 37f, -25, 35.2f);
-        b.cubicTo(-17, 34.4f, -11.5f, 33.4f, -8.4f, 32.2f);
+        b.moveTo(-64, 80); b.lineTo(-52, 50);
+        b.cubicTo(-46, 36f, -34, 29.5f, -20, 27.2f);
+        b.cubicTo(-13.5f, 26.2f, -9f, 24.6f, -6.6f, 21.8f);
         switch (ap.tipoRoupa) {
-            case JAQUETA:  // jaqueta aberta: camiseta clara no V
-                b.lineTo(-5.5f, 33.5f); b.lineTo(0, 52); b.lineTo(5.5f, 33.5f);
-                break;
-            default:       // gola redonda
-                b.quadTo(0, 38.6f, 8.4f, 32.2f);
-        }
-        b.cubicTo(11.5f, 33.4f, 17, 34.4f, 25, 35.2f);
-        b.cubicTo(41, 37f, 54, 41, 58, 54);
-        b.lineTo(64, 78); b.close();
-
-        switch (ap.tipoRoupa) {
-            case MOLETOM:
-                // capuz franzido atrás do pescoço
-                golaAtras.moveTo(-15.5f, 37f);
-                golaAtras.cubicTo(-17.5f, 30f, -13f, 25.5f, -7f, 26.5f);
-                golaAtras.lineTo(7f, 26.5f);
-                golaAtras.cubicTo(13f, 25.5f, 17.5f, 30f, 15.5f, 37f);
-                golaAtras.close();
-                // cordões
-                detalhesRoupa.moveTo(-3.6f, 37.2f); detalhesRoupa.cubicTo(-4.2f, 41f, -3.4f, 44f, -4.4f, 48f);
-                detalhesRoupa.moveTo(3.6f, 37.2f); detalhesRoupa.cubicTo(4.0f, 41f, 3.2f, 44f, 4.0f, 47f);
-                // costura do ombro e bolso canguru (sugestão)
-                detalhesRoupa.moveTo(-31f, 37.5f); detalhesRoupa.cubicTo(-29f, 44f, -29.5f, 52f, -31f, 60f);
-                detalhesRoupa.moveTo(31f, 37.5f); detalhesRoupa.cubicTo(29f, 44f, 29.5f, 52f, 31f, 60f);
-                break;
-            case CAMISETA:
-                detalhesRoupa.moveTo(-8.6f, 33f); detalhesRoupa.quadTo(0, 40.4f, 8.6f, 33f);  // ribana da gola
-                detalhesRoupa.moveTo(-33f, 38f); detalhesRoupa.cubicTo(-31.5f, 44f, -32f, 50f, -34f, 56f);
-                detalhesRoupa.moveTo(33f, 38f); detalhesRoupa.cubicTo(31.5f, 44f, 32f, 50f, 34f, 56f);
-                estrela(estampa, 0, 47.5f, 4.2f, 1.8f, -90);  // estampa original: uma estrelinha
-                break;
             case JAQUETA:
-                // lapelas e zíper
-                detalhesRoupa.moveTo(-8.4f, 32.4f); detalhesRoupa.lineTo(-14.5f, 40f); detalhesRoupa.lineTo(-6.5f, 44f); detalhesRoupa.lineTo(-2.2f, 52f);
-                detalhesRoupa.moveTo(8.4f, 32.4f); detalhesRoupa.lineTo(14.5f, 40f); detalhesRoupa.lineTo(6.5f, 44f); detalhesRoupa.lineTo(2.2f, 52f);
-                detalhesRoupa.moveTo(-31f, 37.5f); detalhesRoupa.cubicTo(-29f, 44f, -29.5f, 52f, -31f, 60f);
-                detalhesRoupa.moveTo(31f, 37.5f); detalhesRoupa.cubicTo(29f, 44f, 29.5f, 52f, 31f, 60f);
+                b.lineTo(-9.4f, 25.5f); b.lineTo(-4.6f, 31f); b.lineTo(-3.2f, 52f); b.lineTo(-3.2f, 80f);  // lapela esquerda
+                b.close();
+                b.moveTo(64, 80); b.lineTo(52, 50);
+                b.cubicTo(46, 36f, 34, 29.5f, 20, 27.2f);
+                b.cubicTo(13.5f, 26.2f, 9f, 24.6f, 6.6f, 21.8f);
+                b.lineTo(9.4f, 25.5f); b.lineTo(4.6f, 31f); b.lineTo(3.2f, 52f); b.lineTo(3.2f, 80f);
+                b.close();
+                // camiseta clara no V da jaqueta
+                camiseta.moveTo(-10, 21.6f); camiseta.quadTo(0, 27.2f, 10, 21.6f); camiseta.lineTo(10, 80); camiseta.lineTo(-10, 80); camiseta.close();
+                camisetaSombra.moveTo(-6.4f, 22.6f); camisetaSombra.quadTo(0, 30.5f, 6.4f, 22.6f); camisetaSombra.quadTo(0, 26.8f, -6.4f, 22.6f); camisetaSombra.close();
+                camisetaSombra.moveTo(-5f, 31f); camisetaSombra.lineTo(-3.6f, 52f); camisetaSombra.lineTo(-3.6f, 80f); camisetaSombra.lineTo(-7f, 80f); camisetaSombra.close();
+                // lapelas dobradas e costuras
+                dobras.moveTo(-6.8f, 22.2f); dobras.lineTo(-12.4f, 27.6f); dobras.lineTo(-8.2f, 30.2f); dobras.lineTo(-4.6f, 46f);
+                dobras.moveTo(6.8f, 22.2f); dobras.lineTo(12.4f, 27.6f); dobras.lineTo(8.2f, 30.2f); dobras.lineTo(4.6f, 46f);
+                dobras.moveTo(-27f, 29f); dobras.cubicTo(-25.5f, 36f, -26f, 44f, -28f, 54f);
+                dobras.moveTo(27f, 29f); dobras.cubicTo(25.5f, 36f, 26f, 44f, 28f, 54f);
+                // sombra de cel: lado direito do peito e sob a lapela
+                corpoSombra.moveTo(4.6f, 31f); corpoSombra.lineTo(8.2f, 30.2f); corpoSombra.lineTo(12.4f, 27.6f); corpoSombra.cubicTo(18f, 34f, 22f, 44f, 22f, 80f);
+                corpoSombra.lineTo(3.2f, 80f); corpoSombra.lineTo(3.2f, 52f); corpoSombra.close();
+                corpoSombra.moveTo(-26.5f, 34f); corpoSombra.cubicTo(-24.5f, 44f, -26f, 56f, -30f, 80f); corpoSombra.lineTo(-40f, 80f); corpoSombra.cubicTo(-34f, 60f, -30f, 46f, -26.5f, 34f); corpoSombra.close();
                 break;
+            default:
+                b.quadTo(0, 26.6f, 6.6f, 21.8f);  // gola redonda
+                b.cubicTo(9f, 24.6f, 13.5f, 26.2f, 20, 27.2f);
+                b.cubicTo(34, 29.5f, 46, 36f, 52, 50);
+                b.lineTo(64, 80); b.close();
+                corpoSombra.moveTo(-6.4f, 22.6f); corpoSombra.quadTo(0, 30f, 6.4f, 22.6f); corpoSombra.quadTo(0, 26.8f, -6.4f, 22.6f); corpoSombra.close();
+                corpoSombra.moveTo(8f, 30f); corpoSombra.cubicTo(16f, 34f, 22f, 44f, 23f, 80f); corpoSombra.lineTo(10f, 80f); corpoSombra.cubicTo(12f, 56f, 11f, 40f, 8f, 30f); corpoSombra.close();
+                corpoSombra.moveTo(-26.5f, 34f); corpoSombra.cubicTo(-24.5f, 44f, -26f, 56f, -30f, 80f); corpoSombra.lineTo(-40f, 80f); corpoSombra.cubicTo(-34f, 60f, -30f, 46f, -26.5f, 34f); corpoSombra.close();
+                if (ap.tipoRoupa == Aparencia.Roupa.MOLETOM) {
+                    // capuz franzido atrás do pescoço e caindo nos ombros
+                    golaAtras.moveTo(-17f, 29f);
+                    golaAtras.cubicTo(-19f, 22f, -13f, 17.5f, -6f, 18.5f);
+                    golaAtras.lineTo(6f, 18.5f);
+                    golaAtras.cubicTo(13f, 17.5f, 19f, 22f, 17f, 29f);
+                    golaAtras.cubicTo(12f, 27.5f, 9f, 26f, 6.6f, 22f);
+                    golaAtras.lineTo(-6.6f, 22f);
+                    golaAtras.cubicTo(-9f, 26f, -12f, 27.5f, -17f, 29f);
+                    golaAtras.close();
+                    dobras.moveTo(-2.6f, 27f); dobras.cubicTo(-3.2f, 31f, -2.4f, 34f, -3.4f, 38f);   // cordões
+                    dobras.moveTo(2.6f, 27f); dobras.cubicTo(3.0f, 31f, 2.2f, 34f, 3.0f, 37f);
+                    dobras.moveTo(0, 26.4f); dobras.lineTo(0, 80);                                   // zíper
+                    dobras.moveTo(-27f, 29f); dobras.cubicTo(-25.5f, 36f, -26f, 44f, -28f, 54f);
+                    dobras.moveTo(27f, 29f); dobras.cubicTo(25.5f, 36f, 26f, 44f, 28f, 54f);
+                } else {
+                    dobras.moveTo(-6.9f, 22.6f); dobras.quadTo(0, 28.4f, 6.9f, 22.6f);  // ribana da gola
+                    dobras.moveTo(-28f, 30f); dobras.cubicTo(-26.5f, 36f, -27f, 42f, -29f, 50f);
+                    dobras.moveTo(28f, 30f); dobras.cubicTo(26.5f, 36f, 27f, 42f, 29f, 50f);
+                    dobras.moveTo(-14f, 40f); dobras.quadTo(-9f, 44f, -11f, 50f);   // dobrinhas do tecido
+                    dobras.moveTo(13f, 41f); dobras.quadTo(9f, 45f, 10f, 51f);
+                    estrela(estampa, 0, 39.5f, 4.0f, 1.7f, -90);  // estampa original: uma estrelinha
+                }
         }
+        // luz no alto dos ombros
+        corpoLuz.moveTo(-44f, 38f); corpoLuz.cubicTo(-38f, 31.5f, -30f, 28.8f, -21f, 27.8f); corpoLuz.cubicTo(-30f, 30.5f, -37f, 34f, -44f, 38f); corpoLuz.close();
+        corpoLuz.moveTo(44f, 38f); corpoLuz.cubicTo(38f, 31.5f, 30f, 28.8f, 21f, 27.8f); corpoLuz.cubicTo(30f, 30.5f, 37f, 34f, 44f, 38f); corpoLuz.close();
     }
 
     static void estrela(Path e, float cx, float cy, float rFora, float rDentro, float giro) {
@@ -300,81 +396,119 @@ public final class Rosto {
     private static void mecha(Path f, float raizE, float raizD, float pontaX, float pontaY, float curva, boolean fechar) {
         float ry = -27f, h = pontaY - ry, w = raizD - raizE;
         f.moveTo(raizE, ry);
-        f.cubicTo(raizE - 0.6f, ry + h * 0.42f, pontaX - w * 0.2f + curva, pontaY - h * 0.3f, pontaX, pontaY);
-        f.cubicTo(pontaX + w * 0.14f + curva, pontaY - h * 0.36f, raizD + 0.6f, ry + h * 0.4f, raizD, ry);
+        f.cubicTo(raizE - 0.6f, ry + h * 0.5f, pontaX - w * 0.32f + curva, pontaY - h * 0.22f, pontaX, pontaY);
+        f.cubicTo(pontaX + w * 0.22f + curva, pontaY - h * 0.3f, raizD + 0.6f, ry + h * 0.48f, raizD, ry);
         if (fechar) f.close();
     }
 
-    /** Franja (mechas uma por cima da outra), topo da cabeça e mechas da frente dos lados do rosto. */
-    private void montarFranja() {
-        franja.reset(); topoCabeca.reset(); contornoTopo.reset(); mechasFranja.clear(); bordasFranja.clear(); mechas.reset(); fiosFranja.reset(); brilhoCabelo.reset();
-        float[][] m;  // raiz esquerda, raiz direita, ponta x, ponta y, curva (desenhadas nesta ordem)
-        if (ap.franja == Aparencia.Franja.LADO) {
-            m = new float[][]{
-                    {14f, 27.5f, 23.8f, 2.5f, 1.2f}, {-27.5f, -13f, -24f, 4.5f, -1.4f},
-                    {6f, 19.5f, 16.5f, -9.5f, 1.0f}, {-21f, -6f, -17.5f, -2.5f, -2.6f},
-                    {-3f, 11f, 5.5f, -12.5f, -1.4f}, {-14f, 2f, -10.5f, -7.5f, -2.8f}, {-8f, 5f, -3.2f, -10.5f, -2.2f}};
-        } else {
-            m = new float[][]{
-                    {14f, 27.5f, 23.6f, 3f, 1.1f}, {-27.5f, -14f, -23.6f, 3f, -1.1f},
-                    {7f, 20.5f, 15.8f, -7.2f, 1.3f}, {-20.5f, -7f, -15.4f, -8.0f, -1.3f},
-                    {0f, 12.5f, 7.6f, -11.4f, 0.9f}, {-12f, 0.5f, -6.8f, -11.0f, -0.7f}, {-5f, 5.5f, 0.6f, -9.4f, 0.3f}};
-        }
-        for (float[] x : m) {
-            Path q = new Path(), borda = new Path();
-            mecha(q, x[0], x[1], x[2], x[3], x[4], true);
-            mecha(borda, x[0], x[1], x[2], x[3], x[4], false);  // contorno sem a raiz (fica escondida)
-            mechasFranja.add(q); bordasFranja.add(borda);
-            franja.addPath(q);
-        }
-        Path t = topoCabeca;  // topo: cobre as raízes das mechas
-        t.moveTo(-28.6f, -1f);
-        t.cubicTo(-32f, -16f, -32f, -32f, -21f, -40.5f);
-        t.cubicTo(-11f, -48.5f, 11f, -48.5f, 21f, -40.5f);
-        t.cubicTo(32f, -32f, 32f, -16f, 28.6f, -1f);
-        t.lineTo(22f, -20f); t.quadTo(0, -29f, -22f, -20f);
-        t.close();
-        franja.addPath(t);
-        contornoTopo.moveTo(-28.6f, -1f);
-        contornoTopo.cubicTo(-32f, -16f, -32f, -32f, -21f, -40.5f);
-        contornoTopo.cubicTo(-11f, -48.5f, 11f, -48.5f, 21f, -40.5f);
-        contornoTopo.cubicTo(32f, -32f, 32f, -16f, 28.6f, -1f);
-
-        // poucos fios no topo, seguindo a curva da cabeça
-        fiosFranja.moveTo(-2f, -44f); fiosFranja.quadTo(-9f, -36f, -10f, -26f);
-        fiosFranja.moveTo(5f, -44.5f); fiosFranja.quadTo(11f, -37f, 12.5f, -27f);
-        fiosFranja.moveTo(-15f, -40f); fiosFranja.quadTo(-22f, -31f, -23f, -20f);
-        fiosFranja.moveTo(17f, -40f); fiosFranja.quadTo(23.5f, -31f, 24.5f, -20f);
-        // brilho (anel de luz): pedacinhos em arco
-        float[][] b = {{-22f, -29.5f, -14.5f, -35.5f}, {-12f, -37f, -4f, -39.8f}, {-1.5f, -40.2f, 6.5f, -39.6f}, {9f, -38.6f, 16.5f, -34.8f}, {18.5f, -33.4f, 23.5f, -27.5f}};
-        for (float[] k : b) {
-            float mx = (k[0] + k[2]) / 2, my = (k[1] + k[3]) / 2 - 1.0f;
-            brilhoCabelo.moveTo(k[0], k[1]);
-            brilhoCabelo.quadTo(mx, my - 0.9f, k[2], k[3]);
-            brilhoCabelo.quadTo(mx, my + 1.4f, k[0], k[1]);
-            brilhoCabelo.close();
-        }
-
-        // mechas da frente, uma de cada lado do rosto
-        float fim = ap.estilo == Aparencia.Estilo.CURTO ? 15f : ap.estilo == Aparencia.Estilo.LONGO || ap.estilo == Aparencia.Estilo.ONDULADO ? 42f : 25f;
-        boolean onda = ap.estilo == Aparencia.Estilo.ONDULADO;
-        for (int s = -1; s <= 1; s += 2) {
-            Path q = mechas;
-            q.moveTo(s * 20.5f, -20f);
-            q.cubicTo(s * 25f, -21f, s * 28.4f, -17f, s * 28.8f, -10f);
-            if (onda) {
-                q.cubicTo(s * 31.5f, 4f, s * 26.5f, 12f, s * 29.5f, 22f);
-                q.cubicTo(s * 32f, 30f, s * 27f, 36f, s * 29f, fim + 1);
-                q.cubicTo(s * 24f, 34f, s * 27.5f, 28f, s * 25.5f, 21f);
-                q.cubicTo(s * 23f, 12f, s * 26.5f, 3f, s * 22.4f, -8f);
-            } else {
-                q.cubicTo(s * 29.8f, 4f, s * 29.6f, fim * 0.7f, s * (27.6f + (fim > 30 ? 2.2f : 0)), fim);
-                q.cubicTo(s * 25.8f, fim * 0.66f, s * 24.6f, 4f, s * 22.4f, -8f);
-            }
-            q.close();
-        }
+    /** A sombra de cel de uma mecha: a metade de dentro, do meio para baixo, com borda serrilhada de célula. */
+    private static void sombraMecha(Path f, float raizE, float raizD, float pontaX, float pontaY, float curva) {
+        float ry = -27f, h = pontaY - ry, w = raizD - raizE;
+        float meio = raizE + w * 0.55f, y0 = ry + h * 0.35f;
+        f.moveTo(meio, y0);
+        f.quadTo(meio - w * 0.06f + curva * 0.5f, ry + h * 0.72f, pontaX + (raizD > 0 ? -0.1f : 0.1f), pontaY - 0.3f);
+        f.cubicTo(pontaX + w * 0.12f + curva, pontaY - h * 0.38f, raizD + 0.3f, ry + h * 0.5f, raizD - w * 0.04f, y0 - h * 0.05f);
+        f.lineTo(meio + w * 0.12f, y0 + h * 0.08f);
+        f.close();
     }
 
+    /** Franja (mechas uma por cima da outra, cada uma com sombra), topo da cabeça e mechas dos lados do rosto. */
+    private void montarFranja() {
+        topoCabeca.reset(); contornoTopo.reset(); topoSombra.reset(); mechasFranja.clear(); bordasFranja.clear(); sombrasFranja.clear();
+        mechasLado.reset(); mechasLadoSombra.reset(); fiosTopo.reset(); brilhoCabelo.reset(); fiosLado.clear();
+        if (ap.estilo == Aparencia.Estilo.LONGO || ap.estilo == Aparencia.Estilo.ONDULADO)
+            for (float[] f : LADO_LONGO) for (int lado = -1; lado <= 1; lado += 2) fiosLado.add(new Mecha(lado, f));
+        float[][] m;  // raiz esquerda, raiz direita, ponta x, ponta y, curva (desenhadas nesta ordem: as de cima por último)
+        if (ap.franja == Aparencia.Franja.LADO) {
+            m = new float[][]{
+                    {9f, 19.5f, 16.8f, -4.5f, 1.2f}, {-19.5f, -8f, -17.8f, 1.5f, -1.8f},
+                    {3f, 14f, 11.4f, -10.8f, 0.8f}, {-14f, -2f, -12.8f, -4.0f, -2.4f},
+                    {-4f, 8f, 4.0f, -11.6f, -1.6f}, {-10f, 3f, -6.6f, -7.6f, -2.6f}, {-1.5f, 3.5f, -1.6f, -6.4f, -1.4f}};
+        } else {
+            m = new float[][]{
+                    {10f, 21f, 18.2f, -1.5f, 1.2f}, {-21f, -10f, -18.0f, -1.5f, -1.2f},
+                    {6f, 15f, 13.2f, -7.4f, 1.0f}, {-15f, -6f, -12.8f, -8.2f, -1.0f}, {11f, 17f, 16.4f, -9.6f, 0.8f},
+                    {0f, 10f, 6.4f, -10.4f, 0.6f}, {-10f, 0f, -5.6f, -10.8f, -0.5f}, {3.5f, 8f, 3.4f, -12.4f, 0.2f}, {-3f, 3f, 0.6f, -6.8f, 0.3f}};
+        }
+        for (float[] x : m) {
+            Path q = new Path(), borda = new Path(), sombra = new Path();
+            mecha(q, x[0], x[1], x[2], x[3], x[4], true);
+            mecha(borda, x[0], x[1], x[2], x[3], x[4], false);  // contorno sem a raiz (fica escondida)
+            sombraMecha(sombra, x[0], x[1], x[2], x[3], x[4]);
+            mechasFranja.add(q); bordasFranja.add(borda); sombrasFranja.add(sombra);
+        }
+        Path t = topoCabeca;  // topo: cobre as raízes das mechas
+        t.moveTo(-20.2f, -2f);
+        t.cubicTo(-23.6f, -14f, -24f, -30f, -15.5f, -37.8f);
+        t.cubicTo(-8f, -44.6f, 8f, -44.6f, 15.5f, -37.8f);
+        t.cubicTo(24f, -30f, 23.6f, -14f, 20.2f, -2f);
+        t.lineTo(15.5f, -18f); t.quadTo(0, -26f, -15.5f, -18f);
+        t.close();
+        contornoTopo.moveTo(-20.2f, -2f);
+        contornoTopo.cubicTo(-23.6f, -14f, -24f, -30f, -15.5f, -37.8f);
+        contornoTopo.cubicTo(-8f, -44.6f, 8f, -44.6f, 15.5f, -37.8f);
+        contornoTopo.cubicTo(24f, -30f, 23.6f, -14f, 20.2f, -2f);
+        // sombra no lado direito do topo (a luz vem da esquerda)
+        topoSombra.moveTo(10f, -40.6f);
+        topoSombra.cubicTo(19f, -36f, 23.6f, -26f, 22.6f, -12f);
+        topoSombra.lineTo(20.2f, -2f); topoSombra.lineTo(17f, -12f);
+        topoSombra.cubicTo(17.5f, -24f, 15f, -33f, 10f, -40.6f);
+        topoSombra.close();
+
+        // fios no topo, seguindo a curva da cabeça
+        fiosTopo.moveTo(2.5f, -43.5f); fiosTopo.quadTo(-1.5f, -40f, -4.5f, -37f);  // risca do cabelo
+        fiosTopo.moveTo(2.5f, -43.5f); fiosTopo.quadTo(6.5f, -40.5f, 9f, -38f);
+        fiosTopo.moveTo(-9f, -39f); fiosTopo.quadTo(-14f, -33f, -15.5f, -27f);
+        fiosTopo.moveTo(13f, -38f); fiosTopo.quadTo(17f, -33f, 18f, -27f);
+        // brilho (anel de luz de anime): faixa em arco com a borda de baixo em dentes, como na célula
+        float[] dentes = {0.6f, 2.4f, 1.0f, 3.0f, 1.4f, 2.2f, 0.8f, 2.8f, 1.2f, 2.0f, 0.9f, 2.5f, 1.1f, 1.8f, 0.7f};
+        int nb = dentes.length - 1;
+        for (int i = 0; i <= nb; i++) {
+            double ang = Math.toRadians(208 + 104.0 * i / nb);
+            float x = (float) (Math.cos(ang) * 19.6), y = -19.5f + (float) (Math.sin(ang) * 16.4);
+            if (i == 0) brilhoCabelo.moveTo(x, y); else brilhoCabelo.lineTo(x, y);
+        }
+        for (int i = nb; i >= 0; i--) {
+            double ang = Math.toRadians(208 + 104.0 * i / nb);
+            float fade = (float) Math.sin(Math.PI * (0.15 + 0.85 * i / nb));
+            float d = dentes[i] * fade;
+            float x = (float) (Math.cos(ang) * (19.6 - d)), y = -19.5f + (float) (Math.sin(ang) * (16.4 - d));
+            brilhoCabelo.lineTo(x, y);
+        }
+        brilhoCabelo.close();
+
+        // mechas dos lados do rosto (na frente das orelhas), compridas sobre o peito no cabelo longo
+        float fim = ap.estilo == Aparencia.Estilo.CURTO ? 8f : ap.estilo == Aparencia.Estilo.LONGO || ap.estilo == Aparencia.Estilo.ONDULADO ? 40f : 16f;
+        boolean onda = ap.estilo == Aparencia.Estilo.ONDULADO;
+        for (int s = -1; s <= 1; s += 2) {
+            Path q = mechasLado;
+            q.moveTo(s * 14.2f, -17f);
+            q.cubicTo(s * 18f, -18f, s * 20.4f, -14f, s * 20.6f, -8f);
+            if (onda) {
+                q.cubicTo(s * 23.5f, 2f, s * 18.5f, 10f, s * 21.5f, 19f);
+                q.cubicTo(s * 24.5f, 27f, s * 19.5f, 33f, s * 22.5f, fim + 1);
+                q.cubicTo(s * 17.5f, 32f, s * 21f, 26f, s * 18.5f, 19f);
+                q.cubicTo(s * 16f, 11f, s * 19.5f, 3f, s * 16.2f, -7f);
+            } else {
+                q.cubicTo(s * 21.2f, 4f, s * 21.4f, fim * 0.62f, s * (20.8f + (fim > 30 ? 3.2f : 0)), fim);
+                q.cubicTo(s * 18.8f, fim * 0.62f, s * 17.6f, 4f, s * 16.2f, -7f);
+            }
+            q.close();
+            // segunda mecha mais fina por fora (volume)
+            if (fim > 12) {
+                q.moveTo(s * 19.6f, -10f);
+                q.cubicTo(s * 23.4f, 2f, s * 24.2f, fim * 0.55f, s * (24.5f + (fim > 30 ? 2.5f : 0)), fim * 0.82f);
+                q.cubicTo(s * 21.8f, fim * 0.5f, s * 21.4f, 4f, s * 19.6f, -10f);
+                q.close();
+            }
+            // sombra da mecha: a beirada de dentro
+            Path ss = mechasLadoSombra;
+            ss.moveTo(s * 16.4f, -6f);
+            ss.cubicTo(s * 17.6f, 4f, s * 18.6f, fim * 0.6f, s * (20.6f + (fim > 30 ? 3f : 0)), fim - 0.5f);
+            ss.cubicTo(s * 19.4f, fim * 0.55f, s * 18.6f, 4f, s * 17.8f, -6f);
+            ss.close();
+        }
+    }
     // ------------------------------------------------------------------ animação
     private static float suave(float atual, float alvo, float dtMs, float tauMs) {
         if (dtMs <= 0) return atual;
@@ -515,6 +649,7 @@ public final class Rosto {
         return (int) Math.max(33, Math.min(180, Math.min(ate - 15, ateOlhar)));
     }
 
+
     // ------------------------------------------------------------------ desenho
     /** Desenha centrado em (0,0) do canvas, no raio {@code raio} (px do canvas atual). */
     public void desenhar(Canvas c, float raio, long agora) { desenhar(c, raio, agora, true); }
@@ -535,61 +670,72 @@ public final class Rosto {
         ps.setShader(shFundo); ps.setStyle(Paint.Style.FILL); ps.setAlpha(255);
         c.drawCircle(0, 0, R, ps);
         estrelasDoFundo(c, agora);
-        c.scale(ZOOM, ZOOM);  // retrato fechado: o rosto ocupa mais o círculo pequeno
-        c.translate(0, DESCE);
 
-        float hx = gx * 0.8f, hy = resp * 0.35f;  // a cabeça acompanha um pouco o olhar e a respiração
+        float hx = gx * 0.6f, hy = resp * 0.3f;  // a cabeça acompanha um pouco o olhar e a respiração
 
         // cabelo de trás (vai com a cabeça)
         c.save();
-        cabeca(c, hx * 0.6f - gx * 0.7f, hy);
-        ps.setShader(shCabeloRabo); c.drawPath(rabos, ps);
-        boolean escuroDemais = luz(cCabelo) < 0.3f;  // cabelo escuro some no fundo da noite: uma luz fina no contorno
-        linha(c, rabos, escuroDemais ? cCabeloClaro : cCabeloEsc, 0.8f, escuroDemais ? 0.5f : 0.55f);
-        ps.setShader(shCabeloAtras); c.drawPath(cabeloAtras, ps);
-        if (escuroDemais) linha(c, cabeloAtras, cCabeloClaro, 0.8f, 0.35f);
-        linha(c, fiosAtras, escuro(cCabelo, 0.5f), 0.6f, 0.45f);
+        cabeca(c, hx * 0.5f - gx * 0.5f, hy);
+        preencher(c, rabos, cCabelo);
+        preencher(c, rabosSombra, cCabeloSombra);
+        linha(c, rabos, cCabeloLinha, 0.5f, 0.9f);
+        ps.setShader(shCabeloAtras); ps.setAlpha(255); c.drawPath(cabeloAtras, ps);
+        c.save(); c.clipPath(cabeloAtras); preencher(c, cabeloAtrasSombra, cCabeloFundo); c.restore();
+        linha(c, cabeloAtras, cCabeloLinha, 0.5f, 0.9f);
+        desenharMechas(c, fiosAtras, cCabeloSombra, cCabeloFundo, 4f, 56f);
         c.restore();
 
         // corpo (respira)
         c.save();
-        c.translate(0, resp * 0.55f);
-        p.setShader(null); p.setStyle(Paint.Style.FILL);
-        if (ap.tipoRoupa == Aparencia.Roupa.MOLETOM) { p.setColor(cRoupaEsc); c.drawPath(golaAtras, p); }
+        c.translate(0, resp * 0.45f);
+        if (ap.tipoRoupa == Aparencia.Roupa.MOLETOM) { preencher(c, golaAtras, cRoupaSombra); linha(c, golaAtras, cRoupaLinha, 0.5f, 0.9f); }
         if (ap.acessorios.contains(Aparencia.FONE)) aroFone(c);
-        ps.setShader(shPescoco); c.drawPath(pescoco, ps);
-        if (ap.tipoRoupa == Aparencia.Roupa.JAQUETA) {  // camiseta clara por baixo
-            p.setColor(0xFFEDEDF2); c.drawRect(-9, 30, 9, 56, p);
+        ps.setShader(shPescoco); ps.setAlpha(255); c.drawPath(pescoco, ps);
+        c.save();  // sombra do queixo no pescoço (o rosto vem por cima)
+        c.clipPath(pescoco);
+        c.translate(hx * 0.8f, 0);
+        preencher(c, sombraQueixo, cPeleSombra2);
+        c.restore();
+        linha(c, pescoco, cPeleLinha, 0.45f, 0.7f);
+        if (ap.tipoRoupa == Aparencia.Roupa.JAQUETA) {
+            preencher(c, camiseta, cCamiseta);
+            preencher(c, camisetaSombra, cCamisetaSombra);
         }
-        ps.setShader(shRoupa); c.drawPath(corpo, ps);
-        linha(c, corpo, escuro(cRoupa, 0.55f), 0.8f, 0.8f);
-        linha(c, detalhesRoupa, ap.tipoRoupa == Aparencia.Roupa.MOLETOM ? claro(cRoupa, 0.55f) : escuro(cRoupa, 0.5f), 0.8f, 0.85f);
+        linha(c, clavicula, cPeleLinha, 0.35f, ap.tipoRoupa == Aparencia.Roupa.MOLETOM ? 0 : 0.45f);
+        preencher(c, corpo, cRoupa);
+        preencher(c, corpoSombra, cRoupaSombra);
+        preencher(c, corpoLuz, alfa(cRoupaClara, 0.8f));
+        linha(c, dobras, cRoupaLinha, 0.45f, 0.85f);
+        linha(c, corpo, cRoupaLinha, 0.55f, 1f);
         if (ap.tipoRoupa == Aparencia.Roupa.MOLETOM) {  // ponteiras dos cordões
-            p.setColor(claro(cRoupa, 0.7f)); c.drawCircle(-4.4f, 48.4f, 0.9f, p); c.drawCircle(4.0f, 47.4f, 0.9f, p);
+            p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(claro(cRoupa, 0.75f)); c.drawCircle(-3.4f, 38.4f, 0.7f, p); c.drawCircle(3.0f, 37.4f, 0.7f, p);
         }
-        if (!estampa.isEmpty()) { p.setColor(alfa(cAcento, 0.9f)); c.drawPath(estampa, p); }
+        if (!estampa.isEmpty()) { preencher(c, estampa, alfa(cAcento, 0.95f)); linha(c, estampa, escuro(cAcento, 0.5f), 0.35f, 0.8f); }
         if (ap.acessorios.contains(Aparencia.FONE)) conchasFone(c);
         c.restore();
 
         // cabeça
         c.save();
         cabeca(c, hx, hy);
-        // rosto
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(cPele);
-        c.drawPath(face, p);
-        // sombra da franja na testa e nas laterais (só dentro do rosto)
+        preencher(c, orelhas, cPele);
+        linha(c, orelhas, cPeleLinha, 0.45f, 0.85f);
+        preencher(c, face, cPele);
+        // sombras de cel no rosto: debaixo da franja e das mechas dos lados (só dentro do rosto)
         c.save();
         c.clipPath(face);
-        c.translate(0.6f + gx * 0.3f, 2.6f);
-        p.setColor(alfa(cPeleSombra, 0.85f));
-        c.drawPath(franja, p);
-        c.drawPath(mechas, p);
+        c.translate(0.5f + gx * 0.2f, 2.0f);
+        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(cPeleSombra);
+        for (Path q : mechasFranja) c.drawPath(q, p);
+        c.drawPath(topoCabeca, p);
+        c.translate(-0.5f, -1f);
+        c.drawPath(mechasLado, p);
         c.restore();
-        linha(c, face, cPeleLinha, 0.75f, 0.55f);
+        linha(c, contornoFace, cPeleLinha, 0.5f, 0.95f);
+        // sombra do queixo no pescoço (fica atrás do rosto, mas desenhada aqui por cima do pescoço)
 
         // traços do rosto (movem um pouco mais que a cabeça: dá ideia de virar)
         c.save();
-        c.translate(gx * 1.5f, gy * 0.8f);
+        c.translate(gx * 1.0f, gy * 0.6f);
         bochechas(c);
         olhos(c, piscada, sono);
         sobrancelhas(c);
@@ -600,27 +746,28 @@ public final class Rosto {
 
         // franja e mechas da frente (parallax menor que os traços)
         c.save();
-        c.translate(gx * 0.7f, 0);
-        int contorno = escuro(cCabelo, 0.62f);
-        ps.setShader(shCabelo); ps.setAlpha(255);
-        c.drawPath(mechas, ps);
-        linha(c, mechas, contorno, 0.7f, 0.7f);
-        c.drawPath(topoCabeca, ps);
-        linha(c, contornoTopo, contorno, 0.8f, 0.75f);
-        linha(c, fiosFranja, cCabeloEsc, 0.55f, 0.45f);
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(alfa(cCabeloClaro, 0.7f));
-        c.drawPath(brilhoCabelo, p);
-        for (int i = 0; i < mechasFranja.size(); i++) {
-            c.drawPath(mechasFranja.get(i), ps);
-            pl.setShader(shBordaFranja); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.7f);  // o contorno some perto da raiz
-            pl.setStrokeCap(Paint.Cap.ROUND); pl.setStrokeJoin(Paint.Join.ROUND); pl.setAlpha(255);
-            c.drawPath(bordasFranja.get(i), pl);
-            pl.setShader(null);
+        c.translate(gx * 0.45f, 0);
+        if (fiosLado.isEmpty()) {
+            preencher(c, mechasLado, cCabelo);
+            preencher(c, mechasLadoSombra, cCabeloSombra);
+            if (ap.mechas != 0) pontasColoridas(c, mechasLado, 16f, 44f);
+            linha(c, mechasLado, cCabeloLinha, 0.5f, 0.95f);
+        } else desenharMechas(c, fiosLado, cCabelo, cCabeloSombra, 8f, 42f);
+        for (int i = 0; i < mechasFranja.size(); i++) {  // as mechas primeiro: o topo da cabeça cobre as raízes
+            ps.setShader(shFranja); ps.setAlpha(255); c.drawPath(mechasFranja.get(i), ps);
+            preencher(c, sombrasFranja.get(i), cCabeloSombra);
+            if (ap.mechas != 0) pontasColoridas(c, mechasFranja.get(i), -12f, 0f);
+            linha(c, bordasFranja.get(i), cCabeloLinha, 0.38f, 0.75f);
         }
+        ps.setShader(shTopo); ps.setAlpha(255); c.drawPath(topoCabeca, ps);
+        preencher(c, topoSombra, cCabeloSombra);
+        linha(c, fiosTopo, cCabeloSombra, 0.45f, 0.7f);
+        preencher(c, brilhoCabelo, alfa(cCabeloClaro, 0.6f));
+        linha(c, contornoTopo, cCabeloLinha, 0.5f, 0.95f);
         if (ap.acessorios.contains(Aparencia.ESTRELA)) presilha(c);
         if (ap.acessorios.contains(Aparencia.LACO)) laco(c);
-        if (ap.estilo == Aparencia.Estilo.RABO) prendedor(c, 24f, -39f);
-        if (ap.estilo == Aparencia.Estilo.CHIQUINHA) { prendedor(c, 27.5f, -33f); prendedor(c, -27.5f, -33f); }
+        if (ap.estilo == Aparencia.Estilo.RABO) prendedor(c, 16.5f, -36.5f);
+        if (ap.estilo == Aparencia.Estilo.CHIQUINHA) { prendedor(c, 19.5f, -31f); prendedor(c, -19.5f, -31f); }
         c.restore();
 
         if (sono > 0.5f) zzz(c, agora);
@@ -628,26 +775,48 @@ public final class Rosto {
         c.restore();  // escala do círculo
     }
 
+    private void desenharMechas(Canvas c, ArrayList<Mecha> ms, int base, int sombra, float pontaDe, float pontaAte) {
+        for (Mecha m : ms) {
+            preencher(c, m.forma, base);
+            preencher(c, m.sombra, sombra);
+            if (ap.mechas != 0) pontasColoridas(c, m.forma, pontaDe, pontaAte);
+            linha(c, m.borda, cCabeloLinha, 0.45f, 0.95f);
+        }
+    }
+
+    /** As pontas da cor das mechas: o fim de cada mecha (de {@code y0} para baixo) ganha a cor, num degradê. */
+    private void pontasColoridas(Canvas c, Path mecha, float y0, float y1) {
+        ps.setShader(new LinearGradient(0, y0, 0, y1, new int[]{alfa(cPontas, 0), alfa(cPontas, 0.85f)}, null, Shader.TileMode.CLAMP));
+        ps.setAlpha(255);
+        c.drawPath(mecha, ps);
+    }
+
     /** Transformação da cabeça: inclina em volta do pescoço. */
     private void cabeca(Canvas c, float dx, float dy) {
         c.translate(dx, dy);
-        c.rotate(incl, 0, 28);
+        c.rotate(incl, 0, PIVO_Y);
+    }
+
+    private void preencher(Canvas c, Path path, int cor) {
+        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(cor);
+        c.drawPath(path, p);
     }
 
     private void linha(Canvas c, Path path, int cor, float largura, float a) {
+        if (a <= 0) return;
         pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(largura);
         pl.setStrokeCap(Paint.Cap.ROUND); pl.setStrokeJoin(Paint.Join.ROUND);
-        pl.setColor(alfa(cor, a));
+        pl.setColor(alfa(cor, a * (Color.alpha(cor) / 255f)));
         c.drawPath(path, pl);
     }
 
-    private static final float[][] ESTRELAS = {{-36, -30, 0.9f}, {-28, -42, 0.6f}, {33, -33, 0.8f}, {40, -14, 0.55f}, {-41, -8, 0.6f}, {24, -44, 0.5f}, {-17, -46, 0.45f}};
+    private static final float[][] ESTRELAS = {{-36, -30, 0.8f}, {-28, -42, 0.55f}, {33, -33, 0.75f}, {40, -14, 0.5f}, {-41, -8, 0.55f}, {26, -43, 0.45f}, {-19, -46, 0.4f}, {38, 4, 0.45f}};
 
     private void estrelasDoFundo(Canvas c, long agora) {
         p.setShader(null); p.setStyle(Paint.Style.FILL);
         for (int i = 0; i < ESTRELAS.length; i++) {
             float[] e = ESTRELAS[i];
-            float brilho = 0.35f + 0.35f * (float) (0.5 + 0.5 * Math.sin(agora / 1700.0 + i * 1.9));
+            float brilho = 0.3f + 0.35f * (float) (0.5 + 0.5 * Math.sin(agora / 1700.0 + i * 1.9));
             p.setColor(alfa(0xFFBFD8FF, brilho));
             c.drawCircle(e[0], e[1], e[2], p);
         }
@@ -657,21 +826,18 @@ public final class Rosto {
         float r = Math.max(0, Math.min(1, rubor));
         if (r < 0.02f) return;
         for (int s = -1; s <= 1; s += 2) {
-            float cx = s * 15.2f, cy = 12.2f;
+            float cx = s * 9.4f, cy = 2.6f;
             ps.setShader(s < 0 ? shRuborE : shRuborD);
             ps.setAlpha(Math.round(255 * r));
-            rf.set(cx - 5.6f, cy - 3f, cx + 5.6f, cy + 3f);
+            rf.set(cx - 4f, cy - 2f, cx + 4f, cy + 2f);
             c.drawOval(rf, ps);
             if (r > 0.55f) {  // tracinhos de vergonha
-                pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.55f); pl.setStrokeCap(Paint.Cap.ROUND);
+                pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.4f); pl.setStrokeCap(Paint.Cap.ROUND);
                 pl.setColor(alfa(0xFFE0506A, (r - 0.55f) * 1.6f));
-                for (int k = -1; k <= 1; k++) c.drawLine(cx + k * 1.9f + 0.9f, cy - 1.3f, cx + k * 1.9f - 0.5f, cy + 1.1f, pl);
+                for (int k = -1; k <= 1; k++) c.drawLine(cx + k * 1.3f + 0.6f, cy - 0.9f, cx + k * 1.3f - 0.3f, cy + 0.8f, pl);
             }
         }
     }
-
-    // olho: canto de dentro u=-L, de fora u=+L
-    static final float OLHO_X = 11.3f, OLHO_Y = 3.8f, L = 7.3f;
 
     private static float bump(float t, float a, float pw) {
         if (t <= 0 || t >= 1) return 0;
@@ -681,19 +847,20 @@ public final class Rosto {
     private static final int N = 14;
     private final float[] topo = new float[N + 1], base = new float[N + 1], xs = new float[N + 1];
 
-    /** Pálpebras de um olho: {@code s} = +1 olho da direita (na tela), -1 da esquerda. */
+    /** Pálpebras de um olho: {@code s} = +1 olho da direita (na tela), -1 da esquerda. Olho amendoado, canto de fora
+     *  um pouco mais alto. */
     private void palpebras(int s, float aberto, float squint, float raivaLado, float tristeLado) {
         for (int i = 0; i <= N; i++) {
             float t = i / (float) N;               // 0 dentro, 1 fora
             float u = -L + 2 * L * t;
-            float linhaY = OLHO_Y + 0.6f + (-0.9f) * t;  // canto de fora um pouco mais alto
-            float topAberto = linhaY - 8.6f * bump(t, 1.18f, 0.62f);
-            topAberto += raivaLado * 2.6f * (1 - t) * bump(t, 1f, 0.5f) - tristeLado * 1.4f * t * bump(t, 1f, 0.5f);
-            float fechadaNormal = linhaY + 1.3f * bump(t, 1f, 0.9f);
-            float fechadaFeliz = linhaY - 2.8f * bump(t, 1f, 0.9f);
+            float linhaY = OLHO_Y + 0.9f - 1.1f * t;
+            float topAberto = linhaY - 5.9f * bump(t, 1.2f, 0.6f);
+            topAberto += raivaLado * 1.8f * (1 - t) * bump(t, 1f, 0.5f) - tristeLado * 0.9f * t * bump(t, 1f, 0.5f);
+            float fechadaNormal = linhaY + 0.9f * bump(t, 1f, 0.9f);
+            float fechadaFeliz = linhaY - 1.9f * bump(t, 1f, 0.9f);
             float fechadaY = fechadaNormal + (fechadaFeliz - fechadaNormal) * feliz;
-            float bot = linhaY + 5.3f * bump(t, 0.95f, 0.85f);
-            bot -= squint * 3.2f * bump(t, 0.95f, 0.85f);
+            float bot = linhaY + 2.1f * bump(t, 0.9f, 0.8f);
+            bot -= squint * 1.6f * bump(t, 0.95f, 0.85f);
             float top = fechadaY + (topAberto - fechadaY) * aberto;
             if (bot < top) bot = top;
             xs[i] = s * OLHO_X + s * u; topo[i] = top; base[i] = bot;
@@ -705,35 +872,31 @@ public final class Rosto {
         float squint = rv * 0.38f + amor * 0.12f + Math.max(0, sorriso - 0.6f) * 0.5f;
         float aberto = Math.max(0, Math.min(1.12f, abertura * (1 - piscada))) * (1 - sono) * (1 - feliz);
         for (int s = -1; s <= 1; s += 2) {
-            palpebras(s, Math.min(1, aberto) * (aberto > 1 ? 1 : 1), squint, rv, Math.max(0, -sorriso - 0.2f));
-            float abertoReal = aberto;
+            palpebras(s, Math.min(1, aberto), squint, rv, Math.max(0, -sorriso - 0.2f));
             olho.reset();
             olho.moveTo(xs[0], topo[0]);
             for (int i = 1; i <= N; i++) olho.lineTo(xs[i], topo[i]);
             for (int i = N; i >= 0; i--) olho.lineTo(xs[i], base[i]);
             olho.close();
 
-            if (abertoReal > 0.1f) {
-                // branco do olho, com sombra da pálpebra
+            if (aberto > 0.1f) {
                 ps.setShader(shBranco); ps.setAlpha(255);
                 c.drawPath(olho, ps);
                 c.save();
                 c.clipPath(olho);
-                iris(c, s * OLHO_X + gx * 1.9f + s * 0.3f, OLHO_Y - 0.3f + gy * 1.5f);
-                // sombra da pálpebra de cima por dentro
-                tmp.reset(); tmp.moveTo(xs[0], topo[0]);
+                iris(c, s * OLHO_X + gx * 1.4f + s * 0.15f, OLHO_Y - 1.2f + gy * 1.0f);
+                tmp.reset(); tmp.moveTo(xs[0], topo[0]);  // sombra da pálpebra de cima por dentro
                 for (int i = 1; i <= N; i++) tmp.lineTo(xs[i], topo[i]);
-                linha(c, tmp, escuro(ap.olhos, 0.55f), 1.6f, 0.45f);
+                linha(c, tmp, sombra(ap.olhos, 0.5f), 1.2f, 0.5f);
                 c.restore();
                 cilios(c, s, true);
-                // cílio de baixo (curto, no canto de fora)
-                tmp.reset();
-                for (int i = (int) (N * 0.6f); i <= N - 1; i++) { if (i == (int) (N * 0.6f)) tmp.moveTo(xs[i], base[i] + 0.2f); else tmp.lineTo(xs[i], base[i] + 0.2f); }
-                linha(c, tmp, cCilio, 0.6f, 0.55f);
-                // dobra da pálpebra
-                tmp.reset();
-                for (int i = 3; i <= N - 1; i++) { float y = topo[i] - 2.2f - 0.3f * (1 - abertoReal); if (i == 3) tmp.moveTo(xs[i], y); else tmp.lineTo(xs[i], y); }
-                linha(c, tmp, cPeleLinha, 0.5f, 0.35f * Math.min(1, abertoReal));
+                tmp.reset();  // linha de baixo: fina, do meio para fora
+                int i0 = (int) (N * 0.45f);
+                for (int i = i0; i <= N - 1; i++) { if (i == i0) tmp.moveTo(xs[i], base[i] + 0.15f); else tmp.lineTo(xs[i], base[i] + 0.15f); }
+                linha(c, tmp, cCilio, 0.42f, 0.75f);
+                tmp.reset();  // dobra da pálpebra
+                for (int i = 3; i <= N - 1; i++) { float y = topo[i] - 1.35f - 0.2f * (1 - aberto); if (i == 3) tmp.moveTo(xs[i], y); else tmp.lineTo(xs[i], y); }
+                linha(c, tmp, cPeleLinha, 0.35f, 0.55f * Math.min(1, aberto));
             } else {
                 cilios(c, s, false);
             }
@@ -743,58 +906,51 @@ public final class Rosto {
     private void cilios(Canvas c, int s, boolean aberto) {
         if (aberto) {
             cilio.reset();
-            cilio.moveTo(xs[0], topo[0] + 0.2f);
+            cilio.moveTo(xs[0], topo[0] + 0.15f);
             for (int i = 1; i <= N; i++) cilio.lineTo(xs[i], topo[i]);
-            // ponta de fora (rabinho do cílio)
             float ox = xs[N], oy = topo[N];
-            cilio.quadTo(ox + s * 1.6f, oy - 0.4f, ox + s * 3.3f, oy - 2.6f);  // rabinho do cílio
-            cilio.quadTo(ox + s * 1.2f, oy - 2.2f, ox - s * 0.4f, oy - 2.3f);
+            cilio.quadTo(ox + s * 1.0f, oy - 0.2f, ox + s * 2.1f, oy - 1.6f);  // rabinho do cílio
+            cilio.quadTo(ox + s * 0.8f, oy - 1.3f, ox - s * 0.3f, oy - 1.4f);
             for (int i = N - 1; i >= 0; i--) {
                 float t = i / (float) N;
-                float w = 0.85f + 1.9f * (float) Math.pow(t, 1.15);
+                float w = 0.45f + 0.9f * (float) Math.pow(t, 1.1);
                 cilio.lineTo(xs[i], topo[i] - w);
             }
             cilio.close();
-            p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(cCilio);
-            c.drawPath(cilio, p);
+            preencher(c, cilio, cCilio);
         } else {  // fechado: uma linha com o rabinho
             tmp.reset();
             tmp.moveTo(xs[0], topo[0]);
             for (int i = 1; i <= N; i++) tmp.lineTo(xs[i], topo[i]);
-            linha(c, tmp, cCilio, 1.25f, 1f);
+            linha(c, tmp, cCilio, 0.8f, 1f);
             tmp.reset();
-            tmp.moveTo(xs[N], topo[N]); tmp.lineTo(xs[N] + s * 1.8f, topo[N] - (feliz > 0.5f ? -0.6f : 1.2f));
-            linha(c, tmp, cCilio, 0.9f, 1f);
+            tmp.moveTo(xs[N], topo[N]); tmp.lineTo(xs[N] + s * 1.2f, topo[N] - (feliz > 0.5f ? -0.4f : 0.8f));
+            linha(c, tmp, cCilio, 0.6f, 1f);
         }
     }
 
     private void iris(Canvas c, float ix, float iy) {
-        float rx = 5.3f, ry = 6.6f;
+        float rx = 3.25f, ry = 4.2f;
         int cor = ap.olhos;
         c.save();
         c.translate(ix, iy);  // o degradê da íris é fixo em (0,0): nada é criado por quadro
         ps.setShader(shIris); ps.setAlpha(255);
         rf.set(-rx, -ry, rx, ry);
         c.drawOval(rf, ps);
-        // brilho de baixo (lua)
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(alfa(claro(cor, 0.65f), 0.55f));
-        rf.set(-3.6f, 0.6f, 3.6f, 5.6f);
+        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(alfa(claro(cor, 0.7f), 0.55f));  // luz de baixo
+        rf.set(-2.3f, 0.6f, 2.3f, 3.8f);
         c.drawOval(rf, p);
-        // pupila
-        p.setColor(escuro(cor, 0.82f));
-        rf.set(-2.2f, -3.2f, 2.2f, 2.4f);
+        p.setColor(sombra(cor, 0.82f));  // pupila
+        rf.set(-1.35f, -2.1f, 1.35f, 1.6f);
         c.drawOval(rf, p);
-        // aro
-        pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.55f); pl.setColor(alfa(escuro(cor, 0.7f), 0.9f));
+        pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.35f); pl.setColor(alfa(sombra(cor, 0.72f), 0.95f));
         rf.set(-rx, -ry, rx, ry);
         c.drawOval(rf, pl);
-        // brilhos (a luz vem sempre do mesmo lado)
-        p.setColor(0xF2FFFFFF);
-        if (amor > 0.5f) coracao(c, -1.7f, -2.4f, 2.3f);
-        else { rf.set(-3.6f, -4.8f, -0.4f, -0.6f); c.drawOval(rf, p); }
+        p.setColor(0xF5FFFFFF);  // brilhos (a luz vem sempre do mesmo lado)
+        if (amor > 0.5f) coracao(c, -0.9f, -1.5f, 1.3f);
+        else { rf.set(-2.4f, -3.3f, -0.2f, -0.3f); c.drawOval(rf, p); }
         p.setColor(0xD9FFFFFF);
-        c.drawCircle(2.2f, 2.6f, 0.95f, p);
-        c.drawCircle(0.6f, -3.4f, 0.45f, p);
+        c.drawCircle(1.3f, 1.5f, 0.5f, p);
         c.restore();
     }
 
@@ -811,133 +967,132 @@ public final class Rosto {
         float rv = Math.max(0, Math.min(1, raiva));
         float triste = Math.max(0, Math.min(1, -sorriso - 0.25f));
         for (int s = -1; s <= 1; s += 2) {
-            float sobe = sobeSobr * (s == 1 && "pensando".equals(estado) ? 1.6f : 1f) * 2.2f;
-            float yi = -8.4f - sobe + rv * 2.4f - triste * 1.6f;   // ponta de dentro
-            float yf = -8.9f - sobe * 0.7f - rv * 0.4f + triste * 0.6f;
-            float xi = s * 5.2f, xf = s * 18.6f;
+            float sobe = sobeSobr * (s == 1 && "pensando".equals(estado) ? 1.6f : 1f) * 1.4f;
+            float yi = -9.4f - sobe + rv * 1.6f - triste * 1.0f;
+            float yf = -9.9f - sobe * 0.7f - rv * 0.3f + triste * 0.4f;
+            float xi = s * 3.0f, xf = s * 12.4f;
             tmp.reset();
-            tmp.moveTo(xi, yi + 0.5f);
-            tmp.quadTo(s * 12f, yi - 1.9f - (1 - rv) * 0.4f, xf, yf + 0.25f);
-            tmp.quadTo(s * 12f, yi - 1.0f - (1 - rv) * 0.4f, xi, yi - 0.55f);
+            tmp.moveTo(xi, yi + 0.3f);
+            tmp.quadTo(s * 8.2f, yi - 1.3f - (1 - rv) * 0.3f, xf, yf + 0.15f);
+            tmp.quadTo(s * 8.2f, yi - 0.7f - (1 - rv) * 0.3f, xi, yi - 0.35f);
             tmp.close();
-            p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(alfa(cCilio, 0.88f));
-            c.drawPath(tmp, p);
+            preencher(c, tmp, alfa(cCilio, 0.9f));
         }
     }
 
     private void nariz(Canvas c) {
-        tmp.reset();
-        tmp.moveTo(0.4f, 10.3f); tmp.quadTo(1.3f, 11.4f, 0.5f, 12.1f);
-        linha(c, tmp, cPeleLinha, 0.6f, 0.5f);
+        tmp.reset();  // sombra do lado do nariz e a pontinha
+        tmp.moveTo(0.9f, 0.6f); tmp.quadTo(1.5f, 2.6f, 0.6f, 3.4f); tmp.quadTo(1.1f, 2.4f, 0.9f, 0.6f); tmp.close();
+        preencher(c, tmp, alfa(cPeleSombra2, 0.75f));
+        tmp.reset(); tmp.moveTo(-0.2f, 3.5f); tmp.lineTo(0.7f, 3.4f);
+        linha(c, tmp, cPeleLinha, 0.35f, 0.75f);
     }
 
     private void desenharBoca(Canvas c) {
         float ab = Math.max(0, Math.min(1, bocaAb));
         float sr = Math.max(-1, Math.min(1, sorriso)) * (1 - ab * 0.5f);
         float rv = Math.max(0, Math.min(1, raiva));
-        float y = 17.4f, hw = 2.3f + 2.7f * bocaLarg + Math.max(0, sr) * 0.8f;
-        float dx = "pensando".equals(estado) ? -1.2f : 0;
-        float cantoY = y - sr * 1.1f + rv * 0.5f;
+        float y = BOCA_Y, hw = 1.5f + 1.6f * bocaLarg + Math.max(0, sr) * 0.5f;
+        float dx = "pensando".equals(estado) ? -0.8f : 0;
+        float cantoY = y - sr * 0.7f + rv * 0.35f;
         if (ab < 0.08f) {
             boca.reset();
             boca.moveTo(dx - hw, cantoY);
-            boca.quadTo(dx, y + sr * 2.0f - rv * 0.9f, dx + hw, cantoY);
-            linha(c, boca, cLabio, 0.95f, 1f);
+            boca.quadTo(dx, y + sr * 1.3f - rv * 0.6f, dx + hw, cantoY);
+            linha(c, boca, cLabio, 0.55f, 1f);
             return;
         }
-        float topoY = y - 0.4f - ab * 0.5f + sr * 0.7f;
-        float baixoY = y + 0.8f + 5.4f * ab + sr * 0.5f;
+        float topoY = y - 0.25f - ab * 0.3f + sr * 0.45f;
+        float baixoY = y + 0.5f + 3.2f * ab + sr * 0.3f;
         boca.reset();
         boca.moveTo(dx - hw, cantoY);
-        boca.quadTo(dx, topoY - (topoY - cantoY) * 0.2f - 0.6f, dx + hw, cantoY);
+        boca.quadTo(dx, topoY - (topoY - cantoY) * 0.2f - 0.4f, dx + hw, cantoY);
         boca.quadTo(dx + hw * 0.7f, baixoY, dx, baixoY);
         boca.quadTo(dx - hw * 0.7f, baixoY, dx - hw, cantoY);
         boca.close();
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(0xFF6A2232);
-        c.drawPath(boca, p);
+        preencher(c, boca, 0xFF6A2232);
         c.save();
         c.clipPath(boca);
         p.setColor(0xFFE4737F);  // língua
-        rf.set(dx - hw * 0.65f, baixoY - 2.6f, dx + hw * 0.65f, baixoY + 1.6f);
+        rf.set(dx - hw * 0.65f, baixoY - 1.6f, dx + hw * 0.65f, baixoY + 1.0f);
         c.drawOval(rf, p);
         if (ab > 0.4f && bocaLarg > 0.45f) {  // dentes de cima
             p.setColor(0xFFFFFFFF);
-            c.drawRect(dx - hw, topoY - 2, dx + hw, topoY + 0.9f + ab * 0.5f, p);
+            c.drawRect(dx - hw, topoY - 2, dx + hw, topoY + 0.55f + ab * 0.3f, p);
         }
         c.restore();
-        linha(c, boca, cLabio, 0.65f, 0.95f);
+        linha(c, boca, cLabio, 0.45f, 0.95f);
     }
 
     private void oculos(Canvas c) {
-        pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.9f); pl.setColor(alfa(0xFF2A2A34, 0.95f));
+        pl.setShader(null); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.6f); pl.setColor(alfa(0xFF2A2A34, 0.95f));
         for (int s = -1; s <= 1; s += 2) {
-            rf.set(s * OLHO_X - 8.6f, OLHO_Y - 6.8f, s * OLHO_X + 8.6f, OLHO_Y + 6.6f);
-            c.drawRoundRect(rf, 4.5f, 4.5f, pl);
+            rf.set(s * OLHO_X - 5.6f, OLHO_Y - 4.4f, s * OLHO_X + 5.6f, OLHO_Y + 3.4f);
+            c.drawRoundRect(rf, 3f, 3f, pl);
         }
-        c.drawLine(-2.7f, OLHO_Y - 1.5f, 2.7f, OLHO_Y - 1.5f, pl);
+        c.drawLine(-1.9f, OLHO_Y - 1.4f, 1.9f, OLHO_Y - 1.4f, pl);
         p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(0x22FFFFFF);
-        for (int s = -1; s <= 1; s += 2) { rf.set(s * OLHO_X - 8.6f, OLHO_Y - 6.8f, s * OLHO_X + 8.6f, OLHO_Y + 6.6f); c.drawRoundRect(rf, 4.5f, 4.5f, p); }
+        for (int s = -1; s <= 1; s += 2) { rf.set(s * OLHO_X - 5.6f, OLHO_Y - 4.4f, s * OLHO_X + 5.6f, OLHO_Y + 3.4f); c.drawRoundRect(rf, 3f, 3f, p); }
     }
 
     private void aroFone(Canvas c) {  // atrás do pescoço
         tmp.reset();
-        tmp.moveTo(-14.5f, 39f);
-        tmp.cubicTo(-17f, 26.5f, 17f, 26.5f, 14.5f, 39f);
-        linha(c, tmp, 0xFF22232B, 3.0f, 1f);
-        linha(c, tmp, cAcento, 0.8f, 0.8f);
+        tmp.moveTo(-10.5f, 28f);
+        tmp.cubicTo(-12.5f, 18.5f, 12.5f, 18.5f, 10.5f, 28f);
+        linha(c, tmp, 0xFF1E1F26, 2.2f, 1f);
+        linha(c, tmp, cAcento, 0.55f, 0.85f);
     }
 
     private void conchasFone(Canvas c) {
         for (int s = -1; s <= 1; s += 2) {
             c.save();
-            c.translate(s * 14.6f, 40.6f);
-            c.rotate(s * 18f);
+            c.translate(s * 10.8f, 28.6f);
+            c.rotate(s * 20f);
             p.setShader(null); p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF22232B); rf.set(-4.6f, -5.6f, 4.6f, 5.6f); c.drawRoundRect(rf, 3.6f, 3.6f, p);
-            p.setColor(0xFF34363F); rf.set(-3.4f, -4.4f, 3.4f, 4.4f); c.drawRoundRect(rf, 2.6f, 2.6f, p);
-            pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.9f); pl.setColor(cAcento);
-            rf.set(-2.6f, -3.6f, 2.6f, 3.6f); c.drawOval(rf, pl);
-            p.setColor(0x55FFFFFF); rf.set(-3.2f, -4.2f, -1.2f, -1.2f); c.drawOval(rf, p);
+            p.setColor(0xFF1E1F26); rf.set(-3.2f, -4.0f, 3.2f, 4.0f); c.drawRoundRect(rf, 2.5f, 2.5f, p);
+            p.setColor(0xFF353742); rf.set(-2.3f, -3.1f, 2.3f, 3.1f); c.drawRoundRect(rf, 1.8f, 1.8f, p);
+            pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(0.6f); pl.setColor(cAcento);
+            rf.set(-1.8f, -2.5f, 1.8f, 2.5f); c.drawOval(rf, pl);
+            p.setColor(0x66FFFFFF); rf.set(-2.2f, -3.0f, -0.8f, -0.9f); c.drawOval(rf, p);
             c.restore();
         }
     }
 
     private void presilha(Canvas c) {
         tmp.reset();
-        estrela(tmp, -15.8f, -23.5f, 3.4f, 1.45f, -100);
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFD36B);
-        c.drawPath(tmp, p);
-        linha(c, tmp, 0xFFB8862E, 0.5f, 0.9f);
-        p.setColor(0xCCFFFFFF); c.drawCircle(-16.6f, -24.6f, 0.6f, p);
+        estrela(tmp, -11.5f, -19.5f, 2.3f, 1.0f, -100);
+        preencher(c, tmp, 0xFFFFD36B);
+        linha(c, tmp, 0xFFB8862E, 0.35f, 0.95f);
+        p.setColor(0xCCFFFFFF); c.drawCircle(-12.0f, -20.3f, 0.45f, p);
     }
 
     private void laco(Canvas c) {
-        float x = 17.5f, y = -36f;
+        float x = 13f, y = -33f;
         tmp.reset();
-        tmp.moveTo(x, y); tmp.cubicTo(x - 7, y - 6, x - 9, y + 3, x, y + 0.5f);
-        tmp.moveTo(x, y); tmp.cubicTo(x + 7, y - 6, x + 9, y + 3, x, y + 0.5f);
+        tmp.moveTo(x, y); tmp.cubicTo(x - 5, y - 4.5f, x - 6.5f, y + 2, x, y + 0.4f);
+        tmp.moveTo(x, y); tmp.cubicTo(x + 5, y - 4.5f, x + 6.5f, y + 2, x, y + 0.4f);
         int cor = ap.mechas != 0 ? ap.mechas : 0xFFE8456E;
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(cor);
-        c.drawPath(tmp, p);
-        linha(c, tmp, escuro(cor, 0.5f), 0.5f, 0.9f);
-        p.setColor(escuro(cor, 0.25f)); c.drawCircle(x, y + 0.2f, 1.5f, p);
+        preencher(c, tmp, cor);
+        linha(c, tmp, escuro(cor, 0.5f), 0.4f, 0.9f);
+        p.setColor(escuro(cor, 0.25f)); c.drawCircle(x, y + 0.2f, 1.1f, p);
     }
 
     private void prendedor(Canvas c, float x, float y) {
-        p.setShader(null); p.setStyle(Paint.Style.FILL); p.setColor(cAcento);
-        c.drawCircle(x, y, 2.4f, p);
-        p.setColor(0x66FFFFFF); c.drawCircle(x - 0.7f, y - 0.8f, 0.8f, p);
+        preencher(c, tmp(x, y), cAcento);
+        p.setColor(0x66FFFFFF); c.drawCircle(x - 0.5f, y - 0.6f, 0.6f, p);
     }
+
+    private Path tmp(float x, float y) { tmp.reset(); tmp.addCircle(x, y, 1.8f, Path.Direction.CW); return tmp; }
 
     private void zzz(Canvas c, long agora) {
         float f = (agora % 3000) / 3000f;
         p.setShader(null); p.setStyle(Paint.Style.FILL);
-        p.setTextSize(7f);
+        p.setTextSize(6f);
         p.setColor(alfa(0xFF9FC3FF, 0.9f * (1 - f)));
-        c.drawText("z", 26 + f * 6, -14 - f * 10, p);
-        p.setTextSize(5f);
-        p.setColor(alfa(0xFF9FC3FF, 0.7f * (1 - ((f + 0.5f) % 1))));
+        c.drawText("z", 20 + f * 6, -18 - f * 10, p);
+        p.setTextSize(4.2f);
         float g = (f + 0.5f) % 1;
-        c.drawText("z", 23 + g * 6, -8 - g * 10, p);
+        p.setColor(alfa(0xFF9FC3FF, 0.7f * (1 - g)));
+        c.drawText("z", 17 + g * 6, -12 - g * 10, p);
     }
 }
