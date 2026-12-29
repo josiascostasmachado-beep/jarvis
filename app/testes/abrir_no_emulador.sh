@@ -232,6 +232,8 @@ conferir_rosto() {
     "$ADB" shell input swipe 900 1110 150 1110 300; sleep 0.6   # os botões de estado rolam: o Feliz fica no fim
     tem_na_tela 'Feliz' >/dev/null || true
     tocar_texto 'Feliz'; sleep 0.8; "$ADB" exec-out screencap -p > "$OUT/rosto_4_feliz.png" || true
+    if tem_na_tela 'Piscadinha'; then tocar_texto 'Piscadinha'; sleep 0.4; "$ADB" exec-out screencap -p > "$OUT/rosto_6_piscadinha.png" || true; fi
+    if tem_na_tela 'Rosa'; then tocar_texto 'Rosa'; sleep 1.2; "$ADB" exec-out screencap -p > "$OUT/rosto_7_rosa.png" || true; fi
     "$ADB" logcat -d | grep -E "rosto: [0-9]+ fps" | tail -3 || true
   else
     echo "::warning::não achei os botões da prévia do rosto"

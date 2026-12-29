@@ -45,6 +45,7 @@ java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteAjustes
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteFimDaFala
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteAparencia
+java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.TesteGestos
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL:$ORT$SHZ" com.josias.jarvis.TesteServidorLocal
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL$SHZ" com.josias.jarvis.TesteSeguranca
 java -Dstdout.encoding=UTF-8 -cp "$SAIDA:$ANDROID_ALL" com.josias.jarvis.cerebro.TesteDadosSeguros

@@ -398,6 +398,71 @@ public final class Personalidade {
 
     public static int afeto() { return laco().afeto; }
 
+    /** Os gestos que ela escolhe na resposta ([gesto:nome]) vão para o rosto dela. */
+    public static volatile java.util.function.Consumer<String> aoGesto;
+
+    /** [gesto:nome] e [cabelo:rosa|azul]: escolhas dela para o rosto, tiradas da fala. */
+    static final Pattern GESTO = Pattern.compile("\\[\\s*(gesto|cabelo)\\s*:\\s*([^\\]\\n]{1,30})\\]", Pattern.CASE_INSENSITIVE);
+
+    static void escolhaDoRosto(String tipo, String valor) {
+        try {
+            if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("cabel")) {
+                String v = Texto.semAcento(valor).toLowerCase(java.util.Locale.ROOT);
+                if (v.contains("rosa")) RostoSafira.setVariante("rosa"); else if (v.contains("azul")) RostoSafira.setVariante("azul");
+                return;
+            }
+            java.util.function.Consumer<String> g = aoGesto;
+            if (g != null) g.accept(valor.trim());
+        } catch (RuntimeException e) { /* o rosto não atrapalha a fala */ }
+    }
+
+    /** Uma ação escrita do jeito que vier (*ri*, (risos), [piscadinha], "dá uma piscadinha") vira o gesto do rosto.
+     *  null se não parece gesto. */
+    static String gestoDaAcao(String acao) {
+        String a = " " + Texto.semAcento(acao).toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z ]", " ") + " ";
+        if (a.contains("pisc")) return "piscadinha";
+        if (a.contains("revir")) return "revirar";
+        if (a.contains("suspir")) return "suspirar";
+        if (a.contains("cabelo")) return "cabelo";
+        if (a.contains("timid") || a.contains("vergonh") || a.contains("cora ") || a.contains("corad") || a.contains("envergonh")) return "timida";
+        if (a.contains("surpre") || a.contains("espant") || a.contains(" uau ") || a.contains(" oh ")) return "surpresa";
+        if (a.contains("gargalh") || a.contains("risada") || a.contains("riso") || a.contains(" ri ") || a.contains("rindo")
+                || a.contains(" rir ") || a.contains(" haha") || a.contains(" kkk") || a.contains(" rs ")) return "rir";
+        if (a.contains("sorri") || a.contains("sorriso")) return "sorrir";
+        if (a.contains("inclin")) return "inclinar";
+        if (a.contains("assent") || a.contains("acen") || a.contains("concord")) return "assentir";
+        if (a.contains("neg") || a.contains("balanca a cabeca") || a.contains("discord")) return "negar";
+        if (a.contains("pens")) return "pensar";
+        return null;
+    }
+
+    /** Emoji vira gesto (e sai da fala: a voz leria o nome dele). null se não é um que mexe o rosto. */
+    static String gestoDoEmoji(int cp) {
+        switch (cp) {
+            case 0x1F602: case 0x1F923: case 0x1F606: case 0x1F601: case 0x1F604: case 0x1F605: return "rir";
+            case 0x1F609: case 0x1F61C: return "piscadinha";
+            case 0x1F60A: case 0x1F642: case 0x1F600: case 0x263A: case 0x1F970: case 0x1F60D: return "sorrir";
+            case 0x1F633: case 0x1F648: case 0x1F97A: return "timida";
+            case 0x1F62E: case 0x1F632: case 0x1F631: case 0x1F92F: return "surpresa";
+            case 0x1F644: return "revirar";
+            case 0x1F614: case 0x1F625: case 0x1F62A: return "suspirar";
+            case 0x1F914: return "pensar";
+            default: return null;
+        }
+    }
+
+    /** Emoji, símbolo pictográfico, seletor de variação ou junção de emoji. */
+    static boolean ehEmoji(int cp) {
+        return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF) || cp == 0xFE0F || cp == 0x200D
+                || (cp >= 0x2B00 && cp <= 0x2BFF) || (cp >= 0x1F1E6 && cp <= 0x1F1FF);
+    }
+
+    static void gestoSolto(String g) {
+        if (g == null) return;
+        java.util.function.Consumer<String> c = aoGesto;
+        if (c != null) try { c.accept(g); } catch (RuntimeException e) { /* o rosto não atrapalha a fala */ }
+    }
+
     /** A marca de cada resposta ([afeto:-3..+3]) também vai para o rosto dela, que reage na hora. */
     public static volatile java.util.function.IntConsumer aoReagir;
 
@@ -486,6 +551,27 @@ public final class Personalidade {
     public static final class Filtro implements Conversa.Pedacos {
         private static final int ESPERA = 24;  // tamanho máximo de uma marca
         private static final int ESPERA_INFLUENCIA = 80;  // [influencia:+coisa] é mais comprida
+        private static final int ESPERA_ACAO = 60;        // *ri baixinho*, (dá uma piscadinha), [gesto:revirar os olhos]
+
+        /** Onde começa a próxima marca ou ação: [ * ( {. */
+        private static int abre(CharSequence s) {
+            for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); if (c == '[' || c == '*' || c == '(' || c == '{') return i; }
+            return -1;
+        }
+
+        /** Tira os emojis da fala (a voz leria o nome deles); o que é gesto vai para o rosto. */
+        private static String semEmoji(String t) {
+            StringBuilder b = null;
+            for (int i = 0; i < t.length(); ) {
+                int cp = t.codePointAt(i), n = Character.charCount(cp);
+                if (ehEmoji(cp)) {
+                    if (b == null) b = new StringBuilder(t.substring(0, i));
+                    gestoSolto(gestoDoEmoji(cp));
+                } else if (b != null) b.appendCodePoint(cp);
+                i += n;
+            }
+            return b == null ? t : b.toString();
+        }
         private static final int ESPERA_TELA = 260;       // [tela:pedido] mais ainda
         private final Conversa.Pedacos saida;
         private final StringBuilder pendente = new StringBuilder();
@@ -523,22 +609,50 @@ public final class Personalidade {
         private void soltar(boolean fim) {
             StringBuilder sai = new StringBuilder();
             while (pendente.length() > 0) {
-                int i = pendente.indexOf("[");
+                int i = abre(pendente);
                 if (i < 0) { sai.append(pendente); pendente.setLength(0); break; }
                 sai.append(pendente, 0, i);
                 pendente.delete(0, i);
+                char ab = pendente.charAt(0);
+                if (ab != '[') {  // *ação*, (ação), {ação}: o jeito que o modelo às vezes escreve gesto
+                    char fe = ab == '*' ? '*' : ab == '(' ? ')' : '}';
+                    int f = pendente.indexOf(String.valueOf(fe), 1);
+                    int nl = pendente.indexOf("\n");
+                    if (f < 0 || (nl >= 0 && nl < f)) {
+                        if (!fim && f < 0 && nl < 0 && pendente.length() <= ESPERA_ACAO) break;  // a ação pode estar chegando
+                        if (ab == '*') { pendente.deleteCharAt(0); continue; }  // asterisco solto não é falado
+                        sai.append(ab); pendente.deleteCharAt(0); continue;
+                    }
+                    String dentro = pendente.substring(1, f).trim();
+                    String gesto = gestoDaAcao(dentro);
+                    int palavras = dentro.isEmpty() ? 0 : dentro.split("\\s+").length;
+                    if (gesto != null) gestoSolto(gesto);
+                    if (gesto != null || ab == '{' || (ab == '*' && palavras >= 2)) { /* ação: não é falada */ }
+                    else if (ab == '*') sai.append(dentro);  // *ênfase* numa palavra: fala a palavra
+                    else sai.append(pendente, 0, f + 1);    // parêntese comum: fica
+                    pendente.delete(0, f + 1);
+                    continue;
+                }
                 int f = pendente.indexOf("]");
                 if (f < 0) {
                     String comeco = Texto.semAcento(pendente.toString()).replace(" ", "");
                     boolean influ = comeco.startsWith("[influ") && pendente.indexOf("\n") < 0;
                     boolean tl = comeco.startsWith("[tela") && pendente.indexOf("\n") < 0;
-                    if (!fim && pendente.length() <= (tl ? ESPERA_TELA : influ ? ESPERA_INFLUENCIA : ESPERA)) break;  // pode ser uma marca chegando
-                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti") || influ || tl)) {
+                    if (!fim && pendente.length() <= (tl ? ESPERA_TELA : influ ? ESPERA_INFLUENCIA : ESPERA_ACAO)) break;  // pode ser uma marca chegando
+                    if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti")
+                            || comeco.startsWith("[gest") || comeco.startsWith("[cabel") || influ || tl)) {
                         pendente.setLength(0); break;  // marca cortada no fim
                     }
                     sai.append('['); pendente.deleteCharAt(0); continue;
                 }
                 String trecho = pendente.substring(0, f + 1);
+                Matcher g = GESTO.matcher(trecho);
+                if (g.matches()) {
+                    String v = g.group(2);
+                    if (g.group(1).toLowerCase(java.util.Locale.ROOT).startsWith("cabel")) escolhaDoRosto(g.group(1), v);
+                    else { String n = gestoDaAcao(v); escolhaDoRosto("gesto", n != null ? n : v); }
+                    pendente.delete(0, f + 1); continue;
+                }
                 Matcher m = PADRAO_MARCA.matcher(trecho);
                 if (m.matches()) {
                     if (m.group(6) == null) marcou = true;  // [tela:...] não conta para o laço
@@ -547,10 +661,13 @@ public final class Personalidade {
                     else if (m.group(3) != null) mentira = true;
                     else if (m.group(6) != null) { if (tela == null) tela = m.group(6).trim(); }
                     else influencias.add(new String[]{m.group(4), m.group(5).trim()});
-                } else sai.append(trecho);
+                } else {
+                    String ge = gestoDaAcao(trecho);  // [risos], [piscadinha]...: vira gesto e não é falado
+                    if (ge != null) gestoSolto(ge); else sai.append(trecho);  // colchete comum ([1], [nota]) fica
+                }
                 pendente.delete(0, f + 1);
             }
-            String t = sai.toString();
+            String t = semEmoji(sai.toString()).replaceAll("[ \\t]{2,}", " ").replaceAll(" +([,.!?])", "$1");
             String resto = t.substring(t.replaceAll("\\s+$", "").length());  // espaço no fim espera: pode vir a marca
             t = t.substring(0, t.length() - resto.length());
             if (!fim) pendente.insert(0, resto);

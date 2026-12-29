@@ -82,10 +82,25 @@ public final class Rosto {
 
     /** Usa a ilustração de anime (assets/rosto) no lugar do desenho por código. false se a arte não carregou (fica o
      *  desenho por código, como reserva). */
-    public boolean usarArte(android.content.Context ctx) {
-        if (arte == null && RostoArte.carregar(ctx)) arte = new RostoArte();
+    public boolean usarArte(android.content.Context ctx) { return usarArte(ctx, RostoArte.AZUL); }
+
+    /** A mesma, numa das variantes ({@link RostoArte#AZUL} ou {@link RostoArte#ROSA}). Troca na hora se já desenhava outra. */
+    public boolean usarArte(android.content.Context ctx, String variante) {
+        String v = RostoArte.ROSA.equals(variante) ? RostoArte.ROSA : RostoArte.AZUL;
+        if (arte != null && v.equals(varianteArte)) return true;
+        android.graphics.Bitmap[] q = RostoArte.carregar(ctx, v);
+        if (q == null && arte == null) q = RostoArte.carregar(ctx, RostoArte.AZUL);
+        if (q != null) { arte = new RostoArte(q); varianteArte = v; }
         return arte != null;
     }
+
+    private String varianteArte;
+
+    // ------------------------------------------------------------------ gestos (ela escolhe, ou dá vontade)
+    private final Gestos gestos = new Gestos(System.nanoTime());
+
+    /** Ela escolheu um gesto na resposta ([gesto:nome]): entra na fila e sai enquanto ela fala. */
+    public boolean gesto(String nome, long agora) { return gestos.pedir(nome, agora); }
 
     public boolean temArte() { return arte != null; }
 
@@ -97,7 +112,9 @@ public final class Rosto {
         float piscada = sono > 0.5f ? 0 : piscar(agora);
         float resp = (float) Math.sin(agora / (sono > 0.5f ? 5200.0 : 4000.0) * 2 * Math.PI);
         long t0 = System.nanoTime();
-        arte.desenhar(c, raio, pxPorUnidade, Math.max(piscada, sono), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
+        arte.aceno = gestos.aceno; arte.giro = gestos.giro; arte.piscadinha = gestos.piscadinha; arte.ladoPiscada = gestos.lado();
+        arte.sacudir(gestos.tomarImpulso());
+        arte.desenhar(c, raio, pxPorUnidade, Math.max(Math.max(piscada, sono), gestos.olho), feliz, bocaAb, bocaLarg, incl, gx, gy, resp,
                 Math.max(0, Math.min(1, rubor)), agora);
         fpsNanos += System.nanoTime() - t0;
         contarQuadro(agora);
@@ -588,8 +605,10 @@ public final class Rosto {
         float sorrisoA = Math.max(-0.7f, Math.min(1f, 0.22f + 0.72f * a));
         float ruborA = 0.12f + Math.max(0, Math.min(1, (afeto - 60) / 380f)) * 0.8f + Math.max(0, marca) * 0.1f * dec;
         float raivaA = Math.max(0, Math.min(1, -a * 1.6f - 0.18f));
-        float sobeA = 0, abertA = 1, fechadaA = 0, inclA = (float) Math.sin(agora / 7000.0 * 2 * Math.PI) * 1.6f;
-        float felizA = marca >= 2 && agora - marcaEm < 2200 ? 1 : 0;
+        gestos.atualizar(agora, estado, a, "falando".equals(estado) && agora - volumeEm < 160 ? volume : 0);
+        float sobeA = 0, abertA = 1, fechadaA = 0, inclA = gestos.deriva + gestos.incl;  // sem ciclo fixo: ruído suave + gestos
+        float felizA = Math.max(marca >= 2 && agora - marcaEm < 2200 ? 1 : 0, gestos.feliz);
+        ruborA += gestos.rubor;
         float amorA = a > 0.66f ? 1 : 0;
         boolean olharLivre = true;
         float alvoX = gxAlvo, alvoY = gyAlvo;
@@ -625,6 +644,7 @@ public final class Rosto {
             proximoOlhar = agora + (long) aleat("falando".equals(estado) ? 700 : 1300, "falando".equals(estado) ? 1800 : 3800);
             alvoX = gxAlvo; alvoY = gyAlvo;
         }
+        if (gestos.olharPeso > 0) { alvoX += (gestos.gx - alvoX) * gestos.olharPeso; alvoY += (gestos.gy - alvoY) * gestos.olharPeso; }
         gx = suave(gx, alvoX, dt, 55); gy = suave(gy, alvoY, dt, 55);
 
         sorriso = suave(sorriso, sorrisoA, dt, 260);
@@ -665,6 +685,8 @@ public final class Rosto {
             bocaAbAlvo = "pausado".equals(estado) || "semPython".equals(estado) ? 0.08f : 0;
             bocaLargAlvo = 0.5f;
         }
+        if (!"falando".equals(estado)) bocaAbAlvo = Math.max(bocaAbAlvo, gestos.boca);
+        else bocaAbAlvo = Math.max(bocaAbAlvo, gestos.boca * 0.6f);
         bocaAb = suave(bocaAb, bocaAbAlvo, dt, 40);
         bocaLarg = suave(bocaLarg, bocaLargAlvo, dt, 50);
     }

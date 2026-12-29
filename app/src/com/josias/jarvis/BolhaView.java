@@ -112,8 +112,9 @@ public class BolhaView extends View {
     public void setRosto(com.josias.jarvis.cerebro.Aparencia a) {
         if (a == null) { rosto = null; quadro.liberar(); }
         else {
-            if (rosto == null) { rosto = new Rosto(); rosto.usarArte(getContext()); rosto.setEstado(estado, SystemClock.uptimeMillis()); }
+            if (rosto == null) { rosto = new Rosto(); rosto.usarArte(getContext(), com.josias.jarvis.cerebro.RostoSafira.variante()); rosto.setEstado(estado, SystemClock.uptimeMillis()); }
             rosto.setAparencia(a);
+            rosto.usarArte(getContext(), com.josias.jarvis.cerebro.RostoSafira.variante());  // troca azul/rosa na hora
         }
         invalidate();
         reiniciarLoop();
@@ -127,6 +128,9 @@ public class BolhaView extends View {
     public void reagir(int marca) { if (rosto != null) { rosto.reagir(marca, SystemClock.uptimeMillis()); reiniciarLoop(); } }
 
     /** A palavra que o TTS está falando agora: a boca do rosto acompanha. */
+    /** Ela escolheu um gesto na resposta ([gesto:nome]). */
+    public void gesto(String nome) { if (rosto != null) { rosto.gesto(nome, SystemClock.uptimeMillis()); reiniciarLoop(); } }
+
     /** O volume da fala agora (0..1): a boca do rosto abre pelo som. */
     public void volumeFala(float nivel) { if (rosto != null) rosto.volumeFala(nivel, SystemClock.uptimeMillis()); }
 
