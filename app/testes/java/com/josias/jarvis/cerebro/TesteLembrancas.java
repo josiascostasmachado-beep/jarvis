@@ -46,7 +46,9 @@ public class TesteLembrancas {
         confere(tem(f, "gosto", "Josias adora Arctic Monkeys"), "gosto");
         confere(tem(f, "pessoa", "A irmã do Josias se chama Júlia"), "pessoa com nome");
         confere(tem(f, "plano", "Josias tem prova de cálculo amanhã"), "plano");
-        confere(tem(f, "sentimento", "Josias estava ansioso"), "sentimento");
+        boolean semMomento = true;
+        for (String[] x : f) if (x[0].equals("sentimento")) semMomento = false;
+        confere(semMomento, "\"tô ansioso\" (sentimento do momento) não vira lembrança");
         confere(tem(Lembrancas.extrairSimples("meu cachorro se chama Thor"), "pessoa", "O cachorro do Josias se chama Thor"), "meu/minha certo");
         confere(tem(Lembrancas.extrairSimples("eu não gosto de calor"), "gosto", "Josias não gosta de calor"), "não gosta");
         confere(tem(Lembrancas.extrairSimples("eu moro em Içara e trabalho numa loja"), "rotina", "Josias mora em Içara"), "onde mora");
@@ -104,8 +106,11 @@ public class TesteLembrancas {
         // usar: só o que interessa ao assunto, e mais quanto maior a intimidade
         c = Lembrancas.carregar();
         List<Lembrancas.Lembranca> sobreViolao = Lembrancas.escolher(c, "bora tocar um violão hoje?", 0, false, hoje + 6);
-        confere(sobreViolao.size() == 1 && sobreViolao.get(0).texto.contains("violão"), "assunto violão: só a do violão");
-        confere(Lembrancas.escolher(c, "qual a capital da França", 0, false, hoje + 6).isEmpty(), "assunto sem relação e pouca intimidade: nenhuma");
+        confere(!sobreViolao.isEmpty() && sobreViolao.get(0).texto.contains("violão"), "assunto violão: a do violão vem primeiro");
+        List<Lembrancas.Lembranca> deCabeca = Lembrancas.escolher(c, "qual a capital da França", 0, false, hoje + 6);
+        confere(!deCabeca.isEmpty() && deCabeca.size() <= Lembrancas.maxItens(0) && deCabeca.get(0).tipo.equals("pessoa"),
+                "fora do assunto e pouca intimidade: umas poucas de cabeça, pessoa primeiro");
+        confere(Lembrancas.escolher(c, "qual a capital da França", -250, false, hoje + 6).isEmpty(), "com ódio: nada de cabeça");
         confere(Lembrancas.escolher(c, "qual a capital da França", 600, false, hoje + 6).size() >= 3, "com intimidade ela lembra da vida dele mesmo fora do assunto");
         confere(Lembrancas.orcamento(900, false) > Lembrancas.orcamento(0, false) && Lembrancas.orcamento(0, false) > Lembrancas.orcamento(-300, false),
                 "mais intimidade, mais lembrança no prompt");
@@ -118,7 +123,23 @@ public class TesteLembrancas {
         Lembrancas.Caderno plano = new Lembrancas.Caderno();
         Lembrancas.juntar(plano, "plano", "Josias tem prova de cálculo amanhã", hoje);
         confere(Lembrancas.escolher(plano, "oi, tudo bem?", 0, false, hoje + 1).size() == 1, "plano recente: no dia seguinte ela lembra");
+        confere(Lembrancas.escolher(plano, "oi, tudo bem?", 0, false, hoje + Lembrancas.DIAS_PLANO + 1).isEmpty(), "plano de \"amanhã\" vencido: some");
         confere(Lembrancas.texto(Lembrancas.escolher(plano, "oi", 0, false, hoje + 1), new ArrayList<>(), hoje + 1).contains("(contou ontem)"), "com quando ele contou");
+
+        Lembrancas.Caderno vida = new Lembrancas.Caderno();
+        String[][] dele = {{"vida", "Josias tem 18 anos"}, {"vida", "Faz aniversário em 27 de setembro"},
+                {"gosto", "Prefere Evangelion (1995) a Demon Slayer, que acha paia"}, {"pessoa", "A irmã do Josias se chama Júlia"},
+                {"rotina", "Josias trabalha numa loja de materiais de construção"}, {"gosto", "Josias gosta de rock dos anos 2000"}};
+        for (String[] x : dele) Lembrancas.juntar(vida, x[0], x[1], hoje);
+        List<Lembrancas.Lembranca> sabe = Lembrancas.escolher(vida, "o que você sabe de mim?", 0, false, hoje + 10);
+        confere(sabe.size() == dele.length, "\"o que você sabe de mim\": vão todas as principais, mesmo com pouca intimidade: " + sabe.size());
+        confere(Lembrancas.escolher(vida, "quantos anos eu tenho?", 0, false, hoje + 10).get(0).texto.contains("18 anos"), "idade dele");
+        List<Lembrancas.Lembranca> anime = Lembrancas.escolher(vida, "me indica um anime bom", 0, false, hoje + 10);
+        boolean temEva = false;
+        for (Lembrancas.Lembranca x : anime) if (x.texto.contains("Evangelion")) temEva = true;
+        confere(temEva, "conversa de anime: o gosto de anime dele vai junto");
+        String instr = Lembrancas.texto(sabe, new ArrayList<>(), hoje + 10);
+        confere(instr.contains("traga isso naturalmente") && instr.contains("Nunca recite"), "instrução: usar com naturalidade, sem recitar");
 
         // vai no prompt, antes das regras de fala
         String bloco = Lembrancas.texto(sobreViolao, new ArrayList<>(), hoje + 6);
@@ -143,6 +164,63 @@ public class TesteLembrancas {
         confere(Lembrancas.anotar("Josias joga futebol às quintas") && !Lembrancas.anotar("josias joga futebol as quintas"), "anotar à mão, sem duplicar");
         Lembrancas.esquecerTudo();
         confere(Lembrancas.todas().isEmpty(), "esquecer tudo");
+
+        // só fato duradouro e frase inteira (os do print do Josias, 28/12)
+        String[] ruins = {"Josias não está fazendo nada agora.", "Josias gosta de coisas que eu é sempre tão fofo.",
+                "Josias gosta de e tá sempre junto.", "Josias estava apaixonado.", "Josias e Safira se desentenderam um.",
+                "Josias gosta de tudo nele.", "Josias tá com sono", "Josias pediu para abrir o YouTube", "Josias tá vendo um filme hoje"};
+        for (String r : ruins) confere(!Lembrancas.fatoBom("vida", r), "não guarda: " + r);
+        String[] bons = {"Josias tem 18 anos.", "Faz aniversário em 27 de setembro.", "Prefere Evangelion (1995) a Demon Slayer, que acha paia.",
+                "Josias acha bom ter alguém por perto para conversar sempre.", "A irmã do Josias se chama Júlia", "Josias mora em Içara",
+                "Josias está namorando a Ana", "Josias anda de skate nos fins de semana", "Josias não gosta de calor"};
+        for (String b : bons) confere(Lembrancas.fatoBom("gosto", b), "guarda: " + b);
+        confere(Lembrancas.fatoBom("plano", "Josias tem prova de cálculo amanhã"), "plano com dia relativo vale");
+
+        // faxina: o que já estava guardado errado sai, a escrita por ele fica, repetida vira uma
+        File arqF = Lembrancas.arquivoTeste;
+        Lembrancas.esquecerTudo();
+        Lembrancas.Caderno velho = new Lembrancas.Caderno();
+        for (String r : ruins) Lembrancas.juntar(velho, "vida", r, hoje);
+        for (String b : bons) Lembrancas.juntar(velho, "gosto", b, hoje);
+        Lembrancas.Lembranca dele1 = Lembrancas.juntar(velho, "vida", "Josias tá com saudade da vó Maria", hoje);
+        dele1.manual = true;
+        Lembrancas.Lembranca rep = new Lembrancas.Lembranca(velho.proximo++, "vida", "Josias mora em Içara, SC.", hoje + 1);
+        velho.itens.add(rep);  // repetida (a regra antiga deixava passar pela ordem)
+        Lembrancas.Lembranca planoVelho = Lembrancas.juntar(velho, "plano", "Josias tem prova de física amanhã", hoje - 20);
+        velho.faxina = 0;  // caderno de antes desta versão
+        Lembrancas.guardar(velho);
+        List<Lembrancas.Lembranca> limpas = Lembrancas.todas();
+        boolean semRuim = true, temDele = false;
+        int idade = 0;  // quantas falam de Içara
+        for (Lembrancas.Lembranca x : limpas) {
+            for (String r : ruins) if (x.texto.equals(Lembrancas.limparFato(r))) semRuim = false;
+            if (x.texto.contains("vó Maria")) temDele = true;
+            if (x.texto.contains("Içara")) idade++;
+            if (x.texto.contains("física")) semRuim = false;
+        }
+        confere(semRuim, "faxina tira as momentâneas, as quebradas e o plano vencido");
+        confere(temDele, "faxina não mexe na que ele escreveu na tela");
+        confere(idade == 1, "faxina junta repetidas: " + idade);
+        confere(limpas.size() == bons.length + 1, "sobram as boas: " + limpas.size());
+        confere(Lembrancas.carregar().faxina == Lembrancas.FAXINA, "faxina marcada (não roda de novo)");
+        confere(planoVelho != null, "plano velho foi guardado antes da faxina");
+        Lembrancas.esquecerTudo();
+
+        // aprender com a API: o que vier do momento ou quebrado não entra; "muda" não passa por cima do que ele escreveu
+        Lembrancas.modelo = msgs -> "vida: Josias não está fazendo nada agora\nsentimento: Josias estava apaixonado\ngosto: Josias gosta de e tá sempre junto\ngosto: Josias gosta de lasanha";
+        confere(Lembrancas.aprender("tô de boa aqui, sem fazer nada, adoro lasanha", "", true, hoje) == 1, "API: só o fato duradouro entra");
+        confere(Lembrancas.anotar("Josias torce para o Criciúma"), "anotar à mão");
+        Lembrancas.modelo = msgs -> {
+            String u = msgs.get(1).optString("content");
+            int i = u.indexOf(". Josias torce");
+            return "muda " + u.substring(i - 1, i) + ": Josias torce para o Avaí";
+        };
+        Lembrancas.aprender("eu torço pro time da cidade, o Criciúma não", "", true, hoje + 1);
+        boolean ficouDele = false;
+        for (Lembrancas.Lembranca x : Lembrancas.todas()) if (x.texto.equals("Josias torce para o Criciúma.") && x.manual) ficouDele = true;
+        confere(ficouDele, "\"muda\" do modelo não troca a que ele escreveu");
+        Lembrancas.esquecerTudo();
+        Lembrancas.arquivoTeste = arqF;
 
         // poda: no máximo MAXIMO
         Lembrancas.Caderno cheio = new Lembrancas.Caderno();
