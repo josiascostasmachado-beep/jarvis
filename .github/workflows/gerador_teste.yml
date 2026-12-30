@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     permissions:
@@ -47,28 +47,40 @@ jobs:
         run: |
           set -euo pipefail
           pip install -q pillow
-          python3 -c "from PIL import Image; Image.open('app/rosto/base.webp').convert('RGB').resize((512,512)).save('/tmp/base.png')"
-          lscpu | grep -E 'Model name|^CPU\(s\)' || true
+          # a base é a roupa do dia a dia (como no celular): 512x768 sobre cinza claro
+          python3 -c "
+          from PIL import Image
+          b=Image.open('app/corpo/dia_a_dia.webp').convert('RGBA'); W,H=512,768
+          e=min(W/b.width,H/b.height); b=b.resize((round(b.width*e),round(b.height*e)))
+          t=Image.new('RGBA',(W,H),(200,200,200,255)); t.alpha_composite(b,((W-b.width)//2,(H-b.height)//2)); t.convert('RGB').save('/tmp/base.png')"
           mkdir -p /tmp/saida
-          P="masterpiece, best quality, 1girl, solo, adult woman, long navy blue hair with blue tips, straight bangs, big blue eyes, gold star hair clip, black headphones around neck, 90s anime, cel shading, sitting on a chair, smiling, waving hand, simple gray background"
-          N="lowres, bad anatomy, bad hands, extra fingers, worst quality, low quality, blurry, jpeg artifacts"
-          for t in 4 2; do
-            /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
-              --lora-model-dir /tmp/gerador -p "$P<lora:lcm-lora-sdv1-5:1>" -n "$N" -i /tmp/base.png --strength 0.6 \
-              --sampling-method lcm --steps 8 --cfg-scale 1.5 -W 512 -H 512 -t $t --seed 7 -o /tmp/saida/pose_t$t.png \
-              > /tmp/saida/log_t$t.txt 2> /tmp/saida/time_t$t.txt || { tail -40 /tmp/saida/log_t$t.txt; cat /tmp/saida/time_t$t.txt; exit 1; }
-            tail -15 /tmp/saida/log_t$t.txt
-            grep -E 'Elapsed|Maximum resident' /tmp/saida/time_t$t.txt
-            { echo "### ${{ matrix.os }}, $t threads"; grep -E 'Elapsed|Maximum resident' /tmp/saida/time_t$t.txt; } >> "$GITHUB_STEP_SUMMARY"
+          P="masterpiece, best quality, 1girl, solo, adult woman, long navy blue hair, light blue tips, straight bangs, big blue eyes, gold star hair clip, black headphones around neck, 90s anime, cel shading"
+          N="lowres, bad anatomy, bad hands, extra fingers, missing fingers, extra limbs, worst quality, low quality, blurry, jpeg artifacts, watermark, text"
+          i=0
+          for pose in "sitting on a chair, smiling, waving hand" "standing, hands on hips, confident smile, winking"; do
+            for modo in forward merge; do
+              i=$((i+1))
+              /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
+                --lora-model-dir /tmp/gerador --lora-apply-mode $modo -p "$P, $pose, simple plain gray background<lora:lcm-lora-sdv1-5:1>" -n "$N" \
+                -i /tmp/base.png --strength 0.6 --sampling-method lcm --steps 8 --cfg-scale 1.5 -W 512 -H 768 -t 2 --seed 7 --mmap \
+                -o /tmp/saida/pose_$i.png > /tmp/saida/log_$i.txt 2> /tmp/saida/time_$i.txt || { tail -30 /tmp/saida/log_$i.txt; continue; }
+              echo "=== $i: $pose ($modo)"; grep -E 's/it\]|s/it$|vae_|LoRA' /tmp/saida/log_$i.txt | tail -3 || true
+              grep -E 'Elapsed|Maximum resident' /tmp/saida/time_$i.txt
+              [ "$modo" = merge ] && break   # a segunda pose só no modo que ficar
+            done
           done
-          # mesma coisa sem LoRA (20 passos com CFG), para comparar
-          /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
-            -p "$P" -n "$N" -i /tmp/base.png --strength 0.6 --steps 20 --cfg-scale 7 -W 512 -H 512 -t 4 --seed 7 \
-            -o /tmp/saida/pose_sem_lcm.png > /tmp/saida/log_sem.txt 2> /tmp/saida/time_sem.txt || tail -30 /tmp/saida/log_sem.txt
-          { echo "### ${{ matrix.os }}, sem LCM, 4 threads"; grep -E 'Elapsed|Maximum resident' /tmp/saida/time_sem.txt; } >> "$GITHUB_STEP_SUMMARY"
+          for f in /tmp/base.png /tmp/saida/pose_*.png; do
+            [ -s "$f" ] || continue
+            echo "=== IMAGEM $(basename "$f")"
+            python3 -c "
+          import base64,io,sys
+          from PIL import Image
+          im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((384,576)); b=io.BytesIO(); im.save(b,'JPEG',quality=80); print(base64.b64encode(b.getvalue()).decode())" "$f"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: poses-${{ matrix.os }}
           path: /tmp/saida/
