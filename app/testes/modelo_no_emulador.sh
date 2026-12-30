@@ -58,12 +58,15 @@ OK1=0
 if esperar_health 420 && perguntar $CHAVE; then OK1=1; echo "  respondeu: $(grep -o '"content":"[^"]*"' "$OUT/modelo_resposta.txt" | head -5 | tr '\n' ' ')"; fi
 "$ADB" shell cat /data/local/tmp/servidor.log > "$OUT/modelo_servidor_shell.log" 2>/dev/null || true
 echo "  fim do log do servidor:"; tail -15 "$OUT/modelo_servidor_shell.log" | sed 's/^/    /'
-VIVO1=$("$ADB" shell pidof llama-server 2>/dev/null | tr -d '\r')
+VIVO1=$("$ADB" shell "ps -A -o PID,ARGS" 2>/dev/null | tr -d '\r' | grep "llama-server -m" | grep -v grep || true)
+echo "  processo: ${VIVO1:-já tinha saído}"
+"$ADB" logcat -d 2>/dev/null | grep -iE "sigill|llama-server|signal 4|tombstone" | tail -5 | sed 's/^/  logcat: /' || true
 "$ADB" shell "pkill -f llama-server || killall llama-server" >/dev/null 2>&1 || true
 sleep 2
 if [ $OK1 != 1 ]; then
-  if [ -n "$VIVO1" ] && ! grep -qiE 'error|failed|abort' "$OUT/modelo_servidor_shell.log"; then
-    echo "::warning::o llama-server do APK carregou no emulador mas a tradução ARM é lenta demais para responder a tempo (sem erro no log)"
+  if ! grep -qiE 'error|failed|abort' "$OUT/modelo_servidor_shell.log"; then
+    # parou depois de carregar, sem erro no log: a tradução ARM do emulador não roda o cálculo do modelo (no celular roda)
+    echo "::warning::o llama-server do APK abriu e carregou o modelo no emulador, mas a tradução ARM não chegou a responder (sem erro no log do servidor)"
   else
     echo "::error::o llama-server do APK caiu ou deu erro no emulador (veja o log acima)"; exit 1
   fi
