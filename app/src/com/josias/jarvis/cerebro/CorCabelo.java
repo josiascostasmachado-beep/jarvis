@@ -1,0 +1,165 @@
+package com.josias.jarvis.cerebro;
+
+import java.util.ArrayDeque;
+
+/**
+ * A cor do cabelo de uma imagem da Safira (roupa nova da galeria ou pose gerada), trocada no próprio celular: acha o
+ * cabelo pela cor (os pixels coloridos ligados ao alto da cabeça) e faz as duas versões, azul e rosa, mudando só a
+ * matiz e o brilho (sem modelo). A roupa que tem a mesma cor do cabelo (biquíni azul, pijama azul) acompanha o cabelo,
+ * para não destoar; jeans, preto, branco e pele ficam. Sem Android: trabalha nos pixels ARGB.
+ */
+public final class CorCabelo {
+    private CorCabelo() { }
+
+    /** Matiz (0..1) de cada cor do cabelo dela: azul-noite e rosa (as mesmas da ilustração do rosto). */
+    static final float AZUL = 0.61f, ROSA = 0.935f;
+
+    static float[] hsv(int p) {
+        float r = ((p >> 16) & 255) / 255f, g = ((p >> 8) & 255) / 255f, b = (p & 255) / 255f;
+        float mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b)), d = mx - mn;
+        float h = 0;
+        if (d > 1e-6f) {
+            if (mx == r) h = ((g - b) / d) / 6f;
+            else if (mx == g) h = ((b - r) / d + 2) / 6f;
+            else h = ((r - g) / d + 4) / 6f;
+            if (h < 0) h += 1;
+        }
+        return new float[]{h, mx <= 0 ? 0 : d / mx, mx};
+    }
+
+    static int rgb(int alfa, float h, float s, float v) {
+        h = ((h % 1) + 1) % 1; s = Math.max(0, Math.min(1, s)); v = Math.max(0, Math.min(1, v));
+        int i = (int) Math.floor(h * 6) % 6; float f = h * 6 - (float) Math.floor(h * 6);
+        float p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+        float r, g, b;
+        switch (i) {
+            case 0: r = v; g = t; b = p; break;
+            case 1: r = q; g = v; b = p; break;
+            case 2: r = p; g = v; b = t; break;
+            case 3: r = p; g = q; b = v; break;
+            case 4: r = t; g = p; b = v; break;
+            default: r = v; g = p; b = q;
+        }
+        return (alfa << 24) | (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+    }
+
+    static float dif(float a, float b) { float d = Math.abs(a - b) % 1; return Math.min(d, 1 - d); }
+
+    /** Pele (matiz laranja, saturação média): nunca é cabelo nem roupa a trocar. */
+    static boolean pele(float[] c) { return (c[0] < 0.12f || c[0] > 0.97f) && c[1] > 0.12f && c[1] < 0.62f && c[2] > 0.45f; }
+
+    /** O que achou: a matiz do cabelo e quais pixels são cabelo (null se não achou cabelo colorido). */
+    static final class Achado { float matiz; boolean[] cabelo; int pescoco; }
+
+    /** Acha o cabelo: a cor mais comum entre os pixels coloridos do alto da figura (6% de cima), e tudo dessa cor que
+     *  se liga a ele. Cabelo preto, castanho ou loiro (sem cor forte) não conta: devolve null. */
+    static Achado achar(int[] px, int w, int h) {
+        int y0 = -1, y1 = -1;
+        for (int y = 0; y < h && y0 < 0; y++) for (int x = 0; x < w; x++) if ((px[y * w + x] >>> 24) > 128) { y0 = y; break; }
+        for (int y = h - 1; y >= 0 && y1 < 0; y--) for (int x = 0; x < w; x++) if ((px[y * w + x] >>> 24) > 128) { y1 = y; break; }
+        if (y0 < 0 || y1 <= y0) return null;
+        int topo = y0 + Math.max(4, (y1 - y0) * 6 / 100);
+        int[] contagem = new int[36];
+        for (int y = y0; y < topo; y++) for (int x = 0; x < w; x++) {
+            int p = px[y * w + x];
+            if ((p >>> 24) <= 128) continue;
+            float[] c = hsv(p);
+            if (c[1] < 0.35f || c[2] < 0.12f || pele(c)) continue;
+            contagem[Math.min(35, (int) (c[0] * 36))]++;
+        }
+        int melhor = 0;
+        for (int i = 1; i < 36; i++) if (contagem[i] > contagem[melhor]) melhor = i;
+        int total = 0;
+        for (int i = -2; i <= 2; i++) total += contagem[(melhor + i + 36) % 36];
+        if (total < 20) return null;
+        // matiz média da faixa mais comum
+        double sx = 0, sy = 0;
+        for (int i = -2; i <= 2; i++) {
+            int k = (melhor + i + 36) % 36; double ang = (k + 0.5) / 36.0 * 2 * Math.PI;
+            sx += contagem[k] * Math.cos(ang); sy += contagem[k] * Math.sin(ang);
+        }
+        float matiz = (float) (((Math.atan2(sy, sx) / (2 * Math.PI)) % 1 + 1) % 1);
+        // o cabelo é mais saturado que roupa clara da mesma cor (pijama azul-claro): o limite vem do próprio cabelo
+        java.util.List<Float> sats = new java.util.ArrayList<>();
+        for (int y = y0; y < topo; y++) for (int x = 0; x < w; x++) {
+            int p = px[y * w + x];
+            if ((p >>> 24) <= 128) continue;
+            float[] c = hsv(p);
+            if (c[1] >= 0.35f && c[2] >= 0.12f && !pele(c) && dif(c[0], matiz) < 0.08f) sats.add(c[1]);
+        }
+        java.util.Collections.sort(sats);
+        float limite = Math.max(0.3f, 0.7f * sats.get(sats.size() / 2));
+        boolean[] cor = new boolean[w * h];
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            if ((p >>> 24) <= 40) continue;
+            float[] c = hsv(p);
+            cor[i] = c[1] > limite && c[2] > 0.08f && dif(c[0], matiz) < 0.08f && !pele(c);
+        }
+        boolean[] cabelo = new boolean[w * h];
+        ArrayDeque<Integer> fila = new ArrayDeque<>();
+        for (int y = y0; y < topo; y++) for (int x = 0; x < w; x++) { int i = y * w + x; if (cor[i] && !cabelo[i]) { cabelo[i] = true; fila.add(i); } }
+        while (!fila.isEmpty()) {
+            int i = fila.poll(), x = i % w, y = i / w;
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                int j = ny * w + nx;
+                if (cor[j] && !cabelo[j]) { cabelo[j] = true; fila.add(j); }
+            }
+        }
+        Achado a = new Achado(); a.matiz = matiz; a.cabelo = cabelo;
+        a.pescoco = y0 + (y1 - y0) * 15 / 100;  // acima disso é a cabeça: olhos azuis não são roupa
+        return a;
+    }
+
+    /** "azul", "rosa" ou outra ("roxo", "verde"...) pela matiz; null sem cabelo colorido. */
+    public static String corDoCabelo(int[] px, int w, int h) {
+        Achado a = achar(px, w, h);
+        return a == null ? null : nomeDaMatiz(a.matiz);
+    }
+
+    static String nomeDaMatiz(float m) {
+        if (dif(m, AZUL) < 0.07f) return "azul";
+        if (dif(m, ROSA) < 0.07f) return "rosa";
+        return "outra";
+    }
+
+    /** Roupa da mesma cor do cabelo, que acompanha a troca? Jeans (azul escuro e apagado) fica como está. */
+    static boolean roupaDaCor(float[] c, float matiz) {
+        if (c[1] < 0.3f || c[2] < 0.12f || pele(c) || dif(c[0], matiz) >= 0.08f) return false;
+        return !(c[2] < 0.55f && c[1] < 0.6f);
+    }
+
+    /**
+     * A imagem com o cabelo da cor pedida ("azul" ou "rosa"); com roupaJunto, a roupa da cor do cabelo também troca.
+     * Devolve os mesmos pixels (cópia) se não achou cabelo colorido ou se o cabelo já é dessa cor.
+     */
+    public static int[] trocar(int[] px, int w, int h, String alvo, boolean roupaJunto) {
+        int[] out = px.clone();
+        Achado a = achar(px, w, h);
+        if (a == null) return out;
+        String de = nomeDaMatiz(a.matiz);
+        if (de.equals(alvo)) return out;
+        float matizAlvo = "rosa".equals(alvo) ? ROSA : AZUL;
+        // o rosa da Safira é mais claro e menos saturado que o azul-noite: muda o brilho junto
+        boolean paraRosa = "rosa".equals(alvo), doRosa = "rosa".equals(de);
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            int alfa = p >>> 24;
+            if (alfa == 0) continue;
+            float[] c = hsv(p);
+            boolean troca = a.cabelo[i] || (roupaJunto && i / w > a.pescoco && roupaDaCor(c, a.matiz));
+            if (!troca) continue;
+            float s = c[1], v = c[2];
+            if (paraRosa && !doRosa) { s *= 0.62f; v = 0.45f + 0.55f * v; }
+            else if (doRosa && !paraRosa) { s = Math.min(1f, s / 0.62f); v = Math.max(0.05f, (v - 0.45f) / 0.55f); }
+            // matiz: desloca pela diferença (mantém o degradê do cabelo)
+            float d = c[0] - a.matiz;
+            if (d > 0.5f) d -= 1; else if (d < -0.5f) d += 1;
+            float h2 = matizAlvo + d;
+            out[i] = rgb(alfa, h2, s, v);
+        }
+        return out;
+    }
+}
