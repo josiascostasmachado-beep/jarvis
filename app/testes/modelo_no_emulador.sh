@@ -55,7 +55,7 @@ fi
 # --no-warmup: na tradução ARM do emulador o aquecimento leva minutos (o servidor só abre a porta depois dele)
 "$ADB" shell "cd /data/local/tmp && (./llama-server -m modelo.gguf --host 127.0.0.1 --port $PORTA -c 4096 -t 4 --api-key $CHAVE --no-webui --no-warmup > servidor.log 2>&1 &)"
 OK1=0
-if esperar_health 420 && perguntar $CHAVE; then OK1=1; echo "  respondeu: $(grep -o '"content":"[^"]*"' "$OUT/modelo_resposta.txt" | head -5 | tr '\n' ' ')"; fi
+if esperar_health 180 && perguntar $CHAVE; then OK1=1; echo "  respondeu: $(grep -o '"content":"[^"]*"' "$OUT/modelo_resposta.txt" | head -5 | tr '\n' ' ')"; fi
 "$ADB" shell cat /data/local/tmp/servidor.log > "$OUT/modelo_servidor_shell.log" 2>/dev/null || true
 echo "  fim do log do servidor:"; tail -15 "$OUT/modelo_servidor_shell.log" | sed 's/^/    /'
 VIVO1=$("$ADB" shell "ps -A -o PID,ARGS" 2>/dev/null | tr -d '\r' | grep "llama-server -m" | grep -v grep || true)
