@@ -1,0 +1,102 @@
+package com.josias.jarvis.cerebro;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/** Teste fora do celular: as roupas do corpo inteiro da Safira. Adicionar, renomear, apagar, nomes sem repetir; pedido
+ *  por voz ("põe o pijama", "troca de roupa", "quais roupas você tem?") sem pegar frases comuns; [roupa:nome] na fala
+ *  dela; pijama sozinho à noite e a escolha dele valendo; o recorte do fundo liso. Rodar: app/testes/teste_caixa.sh. */
+public class TesteRoupas {
+    static int falhas = 0;
+    static void confere(boolean ok, String o) { System.out.println((ok ? "ok    " : "FALHOU ") + o); if (!ok) falhas++; }
+
+    public static void main(String[] a) throws Exception {
+        File pasta = Files.createTempDirectory("roupas").toFile();
+        Roupas.pastaTeste = pasta;
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 30, 15, 0);
+        Identidade.modoTeste = Identidade.SAFIRA;
+        byte[] png = {1, 2, 3};
+
+        confere(Roupas.atual() == null && !Roupas.temAlguma(), "sem roupas: nada aparece");
+        confere(Roupas.atenderPedido("põe o pijama") != null && Roupas.atenderPedido("põe o pijama").contains("Adicionar roupa"),
+                "pedir roupa sem nenhuma: ela explica onde pôr");
+        String dia = Roupas.adicionar("Dia a dia", png);
+        String praia = Roupas.adicionar("Biquíni de praia", png);
+        String pij = Roupas.adicionar("Pijama", png);
+        confere("Pijama".equals(Roupas.atual().nome), "a última adicionada fica vestida");
+        String rep = Roupas.adicionar("pijama", png);
+        confere("Dia a dia".equals(dia) && "pijama 2".equals(rep), "nomes não repetem: " + rep);
+        confere(Roupas.lista().size() == 4, "4 roupas guardadas");
+        confere(Roupas.apagar("pijama 2") && Roupas.lista().size() == 3, "apagar tira da lista");
+        confere("Biquíni de praia".equals(Roupas.atual().nome), "apagar a vestida volta para a última de dia: " + Roupas.atual().nome);
+
+        // de dia, o pijama escolhido agora vale; na noite seguinte entra o pijama; de manhã, a de dia
+        confere(Roupas.vestir("Dia a dia") && "Dia a dia".equals(Roupas.atual().nome), "vestir pelo nome");
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 30, 23, 0);
+        confere("Pijama".equals(Roupas.atual().nome), "à noite o pijama entra sozinho");
+        Roupas.vestir("Biquíni de praia");
+        confere("Biquíni de praia".equals(Roupas.atual().nome), "à noite, a escolha dele vale");
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 31, 2, 0);
+        confere("Biquíni de praia".equals(Roupas.atual().nome), "madrugada é a mesma noite");
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 31, 9, 0);
+        confere("Biquíni de praia".equals(Roupas.atual().nome), "de manhã volta a última de dia");
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 31, 22, 30);
+        Roupas.setPijamaANoite(false);
+        confere("Biquíni de praia".equals(Roupas.atual().nome), "com o pijama à noite desligado, não troca");
+        Roupas.setPijamaANoite(true);
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 31, 15, 0);
+
+        // pela voz
+        String r = Roupas.atenderPedido("Safira, põe o pijama");
+        confere(r != null && r.contains("Pijama") && "Pijama".equals(Roupas.atual().nome), "\"põe o pijama\": " + r);
+        r = Roupas.atenderPedido("veste o biquíni");
+        confere(r != null && "Biquíni de praia".equals(Roupas.atual().nome), "\"veste o biquíni\" acha \"Biquíni de praia\"");
+        r = Roupas.atenderPedido("troca de roupa");
+        confere(r != null && !"Biquíni de praia".equals(Roupas.atual().nome), "\"troca de roupa\" passa para outra: " + r);
+        r = Roupas.atenderPedido("quais roupas você tem?");
+        confere(r != null && r.contains("Dia a dia") && r.contains("Pijama"), "lista as roupas: " + r);
+        r = Roupas.atenderPedido("que roupa você tá usando?");
+        confere(r != null && r.startsWith("Tô de"), "diz a roupa de agora: " + r);
+        confere(Roupas.atenderPedido("coloca música") == null && Roupas.atenderPedido("abre o whatsapp") == null
+                && Roupas.atenderPedido("muda o volume") == null && Roupas.atenderPedido("tira um print") == null,
+                "frases comuns não viram troca de roupa");
+        Roupas.renomear("Dia a dia", "Casual");
+        confere(Roupas.lista().stream().anyMatch(x -> x.nome.equals("Casual")), "renomear");
+        Roupas.atenderPedido("põe a casual");
+        confere("Casual".equals(Roupas.atual().nome), "o nome novo vale por voz");
+
+        // a marca dela
+        Roupas.escolhaDela("pijama");
+        confere("Pijama".equals(Roupas.atual().nome), "[roupa:pijama] troca");
+        Roupas.escolhaDela("vestido de festa");
+        confere("Pijama".equals(Roupas.atual().nome), "roupa que não existe é ignorada");
+        confere(Roupas.noSistema().contains("[roupa:"), "ela sabe das roupas no sistema");
+
+        // o arquivo some ao apagar
+        List<Roupas.Roupa> l = Roupas.lista();
+        File img = Roupas.imagem(l.get(0));
+        Roupas.apagar(l.get(0).nome);
+        confere(!img.exists(), "apagar tira a imagem");
+
+        // recorte do fundo liso: figura escura no meio de um fundo cinza
+        int w = 60, h = 90; int[] px = new int[w * h];
+        for (int i = 0; i < px.length; i++) px[i] = 0xFFDDDDDD;
+        for (int y = 20; y < 80; y++) for (int x = 20; x < 40; x++) px[y * w + x] = 0xFF223366;
+        int n = RecorteFundo.recortar(px, w, h);
+        confere(n > 0 && (px[0] >>> 24) == 0 && (px[50 * w + 30] >>> 24) == 255, "o fundo liso fica transparente e a figura fica");
+        int[] cx = RecorteFundo.caixa(px, w, h);
+        confere(cx[0] <= 20 && cx[2] >= 40 && cx[0] >= 15 && cx[2] <= 45, "corta as sobras em volta: " + java.util.Arrays.toString(cx));
+        int[] ruido = new int[w * h];
+        java.util.Random rnd = new java.util.Random(1);
+        for (int i = 0; i < ruido.length; i++) ruido[i] = 0xFF000000 | rnd.nextInt(0xFFFFFF);
+        confere(RecorteFundo.recortar(ruido, w, h) == 0, "fundo que não é liso: não mexe");
+        int[] trans = new int[w * h];
+        confere(RecorteFundo.recortar(trans, w, h) == 0, "já transparente: não mexe");
+
+        Identidade.modoTeste = null;
+        System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
+        if (falhas > 0) System.exit(1);
+    }
+}

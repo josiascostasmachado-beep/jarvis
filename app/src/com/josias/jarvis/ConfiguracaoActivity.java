@@ -391,6 +391,8 @@ public class ConfiguracaoActivity extends Activity {
         cores.addView(rosa, new LinearLayout.LayoutParams(-2, -2));
         c.addView(cores, cheio(dp(4)));
 
+        montarCorpo(c);
+
         avisoRosto = texto("", 13, SUAVE);
         c.addView(avisoRosto, cheio(dp(8)));
         if (!previaRosto.temArte()) {  // sem a ilustração (não deveria acontecer): fica o desenho por código, que dá para ajustar
@@ -408,6 +410,156 @@ public class ConfiguracaoActivity extends Activity {
             avisoRosto.setTextColor(SUAVE);
             avisoRosto.setText(sim ? "Ligado: o rosto aparece no lugar da bolinha." : "Desligado: volta a bolinha.");
         });
+    }
+
+    // ------------------------------------------------------------------ corpo inteiro da Safira (roupas)
+    private static final int PEDIR_ROUPA = 78;
+    private CorpoView previaCorpo;
+    private LinearLayout listaRoupas;
+    private TextView avisoCorpo;
+
+    private void montarCorpo(LinearLayout c) {
+        TextView t = texto("Corpo inteiro", 14, TEXTO);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        c.addView(t, cheio(dp(16)));
+        c.addView(texto("Aparece ao tocar na bolinha (a bolha grande) e no topo do chat. Cada roupa é uma imagem sua, com um nome "
+                + "para pedir por voz: \"põe o pijama\", \"troca de roupa\". Use PNG com fundo transparente; fundo liso (cinza ou "
+                + "branco) eu recorto sozinho.", 12, SUAVE), cheio(dp(4)));
+        previaCorpo = new CorpoView(this, 300);
+        c.addView(previaCorpo, cheio(dp(8)));
+        listaRoupas = new LinearLayout(this);
+        listaRoupas.setOrientation(LinearLayout.VERTICAL);
+        c.addView(listaRoupas, cheio(dp(6)));
+        Button adicionar = botao("Adicionar roupa", true);
+        adicionar.setOnClickListener(v -> {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            try { startActivityForResult(it, PEDIR_ROUPA); }
+            catch (RuntimeException e) { avisoCorpo.setTextColor(AMBAR); avisoCorpo.setText("Não achei a galeria neste celular."); }
+        });
+        c.addView(adicionar, new LinearLayout.LayoutParams(-2, -2));
+        Switch noite = new Switch(this);
+        noite.setText("Pijama à noite (22h às 6h), se tiver uma roupa com \"pijama\" no nome");
+        noite.setTextColor(TEXTO);
+        noite.setTextSize(14);
+        noite.setChecked(com.josias.jarvis.cerebro.Roupas.pijamaANoite());
+        noite.setOnCheckedChangeListener((b, sim) -> com.josias.jarvis.cerebro.Roupas.setPijamaANoite(sim));
+        c.addView(noite, cheio(dp(8)));
+        avisoCorpo = texto("", 13, SUAVE);
+        c.addView(avisoCorpo, cheio(dp(6)));
+        montarListaRoupas();
+    }
+
+    private void montarListaRoupas() {
+        if (listaRoupas == null) return;
+        listaRoupas.removeAllViews();
+        java.util.List<com.josias.jarvis.cerebro.Roupas.Roupa> l = com.josias.jarvis.cerebro.Roupas.lista();
+        if (l.isEmpty()) {
+            listaRoupas.addView(texto("Nenhuma roupa ainda. Toque em Adicionar roupa e escolha a imagem na galeria.", 13, SUAVE), cheio(0));
+            return;
+        }
+        com.josias.jarvis.cerebro.Roupas.Roupa atual = com.josias.jarvis.cerebro.Roupas.atual();
+        for (com.josias.jarvis.cerebro.Roupas.Roupa r : l) {
+            LinearLayout linha = new LinearLayout(this);
+            linha.setGravity(Gravity.CENTER_VERTICAL);
+            boolean vestida = atual != null && atual.nome.equals(r.nome);
+            TextView nome = texto((vestida ? "● " : "") + r.nome, 15, vestida ? CIAN : TEXTO);
+            linha.addView(nome, new LinearLayout.LayoutParams(0, -2, 1));
+            Button vestir = botao("Vestir", false); vestir.setTextSize(13);
+            vestir.setOnClickListener(v -> { com.josias.jarvis.cerebro.Roupas.vestir(r.nome); previaCorpo.recarregar(); montarListaRoupas(); });
+            Button renomear = botao("Renomear", false); renomear.setTextSize(13);
+            renomear.setOnClickListener(v -> pedirNomeRoupa(r.nome, novo -> {
+                String n = com.josias.jarvis.cerebro.Roupas.renomear(r.nome, novo);
+                avisoCorpo.setTextColor(n != null ? VERDE : AMBAR);
+                avisoCorpo.setText(n != null ? "Agora é \"" + n + "\"." : "Não deu para renomear.");
+                montarListaRoupas();
+            }));
+            Button apagar = botao("Apagar", false); apagar.setTextSize(13);
+            apagar.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                    .setMessage("Apagar a roupa \"" + r.nome + "\"?")
+                    .setPositiveButton("Apagar", (d, w) -> { com.josias.jarvis.cerebro.Roupas.apagar(r.nome); previaCorpo.recarregar(); montarListaRoupas(); })
+                    .setNegativeButton("Cancelar", null).show());
+            for (Button b : new Button[]{vestir, renomear, apagar}) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+                lp.leftMargin = dp(4);
+                linha.addView(b, lp);
+            }
+            listaRoupas.addView(linha, cheio(dp(4)));
+        }
+    }
+
+    private void pedirNomeRoupa(String atual, java.util.function.Consumer<String> aoEscolher) {
+        EditText campo = new EditText(this);
+        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        campo.setHint("ex.: Praia, Dia a dia, Pijama");
+        if (atual != null) campo.setText(atual);
+        campo.setSelectAllOnFocus(true);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Nome da roupa (para pedir por voz)")
+                .setView(campo)
+                .setPositiveButton("Salvar", (d, w) -> aoEscolher.accept(campo.getText().toString()))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    /** A imagem que ele escolheu: pede o nome, recorta o fundo liso (se não tiver transparência) e guarda. */
+    private void receberRoupa(Uri uri) {
+        String sugestao = null;
+        try (android.database.Cursor cur = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) sugestao = cur.getString(0);
+        } catch (RuntimeException e) { /* sem nome */ }
+        if (sugestao != null) sugestao = sugestao.replaceFirst("\\.[A-Za-z0-9]{2,4}$", "").replace('_', ' ').replace('-', ' ').trim();
+        if (sugestao != null && (sugestao.length() > 30 || sugestao.matches(".*\\d{4,}.*"))) sugestao = null;  // "IMG_20261230_1432": nome de câmera não serve
+        pedirNomeRoupa(sugestao, nome -> {
+            avisoCorpo.setTextColor(SUAVE);
+            avisoCorpo.setText("Preparando a roupa…");
+            new Thread(() -> {
+                String msg; boolean ok = false;
+                try {
+                    byte[] png = prepararRoupa(uri);
+                    String n = png == null ? null : com.josias.jarvis.cerebro.Roupas.adicionar(nome, png);
+                    ok = n != null;
+                    msg = ok ? "Pronto: \"" + n + "\" guardada e vestida. Peça por voz: \"põe " + n.toLowerCase(java.util.Locale.ROOT) + "\"."
+                             : "Não consegui ler essa imagem.";
+                } catch (OutOfMemoryError | Exception e) { msg = "Não consegui guardar essa imagem (" + e.getClass().getSimpleName() + ")."; }
+                String fm = msg; boolean fok = ok;
+                ui.post(() -> {
+                    avisoCorpo.setTextColor(fok ? VERDE : AMBAR);
+                    avisoCorpo.setText(fm);
+                    previaCorpo.recarregar();
+                    montarListaRoupas();
+                });
+            }, "roupa-nova").start();
+        });
+    }
+
+    /** Lê a imagem (até 1600 px de altura), tira o fundo liso e corta as sobras em volta. PNG pronto, ou null. */
+    private byte[] prepararRoupa(Uri uri) throws java.io.IOException {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(uri)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+        int s = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= 1600) s *= 2;
+        android.graphics.BitmapFactory.Options d = new android.graphics.BitmapFactory.Options();
+        d.inSampleSize = s;
+        d.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+        android.graphics.Bitmap b;
+        try (InputStream in = getContentResolver().openInputStream(uri)) { b = android.graphics.BitmapFactory.decodeStream(in, null, d); }
+        if (b == null) return null;
+        float esc = Math.min(1f, 1600f / Math.max(b.getWidth(), b.getHeight()));
+        if (esc < 1f) { android.graphics.Bitmap m = android.graphics.Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * esc), Math.round(b.getHeight() * esc), true); b.recycle(); b = m; }
+        int w = b.getWidth(), h = b.getHeight();
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        b.recycle();
+        com.josias.jarvis.cerebro.RecorteFundo.recortar(px, w, h);
+        int[] caixa = com.josias.jarvis.cerebro.RecorteFundo.caixa(px, w, h);
+        android.graphics.Bitmap saida = android.graphics.Bitmap.createBitmap(caixa[2] - caixa[0], caixa[3] - caixa[1], android.graphics.Bitmap.Config.ARGB_8888);
+        saida.setPixels(px, caixa[1] * w + caixa[0], w, 0, 0, saida.getWidth(), saida.getHeight());
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        saida.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+        saida.recycle();
+        return out.toByteArray();
     }
 
     private void estiloBotao(Button b, boolean principal) {
@@ -959,6 +1111,7 @@ public class ConfiguracaoActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent dados) {
         super.onActivityResult(req, res, dados);
+        if (req == PEDIR_ROUPA) { if (res == RESULT_OK && dados != null && dados.getData() != null) receberRoupa(dados.getData()); return; }
         if (req != 77 || res != RESULT_OK || dados == null || dados.getData() == null) return;
         String msg;
         try (InputStream in = getContentResolver().openInputStream(dados.getData())) {
