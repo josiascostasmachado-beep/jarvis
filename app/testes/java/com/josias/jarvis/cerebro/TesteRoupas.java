@@ -111,6 +111,46 @@ public class TesteRoupas {
         confere(Roupas.instalarPadrao(assets) == 0 && Roupas.lista().size() == 2, "a apagada não volta");
         confere(Roupas.atenderPedido("põe o biquíni") == null || !"Biquíni".equals(Roupas.atual().nome), "sem o biquíni, não veste");
 
+        // a troca de cor no celular: cabelo azul vira rosa; a roupa da mesma cor acompanha; olhos, pele e jeans ficam
+        int W = 40, H = 100; int[] fig = new int[W * H];
+        java.util.function.BiConsumer<int[], Integer> pinta = (q, cor) -> { for (int y = q[1]; y < q[3]; y++) for (int x = q[0]; x < q[2]; x++) fig[y * W + x] = cor; };
+        pinta.accept(new int[]{5, 0, 35, 38}, 0xFF1E3CC8);   // cabelo azul (com o contorno escuro separando do biquíni)
+        pinta.accept(new int[]{12, 4, 28, 15}, 0xFFF0C8AA);  // rosto
+        pinta.accept(new int[]{15, 9, 18, 11}, 0xFF2850DC);  // olho azul
+        pinta.accept(new int[]{12, 15, 28, 40}, 0xFFF0C8AA); // corpo
+        pinta.accept(new int[]{12, 40, 28, 50}, 0xFF23468E); // biquíni azul
+        pinta.accept(new int[]{12, 60, 28, 90}, 0xFF3D4E73); // jeans
+        confere("azul".equals(CorCabelo.corDoCabelo(fig, W, H)), "acha o cabelo azul");
+        int[] rosa = CorCabelo.trocar(fig, W, H, "rosa", true);
+        float hc = CorCabelo.hsv(rosa[20 * W + 8])[0], hb = CorCabelo.hsv(rosa[45 * W + 20])[0];
+        confere(CorCabelo.dif(hc, CorCabelo.ROSA) < 0.05f && CorCabelo.dif(hb, CorCabelo.ROSA) < 0.05f, "cabelo e biquíni ficam rosa");
+        confere(rosa[10 * W + 16] == fig[10 * W + 16] && rosa[20 * W + 20] == fig[20 * W + 20] && rosa[70 * W + 20] == fig[70 * W + 20],
+                "olho, pele e jeans ficam como estão");
+        int[] soCabelo = CorCabelo.trocar(fig, W, H, "rosa", false);
+        confere(soCabelo[45 * W + 20] == fig[45 * W + 20], "com a roupa fora, o biquíni fica azul");
+        confere("rosa".equals(CorCabelo.corDoCabelo(rosa, W, H)), "a versão rosa é vista como rosa");
+        int[] volta = CorCabelo.trocar(rosa, W, H, "azul", true);
+        confere(CorCabelo.dif(CorCabelo.hsv(volta[20 * W + 8])[0], CorCabelo.AZUL) < 0.05f, "e volta para azul");
+        int[] semCor = new int[W * H];
+        for (int i = 0; i < semCor.length; i++) semCor[i] = (i % W > 5 && i % W < 35) ? 0xFF2A2A2A : 0;
+        confere(CorCabelo.corDoCabelo(semCor, W, H) == null, "cabelo preto: sem troca");
+
+        // toda imagem nova ganha as duas versões
+        File p3 = Files.createTempDirectory("roupas3").toFile();
+        Roupas.pastaTeste = p3;
+        Roupas.preparar = (b, junto) -> new byte[][]{b, new byte[]{7}};
+        Roupas.adicionar("Praia", new byte[]{1});
+        Roupas.Roupa pr = Roupas.lista().get(0);
+        confere(pr.rosa != null && new File(p3, pr.rosa).exists(), "roupa nova já vem com a versão rosa");
+        Roupas.preparar = null;
+        Roupas.adicionar("Antiga", new byte[]{1});
+        Roupas.preparar = (b, junto) -> new byte[][]{b, new byte[]{8}};
+        confere(Roupas.completarVariantes() == 1 && Roupas.lista().stream().allMatch(x -> x.rosa != null), "as antigas ganham a rosa que faltava");
+        Roupas.preparar = (b, junto) -> new byte[][]{b, null};
+        Roupas.adicionar("Preto", new byte[]{1});
+        confere(Roupas.completarVariantes() == 0 && Roupas.completarVariantes() == 0, "sem cabelo colorido: tenta uma vez só");
+        Roupas.preparar = null;
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);

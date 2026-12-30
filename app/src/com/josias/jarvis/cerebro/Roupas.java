@@ -91,6 +91,38 @@ public final class Roupas {
         return new File(p, r.arquivo);
     }
 
+    /** Roupas guardadas antes da troca automática (sem a versão rosa): faz a que falta. Devolve quantas fez. Pesado:
+     *  rodar fora da tela. */
+    public static synchronized int completarVariantes() {
+        if (preparar == null || pasta() == null) return 0;
+        JSONObject o = ler();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) return 0;
+        int n = 0; boolean mudou = false;
+        boolean junto = o.optBoolean("roupaComCabelo", true);
+        try {
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject r = a.getJSONObject(i);
+                if (!r.optString("rosa", "").isEmpty() || r.optBoolean("semRosa", false)) continue;
+                String arq = r.optString("arquivo", "");
+                File f = new File(pasta(), arq);
+                if (arq.isEmpty() || arq.contains("/") || !f.isFile()) continue;
+                byte[] png;
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { png = Armazem.lerTudo(in); }
+                byte[][] v = versoes(png, junto);
+                if (v[1] == null) { r.put("semRosa", true); mudou = true; continue; }  // sem cabelo colorido: fica uma só
+                String base = arq.replaceFirst("\\.[a-z]+$", "");
+                String azul = base + "_azul.png", rosa = base + "_rosa.png";
+                if (!Armazem.gravar(new File(pasta(), azul), v[0]) || !Armazem.gravar(new File(pasta(), rosa), v[1])) continue;
+                f.delete();
+                r.put("arquivo", azul).put("rosa", rosa);
+                n++;
+            }
+        } catch (JSONException | java.io.IOException e) { /* fica como está */ }
+        if (n > 0 || mudou) gravar(o);
+        return n;
+    }
+
     /** Avisa quem mostra o corpo (a cor do cabelo mudou, por exemplo). */
     static void avisar() { for (Runnable r : aoMudar) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ } }
 
@@ -153,17 +185,47 @@ public final class Roupas {
         return false;
     }
 
-    /** Guarda a imagem (PNG já pronto, com fundo transparente) com esse nome e já veste. Devolve o nome que ficou. */
+    /** Quem sabe ler imagem (o Android, {@link CorAndroid}): da imagem que entra, faz a versão de cabelo azul e a de
+     *  cabelo rosa (o segundo valor diz se a roupa da cor do cabelo acompanha). {azul, rosa}; null onde não deu. */
+    public static volatile java.util.function.BiFunction<byte[], Boolean, byte[][]> preparar;
+
+    /** A roupa da mesma cor do cabelo troca junto (biquíni azul vira rosa com o cabelo rosa)? Ligado de início. */
+    public static boolean roupaComCabelo() { return ler().optBoolean("roupaComCabelo", true); }
+
+    public static void setRoupaComCabelo(boolean sim) {
+        JSONObject o = ler();
+        try { o.put("roupaComCabelo", sim); } catch (JSONException e) { return; }
+        gravar(o);
+    }
+
+    /** As duas versões da imagem (azul e rosa), pelo {@link #preparar}; sem ele, a imagem como veio e nenhuma rosa. */
+    static byte[][] versoes(byte[] png, boolean roupaJunto) {
+        java.util.function.BiFunction<byte[], Boolean, byte[][]> f = preparar;
+        byte[][] v = null;
+        if (f != null) try { v = f.apply(png, roupaJunto); } catch (RuntimeException | OutOfMemoryError e) { v = null; }
+        if (v == null || v.length < 2) return new byte[][]{png, null};
+        return new byte[][]{v[0] != null ? v[0] : png, v[1]};
+    }
+
+    /** Guarda a imagem (PNG já pronto, com fundo transparente) com esse nome e já veste. Faz sozinha as versões de cabelo
+     *  azul e rosa (a roupa da cor do cabelo acompanha, se ligado). Devolve o nome que ficou. */
     public static synchronized String adicionar(String nome, byte[] png) {
         if (png == null || png.length == 0 || pasta() == null) return null;
         String n = nomeLivre(nome, null);
         String arq = "r" + System.currentTimeMillis() + ".png";
         for (int k = 2; new File(pasta(), arq).exists(); k++) arq = "r" + System.currentTimeMillis() + "_" + k + ".png";
-        if (!Armazem.gravar(new File(pasta(), arq), png)) return null;
+        byte[][] v = versoes(png, roupaComCabelo());
+        if (!Armazem.gravar(new File(pasta(), arq), v[0])) return null;
+        String rosa = arq.replace(".png", "_rosa.png");
+        if (v[1] == null || !Armazem.gravar(new File(pasta(), rosa), v[1])) rosa = null;
         JSONObject o = ler();
         JSONArray a = o.optJSONArray("lista");
         if (a == null) a = new JSONArray();
-        try { a.put(new JSONObject().put("nome", n).put("arquivo", arq)); o.put("lista", a); } catch (JSONException e) { return null; }
+        try {
+            JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq);
+            if (rosa != null) j.put("rosa", rosa);
+            a.put(j); o.put("lista", a);
+        } catch (JSONException e) { return null; }
         marcarEscolha(o, n);
         gravar(o);
         return n;

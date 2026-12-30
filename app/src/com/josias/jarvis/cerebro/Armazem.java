@@ -49,7 +49,13 @@ public final class Armazem {
             }
             if (atual != null && resumo(atual).equals(resumo(novoTexto))) prefs.edit().putString("partida_" + nome, resumo(novoTexto)).apply();
         }
-        // as roupas que vêm com o app (corpo inteiro da Safira), só na primeira vez
+        // as roupas que vêm com o app (corpo inteiro da Safira), só na primeira vez; toda imagem nova ganha as versões de
+        // cabelo azul e rosa no próprio celular, e as antigas sem a rosa ganham a que falta (em segundo plano)
+        Roupas.preparar = CorAndroid::preparar;
+        new Thread(() -> {
+            try { int n = Roupas.completarVariantes(); if (n > 0) Log.i("Armazem", "roupas: " + n + " ganharam a versão rosa"); }
+            catch (RuntimeException | OutOfMemoryError e) { Log.w("Armazem", "roupas: " + e); }
+        }, "roupas-cores").start();
         try {
             Roupas.instalarPadrao(caminho -> {
                 try (InputStream in = ctx.getAssets().open(caminho)) { return lerTudo(in); } catch (IOException e) { return null; }
