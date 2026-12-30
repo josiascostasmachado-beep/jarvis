@@ -34,6 +34,7 @@ VC=$(( TEMPO / 60 ))
 printf 'commit=%s\ntempo=%s\nversionCode=%s\n' "$COMMIT" "$TEMPO" "$VC" > assets/versao.txt
 echo "  versão: commit ${COMMIT:0:7}, versionCode $VC"
 [ -f lib/llama/arm64-v8a/libllama_server.so ] || echo "  (sem lib/llama/arm64-v8a/libllama_server.so: o modelo do celular fica indisponível)"
+[ -f lib/sd/arm64-v8a/libsd_cli.so ] || echo "  (sem lib/sd/arm64-v8a/libsd_cli.so: o gerador de poses da Safira fica indisponível)"
 mkdir -p assets/rosto assets/rosto_rosa; cp rosto/*.webp assets/rosto/; cp rosto_rosa/*.webp assets/rosto_rosa/   # a ilustração do rosto da Safira (quadros em camadas; azul e rosa)
 mkdir -p assets/memory; cp ../memory/perfil_usuario.md ../memory/personalidade.md ../memory/mapas_apps.json assets/memory/   # arquivos de partida (o app copia para a pasta dele)
 CLASSES=$(find "$B/classes" -name '*.class')
@@ -55,7 +56,7 @@ for i in src.infolist():
 out.write("build/dex/classes.dex", "classes.dex")
 import glob, os
 # ONNX Runtime e o llama-server do modelo do celular (lib/llama, compilado pelo CI; sem ele o app só não tem o modelo local)
-for so in sorted(glob.glob("lib/ort/jni/arm64-v8a/*.so") + glob.glob("lib/llama/arm64-v8a/*.so")):  # sem compressão, para o zipalign -p alinhar
+for so in sorted(glob.glob("lib/ort/jni/arm64-v8a/*.so") + glob.glob("lib/llama/arm64-v8a/*.so") + glob.glob("lib/sd/arm64-v8a/*.so")):  # sem compressão, para o zipalign -p alinhar
     out.write(so, "lib/arm64-v8a/" + os.path.basename(so), compress_type=zipfile.ZIP_STORED)
 out.close()
 PY

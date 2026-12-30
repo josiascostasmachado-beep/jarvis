@@ -135,10 +135,16 @@ public final class GeradorImagem {
         return new String[]{nome, desc};
     }
 
-    /** Ele acabou de pedir imagem/pose/foto? (a marca então é pedido dele, não vontade dela) */
-    private static final Pattern PEDIDO = Pattern.compile("\\b(pose|poses|foto|fotos|imagem|imagens|selfie|desenh\\w*|retrato|"
-            + "visual|roupa nova|look|gera|gerar|gere|cria|criar|crie|faz uma|faca uma|tira uma)\\b");
-    static boolean ehPedido(String texto) { return texto != null && PEDIDO.matcher(Texto.normalizar(texto)).find(); }
+    /** Ele pediu uma imagem nova dela? ("faz uma pose sentada", "cria uma foto sua de pijama", "quero uma pose nova") */
+    private static final Pattern CRIAR = Pattern.compile("\\b(cria|criar|crie|gera|gerar|gere|faz|faca|fazer|desenha|desenhe|desenhar|"
+            + "tira|tirar|manda|mandar|quero|queria)\\b");
+    private static final Pattern OBJETO = Pattern.compile("\\b(pose|poses|foto|fotos|imagem|imagens|selfie|desenho|retrato|roupa nova|look novo|visual novo)\\b");
+    private static final Pattern NOVA = Pattern.compile("\\b(nova pose|outra pose|pose nova|poses novas|novas poses|outra foto|foto nova)\\b");
+    public static boolean pedidoDeCriar(String texto) {
+        if (texto == null) return false;
+        String t = Texto.normalizar(texto);
+        return NOVA.matcher(t).find() || (CRIAR.matcher(t).find() && OBJETO.matcher(t).find());
+    }
 
     /** A pose por vontade dela espera um pouco entre uma e outra (bateria); pedido dele vai sempre. */
     static final long INTERVALO_DELA = 2 * 3600_000L;
@@ -148,7 +154,16 @@ public final class GeradorImagem {
     private static volatile long ultimaDela = 0;
 
     /** O Cérebro avisa cada fala dele: se pediu imagem, a próxima marca (nos próximos minutos) é pedido. */
-    public static void ouviu(String texto) { if (ehPedido(texto)) pedidoEm = System.currentTimeMillis(); }
+    public static void ouviu(String texto) { if (pedidoDeCriar(texto)) pedidoEm = System.currentTimeMillis(); }
+
+    /** Pedido de imagem nova sem o gerador baixado: a resposta dela (null se não é o caso). */
+    public static String semGerador(String texto) {
+        Context c = Armazem.contexto();
+        if (c == null || !Identidade.safira() || !pedidoDeCriar(texto) || pronto(c)) return null;
+        if (!temBinario(c)) return "Para eu desenhar poses novas, atualiza o Jarvis primeiro.";
+        if (baixando) return "Ainda tô baixando o meu gerador de imagem. Quando terminar, eu faço.";
+        return "Pra eu criar poses novas, baixa o meu gerador no cartão Poses da Safira, em Configuração. São " + tamanho() + ".";
+    }
 
     /** Só para os testes: o que a marca pediu, no lugar de gerar. */
     static java.util.function.BiConsumer<String[], Boolean> aoPedirTeste;
