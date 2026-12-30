@@ -60,7 +60,9 @@ public final class ModeloLocal {
     /** O servidor que vem no APK (nome de biblioteca para o instalador extrair e deixar executável). */
     static final String BINARIO = "libllama_server.so";
     static final int THREADS = 4;   // Helio G99: 2 núcleos rápidos + 6 lentos; 4 foi o melhor no Termux
-    static final int CONTEXTO = 2048;
+    /** Tokens de contexto do servidor. Era 2048 e o prompt da Safira cresceu (rosto, roupas, lembranças): só o sistema
+     *  passou de 2300 tokens e o servidor recusava toda pergunta. 4096 dá folga (o KV do 1.5B cresce uns 60 MB). */
+    static final int CONTEXTO = 4096;
 
     /** Só baixa do Hugging Face por HTTPS (o arquivo ainda é conferido pelo sha256, venha de onde vier o redirecionamento). */
     static boolean urlConfiavel(String url) {
@@ -179,7 +181,62 @@ public final class ModeloLocal {
 
     public static synchronized boolean rodando() {
         if (processo == null) return false;
-        try { processo.exitValue(); return false; } catch (IllegalThreadStateException e) { return true; }
+        try {
+            int cod = processo.exitValue();
+            if (saida.isEmpty()) {  // acabou de sair: guarda o motivo (a última linha do log do servidor) para a tela
+                saida = "o servidor saiu com código " + cod + motivo(cauda(arquivoLog(), 40));
+                Log.w(TAG, saida);
+            }
+            return false;
+        } catch (IllegalThreadStateException e) { return true; }
+    }
+
+    /** Por que o servidor saiu da última vez ("" se não saiu). */
+    private static volatile String saida = "";
+
+    static File arquivoLog() { return new File(Armazem.pasta("logs"), "modelo_local.log"); }
+
+    /** As últimas {@code n} linhas não vazias de um arquivo. */
+    static List<String> cauda(File f, int n) {
+        java.util.ArrayDeque<String> fila = new java.util.ArrayDeque<>();
+        if (f == null || !f.isFile()) return new ArrayList<>();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new FileInputStream(f), java.nio.charset.StandardCharsets.UTF_8))) {
+            for (String l; (l = r.readLine()) != null; ) {
+                if (l.trim().isEmpty()) continue;
+                fila.addLast(l.length() > 300 ? l.substring(0, 300) : l);
+                if (fila.size() > n) fila.pollFirst();
+            }
+        } catch (IOException e) { /* sem log */ }
+        return new ArrayList<>(fila);
+    }
+
+    /** A linha do log do llama-server que explica a saída: a de erro mais recente, senão a última. */
+    static String motivo(List<String> linhas) {
+        for (int i = linhas.size() - 1; i >= 0; i--) {
+            String l = linhas.get(i).toLowerCase(Locale.ROOT);
+            if (l.contains("error") || l.contains("failed") || l.contains("cannot") || l.contains("unable") || l.contains("abort")
+                    || l.contains("killed") || l.contains("out of memory") || l.contains("not found") || l.contains("invalid"))
+                return ": " + linhas.get(i).trim();
+        }
+        return linhas.isEmpty() ? " (sem log)" : ": " + linhas.get(linhas.size() - 1).trim();
+    }
+
+    /** Para o "Copiar diagnóstico": a situação, a saída e o fim do log do servidor. */
+    public static String diagnostico(Context c) {
+        StringBuilder sb = new StringBuilder();
+        Modelo m = escolhido(c);
+        sb.append("situação: ").append(situacao(c));
+        sb.append("\nescolhido: ").append(m == null ? "nenhum" : m.id + (baixado(m) ? " (baixado)" : " (falta baixar)"))
+          .append(" · ligado no app: ").append(ligado(c)).append(" · servidor no APK: ").append(temServidor(c))
+          .append(" · rodando: ").append(rodando()).append(" · respondeu /health: ").append(LlmLocal.ultimoEstado());
+        if (!saida.isEmpty()) sb.append("\nsaída: ").append(saida);
+        if (!LlmLocal.ultimoErro.isEmpty()) sb.append("\núltimo erro na conversa: ").append(LlmLocal.ultimoErro);
+        if (!situacao.isEmpty()) sb.append("\naviso: ").append(situacao);
+        List<String> log = cauda(arquivoLog(), 12);
+        sb.append("\nfim do log do servidor:");
+        if (log.isEmpty()) sb.append(" (vazio)");
+        for (String l : log) sb.append("\n  ").append(l);
+        return sb.toString();
     }
 
     /** Uma linha para a tela do app. */
@@ -193,7 +250,8 @@ public final class ModeloLocal {
         if (m == null || !baixado(m)) return situacao.isEmpty() ? "Nenhum modelo baixado." : situacao;
         if (!ligado(c)) return "Modelo " + m.rotulo + " baixado, desligado.";
         if (rodando()) return LlmLocal.ultimoEstado() ? "Modelo " + m.rotulo + " pronto (funciona sem internet)." : "Carregando o modelo " + m.rotulo + "…";
-        return situacao.isEmpty() ? "Modelo " + m.rotulo + " parado; vou religar." : situacao;
+        if (!situacao.isEmpty()) return situacao;
+        return "Modelo " + m.rotulo + " parado" + (saida.isEmpty() ? "" : " (" + saida + ")") + "; vou religar.";
     }
 
     /** Baixa em segundo plano; aoTerminar roda na mesma thread do download com null (deu certo) ou o motivo. */
@@ -250,12 +308,13 @@ public final class ModeloLocal {
         StringBuilder k = new StringBuilder();
         for (byte x : b) k.append(String.format("%02x", x));
         try {
-            File log = new File(Armazem.pasta("logs"), "modelo_local.log");
+            File log = arquivoLog();
             ProcessBuilder pb = new ProcessBuilder(argumentos(bin.getAbsolutePath(), arquivo(m), k.toString()))
                     .directory(Armazem.pasta("models")).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.to(log));
             pb.environment().put("HOME", Armazem.pasta("models").getAbsolutePath());
             processo = pb.start();
+            saida = "";
             chave = k.toString();
             if (android.os.Build.VERSION.SDK_INT >= 33) p(c).edit().putLong("pid", processo.pid()).apply();
             situacao = "";

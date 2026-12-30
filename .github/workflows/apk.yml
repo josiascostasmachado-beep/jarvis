@@ -200,7 +200,7 @@ jobs:
   abrir:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -233,7 +233,25 @@ jobs:
             -p "$ANDROID_AVD_HOME/teste.avd" --force
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx teste || { echo "::error::o AVD teste não foi criado"; exit 1; }
 
+      # o modelo leve do celular (Qwen 2.5 0.5B, 491 MB), para ligar o llama-server do APK no emulador
+      - name: Cache do modelo leve
+        id: cache-modelo
+        uses: actions/cache@v4
+        with:
+          path: /tmp/modelo
+          key: qwen2.5-0.5b-q4km-74a4da8c
+
+      - name: Baixar o modelo leve
+        if: steps.cache-modelo.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/modelo
+          curl -fsSL --retry 3 -o /tmp/modelo/leve.gguf "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          echo "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  /tmp/modelo/leve.gguf" | sha256sum -c -
+
       - name: Abrir o Jarvis no emulador
+        env:
+          MODELO_GGUF: /tmp/modelo/leve.gguf
         run: bash app/testes/abrir_no_emulador.sh apk/jarvis.apk
 
       - name: Log do emulador
