@@ -48,6 +48,7 @@ public class ChatActivity extends Activity {
     private final List<Chat.Enviada> enviadas = new ArrayList<>();
 
     private LinearLayout lista, aviso;
+    private CorpoView corpo;
     private ScrollView rolagem;
     private TextView estado, vazio;
     private EditText campo;
@@ -101,6 +102,12 @@ public class ChatActivity extends Activity {
         LinearLayout.LayoutParams lpAviso = new LinearLayout.LayoutParams(-1, -2);
         lpAviso.setMargins(dp(12), 0, dp(12), dp(6));
         raiz.addView(aviso, lpAviso);
+
+        // ---- o corpo inteiro da Safira na roupa atual (cartão "Rosto da Safira"); some sem roupa ou com o rosto desligado
+        corpo = new CorpoView(this, 220);
+        corpo.setVisibility(com.josias.jarvis.cerebro.RostoSafira.aparece() ? View.VISIBLE : View.GONE);
+        corpo.setContentDescription("Corpo de " + Identidade.oNome());
+        raiz.addView(corpo, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- conversa
         lista = new LinearLayout(this);
@@ -173,6 +180,7 @@ public class ChatActivity extends Activity {
         super.onResume();
         ativa = true;
         assinatura = "";
+        if (corpo != null) { corpo.setVisibility(com.josias.jarvis.cerebro.RostoSafira.aparece() ? View.VISIBLE : View.GONE); corpo.recarregar(); }
         ui.removeCallbacks(olhar);
         ui.post(olhar);
         JarvisService.chatNaFrente(true);

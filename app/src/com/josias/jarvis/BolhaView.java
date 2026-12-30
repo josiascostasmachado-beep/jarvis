@@ -207,7 +207,45 @@ public class BolhaView extends View {
         c.drawCircle(0, 0, 31f * (1 + (ANEL_MAX - 1) * p), pLinha);
     }
 
+    // ---- corpo inteiro (roupas do cartão "Rosto da Safira"): aparece na bolha grande, no lugar do rosto
+    private CorpoArte corpo;
+
+    /** Liga o corpo inteiro na bolha grande (só com o rosto; sem roupa nenhuma continua o rosto grande). */
+    public void setCorpo(boolean sim) {
+        if (sim && corpo == null) corpo = new CorpoArte(getResources().getDisplayMetrics().heightPixels);
+        else if (!sim) corpo = null;
+        if (corpo != null) corpo.recarregar();
+        invalidate();
+    }
+
+    /** Há corpo para mostrar na bolha grande agora? */
+    public boolean temCorpo() { return corpo != null && rosto != null && corpo.pronto(SystemClock.uptimeMillis()); }
+
     @Override protected void onDraw(Canvas c) {
+        boolean comCorpo = k > 0.01f && temCorpo();
+        if (!comCorpo) { desenharBolha(c); return; }
+        long agora = SystemClock.uptimeMillis();
+        if (k < 0.99f) {  // a transição: o rosto some enquanto o corpo aparece
+            int l = c.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * (1 - k)));
+            desenharBolha(c);
+            c.restoreToCount(l);
+        }
+        float m = 6 * dens, base = getHeight() - 34 * dens;
+        corpo.desenhar(c, m, m, getWidth() - m, base, agora, k);
+        if (k >= 0.99f) {  // o estado embaixo dos pés: um traço colorido e a etiqueta de sempre
+            int cor = "pensando".equals(estado) ? AMBAR : "executando".equals(estado) ? VERDE
+                    : "pausado".equals(estado) || "semPython".equals(estado) ? 0xFF7A8794 : CIAN;
+            float pulso = "ouvindo".equals(estado) || "falando".equals(estado)
+                    ? 0.55f + 0.45f * (float) Math.abs(Math.sin((agora - t0) / 380.0)) : 0.45f;
+            pLinha.setStyle(Paint.Style.FILL); pLinha.setColor(cor); pLinha.setAlpha(Math.round(255 * pulso));
+            float cx = getWidth() / 2f;
+            rf.set(cx - 40 * dens, base + 2 * dens, cx + 40 * dens, base + 5 * dens);
+            c.drawRoundRect(rf, 2 * dens, 2 * dens, pLinha);
+            etiquetaEm(c, cx, base + 9 * dens, 12 * dens);
+        }
+    }
+
+    private void desenharBolha(Canvas c) {
         long dt = SystemClock.uptimeMillis() - t0;
         float s = 1 + (ESCALA_HOME - 1) * k;
         float cx = getWidth() / 2f;
@@ -315,13 +353,15 @@ public class BolhaView extends View {
 
     private void etiqueta(Canvas c, float cx, float cy) {
         // etiqueta (fora da escala do orbe): 11 -> 13 px, 40 -> 98 dp abaixo do centro
+        etiquetaEm(c, cx, cy + (40 + 58 * k) * dens, (11 + 2 * k) * dens);
+    }
+
+    private void etiquetaEm(Canvas c, float cx, float topo, float tam) {
         String t = rotulo();
-        float tam = (11 + 2 * k) * dens;
         pTexto.setTextSize(tam);
         float tw = pTexto.measureText(t);
         Paint.FontMetrics fm = pTexto.getFontMetrics();
         float ph = (fm.descent - fm.ascent) + 6 * dens, pw = tw + 18 * dens;
-        float topo = cy + (40 + 58 * k) * dens;
         rf.set(cx - pw / 2, topo, cx + pw / 2, topo + ph);
         c.drawRoundRect(rf, ph / 2, ph / 2, pPilula);
         c.drawText(t, cx - tw / 2, topo + 3 * dens - fm.ascent, pTexto);

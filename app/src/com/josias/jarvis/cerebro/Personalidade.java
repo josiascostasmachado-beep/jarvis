@@ -401,11 +401,12 @@ public final class Personalidade {
     /** Os gestos que ela escolhe na resposta ([gesto:nome]) vão para o rosto dela. */
     public static volatile java.util.function.Consumer<String> aoGesto;
 
-    /** [gesto:nome] e [cabelo:rosa|azul]: escolhas dela para o rosto, tiradas da fala. */
-    static final Pattern GESTO = Pattern.compile("\\[\\s*(gesto|cabelo)\\s*:\\s*([^\\]\\n]{1,30})\\]", Pattern.CASE_INSENSITIVE);
+    /** [gesto:nome], [cabelo:rosa|azul] e [roupa:nome]: escolhas dela para o rosto e o corpo, tiradas da fala. */
+    static final Pattern GESTO = Pattern.compile("\\[\\s*(gesto|cabelo|roupa)\\s*:\\s*([^\\]\\n]{1,30})\\]", Pattern.CASE_INSENSITIVE);
 
     static void escolhaDoRosto(String tipo, String valor) {
         try {
+            if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("roupa")) { Roupas.escolhaDela(valor); return; }
             if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("cabel")) {
                 String v = Texto.semAcento(valor).toLowerCase(java.util.Locale.ROOT);
                 if (v.contains("rosa")) RostoSafira.setVariante("rosa"); else if (v.contains("azul")) RostoSafira.setVariante("azul");
@@ -640,7 +641,7 @@ public final class Personalidade {
                     boolean tl = comeco.startsWith("[tela") && pendente.indexOf("\n") < 0;
                     if (!fim && pendente.length() <= (tl ? ESPERA_TELA : influ ? ESPERA_INFLUENCIA : ESPERA_ACAO)) break;  // pode ser uma marca chegando
                     if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti")
-                            || comeco.startsWith("[gest") || comeco.startsWith("[cabel") || influ || tl)) {
+                            || comeco.startsWith("[gest") || comeco.startsWith("[cabel") || comeco.startsWith("[roup") || influ || tl)) {
                         pendente.setLength(0); break;  // marca cortada no fim
                     }
                     sai.append('['); pendente.deleteCharAt(0); continue;
@@ -649,7 +650,8 @@ public final class Personalidade {
                 Matcher g = GESTO.matcher(trecho);
                 if (g.matches()) {
                     String v = g.group(2);
-                    if (g.group(1).toLowerCase(java.util.Locale.ROOT).startsWith("cabel")) escolhaDoRosto(g.group(1), v);
+                    String tipo = g.group(1).toLowerCase(java.util.Locale.ROOT);
+                    if (tipo.startsWith("cabel") || tipo.startsWith("roupa")) escolhaDoRosto(g.group(1), v);
                     else { String n = gestoDaAcao(v); escolhaDoRosto("gesto", n != null ? n : v); }
                     pendente.delete(0, f + 1); continue;
                 }

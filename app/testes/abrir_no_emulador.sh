@@ -215,6 +215,44 @@ W.save(sys.argv[2])
 PY6
 }
 
+# uma roupa de teste para o corpo inteiro (boneco simples, fundo transparente): o app só mostra o que estiver em corpo/
+por_roupa_teste() {
+  python3 -I - "$OUT/roupa_teste.png" <<'PY7'
+import struct, sys, zlib
+W, H = 360, 640
+px = bytearray(W * H * 4)
+def ret(x0, y0, x1, y1, c):
+    for y in range(max(0, y0), min(H, y1)):
+        for x in range(max(0, x0), min(W, x1)):
+            i = (y * W + x) * 4; px[i:i + 4] = bytes(c)
+def circ(cx, cy, r, c):
+    for y in range(cy - r, cy + r):
+        for x in range(cx - r, cx + r):
+            if (x - cx) ** 2 + (y - cy) ** 2 <= r * r and 0 <= x < W and 0 <= y < H:
+                i = (y * W + x) * 4; px[i:i + 4] = bytes(c)
+ret(120, 60, 240, 330, (30, 40, 110, 255))        # cabelo
+circ(180, 105, 52, (250, 214, 190, 255))          # rosto
+ret(165, 150, 195, 175, (250, 214, 190, 255))     # pescoço
+ret(120, 170, 240, 360, (25, 25, 30, 255))        # jaqueta
+ret(150, 172, 210, 355, (240, 240, 245, 255))     # camiseta
+ret(100, 180, 122, 350, (25, 25, 30, 255)); ret(238, 180, 260, 350, (25, 25, 30, 255))  # braços
+ret(130, 360, 176, 590, (60, 90, 160, 255)); ret(184, 360, 230, 590, (60, 90, 160, 255))  # jeans
+ret(122, 590, 178, 615, (245, 245, 245, 255)); ret(182, 590, 238, 615, (245, 245, 245, 255))  # tênis
+raw = b"".join(b"\x00" + bytes(px[y * W * 4:(y + 1) * W * 4]) for y in range(H))
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0))
+                              + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+PY7
+  printf '{"lista":[{"nome":"Dia a dia","arquivo":"teste.png"}],"atual":"Dia a dia","pijamaNoite":true}' > "$OUT/roupas.json"
+  local d=/data/data/$PKG/files/jarvis/corpo dono
+  dono=$("$ADB" shell stat -c %u:%g /data/data/$PKG | tr -d '\r')
+  "$ADB" shell mkdir -p $d
+  "$ADB" push "$OUT/roupa_teste.png" $d/teste.png >/dev/null
+  "$ADB" push "$OUT/roupas.json" $d/roupas.json >/dev/null
+  "$ADB" shell chown -R "$dono" /data/data/$PKG/files
+  "$ADB" shell restorecon -R /data/data/$PKG/files || true
+}
+
 # rosto anime da Safira: liga o cartão, abre a configuração no cartão "Rosto da Safira", tira prints da prévia em alguns
 # estados e da bolha com o rosto; falha se o Jarvis fechar. Os prints vão para o log (base64) e para o artefato.
 conferir_rosto() {
@@ -222,6 +260,7 @@ conferir_rosto() {
   gravar_pref rosto '    <boolean name="ligado" value="true" />
     <boolean name="perguntou" value="true" />'
   gravar_pref identidade '    <string name="modo">safira</string>'
+  por_roupa_teste
   "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Rosto da Safira'" >/dev/null || echo "::warning::am start do cartão do rosto falhou"
   sleep 4
   "$ADB" exec-out screencap -p > "$OUT/rosto_1_cartao.png" || true
@@ -234,6 +273,10 @@ conferir_rosto() {
     tocar_texto 'Feliz'; sleep 0.8; "$ADB" exec-out screencap -p > "$OUT/rosto_4_feliz.png" || true
     if tem_na_tela 'Piscadinha'; then tocar_texto 'Piscadinha'; sleep 0.4; "$ADB" exec-out screencap -p > "$OUT/rosto_6_piscadinha.png" || true; fi
     if tem_na_tela 'Rosa'; then tocar_texto 'Rosa'; sleep 1.2; "$ADB" exec-out screencap -p > "$OUT/rosto_7_rosa.png" || true; fi
+    # o corpo inteiro no cartão (mais abaixo): rola até "Adicionar roupa"
+    for _ in 1 2 3 4; do tem_na_tela 'Adicionar roupa' && break; "$ADB" shell input swipe 540 1700 540 900 300; sleep 1; done
+    if tem_na_tela 'Adicionar roupa'; then "$ADB" shell input swipe 540 1200 540 1000 200; sleep 1.5; "$ADB" exec-out screencap -p > "$OUT/rosto_8_corpo_cartao.png" || true
+    else echo "::warning::não achei o corpo inteiro no cartão"; fi
     "$ADB" logcat -d | grep -E "rosto: [0-9]+ fps" | tail -3 || true
   else
     echo "::warning::não achei os botões da prévia do rosto"
@@ -249,6 +292,20 @@ conferir_rosto() {
   "$ADB" exec-out screencap -p > "$OUT/rosto_5_bolha.png" || true
   "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::a bolha com o rosto fechou o Jarvis"; exit 1; }
   "$ADB" logcat -d | grep -E "rosto:|bolha vis" | tail -8 || true
+  # toque na bolinha: a bolha grande com o corpo inteiro (a bolinha fica à direita, a 40% da altura)
+  local tam dens bx by
+  tam=$("$ADB" shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); dens=$("$ADB" shell wm density | grep -oE '[0-9]+' | tail -1)
+  bx=$(( ${tam%x*} - (4 + 32) * dens / 160 )); by=$(( ${tam#*x} * 40 / 100 + 46 * dens / 160 ))
+  "$ADB" shell input tap $bx $by; sleep 3
+  "$ADB" exec-out screencap -p > "$OUT/rosto_9_corpo_bolha.png" || true
+  "$ADB" logcat -d | grep -E "modo app -> home" | tail -2 || echo "::warning::o toque não abriu a bolha grande"
+  "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::a bolha com o corpo fechou o Jarvis"; exit 1; }
+  "$ADB" shell input tap $(( ${tam%x*} / 2 )) $(( ${tam#*x} / 2 )); sleep 1   # fecha a bolha grande
+  "$ADB" shell am start -W -n $PKG/.MainActivity >/dev/null || true
+  sleep 3
+  "$ADB" exec-out screencap -p > "$OUT/rosto_9b_corpo_chat.png" || true
+  "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::o chat com o corpo fechou o Jarvis"; exit 1; }
+  echo "OK: o corpo inteiro abriu na bolha e no chat"
   "$ADB" shell cat /data/data/$PKG/shared_prefs/rosto.xml /data/data/$PKG/shared_prefs/identidade.xml || true
   echo "OK: a bolha com o rosto não fechou o Jarvis"
   # prints no log, menores (o artefato nem sempre sobe)

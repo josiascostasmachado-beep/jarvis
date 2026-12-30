@@ -1,0 +1,322 @@
+package com.josias.jarvis.cerebro;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * As roupas do corpo inteiro da Safira: imagens que o Josias põe pelo cartão "Rosto da Safira" ("Adicionar roupa", da
+ * galeria), cada uma com um nome para pedir por voz ("põe o pijama"). Guardadas em arquivos/jarvis/corpo: as imagens
+ * (PNG com fundo transparente) e roupas.json com a lista, a roupa do dia e se o pijama entra sozinho à noite.
+ *
+ * Qual aparece: a que ele (ou ela, com [roupa:nome]) escolheu. À noite (22h às 6h), com "Pijama à noite" ligado, entra
+ * sozinha a roupa de dormir (nome com pijama, camisola, dormir ou noite), a não ser que ele tenha escolhido outra nessa
+ * mesma noite. De dia volta a última roupa de dia escolhida.
+ */
+public final class Roupas {
+    private Roupas() { }
+
+    public static final class Roupa {
+        public final String nome; public final String arquivo;
+        Roupa(String n, String a) { nome = n; arquivo = a; }
+        public boolean deNoite() { return ehDeNoite(nome); }
+    }
+
+    /** Só para os testes: a pasta no lugar de arquivos/jarvis/corpo. */
+    static File pastaTeste;
+    /** Só para os testes: a hora no lugar do relógio. */
+    static LocalDateTime agoraTeste;
+
+    /** Quem mostra o corpo se inscreve aqui para redesenhar quando a roupa ou a lista mudam. */
+    public static final List<Runnable> aoMudar = new CopyOnWriteArrayList<>();
+
+    /** null fora do celular (sem o armazém), a não ser nos testes. */
+    public static File pasta() {
+        if (pastaTeste != null) return pastaTeste;
+        return Armazem.contexto() == null ? null : Armazem.pasta("corpo");
+    }
+
+    private static File json() { File p = pasta(); return p == null ? null : new File(p, "roupas.json"); }
+
+    private static LocalDateTime agora() { return agoraTeste != null ? agoraTeste : LocalDateTime.now(); }
+
+    // ------------------------------------------------------------------ guardar e ler
+    private static synchronized JSONObject ler() {
+        try {
+            File f = json();
+            if (f == null) return new JSONObject();
+            String t = f.exists() ? Armazem.ler(f) : null;
+            return t == null || t.trim().isEmpty() ? new JSONObject() : new JSONObject(t);
+        } catch (JSONException | RuntimeException e) { return new JSONObject(); }
+    }
+
+    private static synchronized void gravar(JSONObject o) {
+        File f = json();
+        if (f == null) return;
+        Armazem.gravar(f, o.toString());
+        for (Runnable r : aoMudar) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ }
+    }
+
+    public static List<Roupa> lista() {
+        JSONArray a = ler().optJSONArray("lista");
+        List<Roupa> l = new ArrayList<>();
+        if (a == null) return l;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            String n = r.optString("nome", ""), arq = r.optString("arquivo", "");
+            if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists()) l.add(new Roupa(n, arq));
+        }
+        return l;
+    }
+
+    public static boolean temAlguma() { return !lista().isEmpty(); }
+
+    public static File imagem(Roupa r) { File p = pasta(); return r == null || p == null ? null : new File(p, r.arquivo); }
+
+    static boolean ehDeNoite(String nome) {
+        String n = " " + Texto.normalizar(nome) + " ";
+        return n.contains("pijama") || n.contains("camisola") || n.contains("dormir") || n.contains(" noite ");
+    }
+
+    /** O nome que fica: sem espaços nas pontas, até 30 letras, sem repetir outro (ganha " 2", " 3"...). */
+    static String nomeLivre(String desejado, String ignorar) {
+        String base = desejado == null ? "" : desejado.trim().replaceAll("\\s+", " ");
+        if (base.length() > 30) base = base.substring(0, 30).trim();
+        if (base.isEmpty()) base = "Roupa";
+        String n = base; int k = 2;
+        while (existe(n, ignorar)) n = base + " " + k++;
+        return n;
+    }
+
+    private static boolean existe(String nome, String ignorar) {
+        String alvo = Texto.normalizar(nome);
+        for (Roupa r : lista()) {
+            if (ignorar != null && r.nome.equals(ignorar)) continue;
+            if (Texto.normalizar(r.nome).equals(alvo)) return true;
+        }
+        return false;
+    }
+
+    /** Guarda a imagem (PNG já pronto, com fundo transparente) com esse nome e já veste. Devolve o nome que ficou. */
+    public static synchronized String adicionar(String nome, byte[] png) {
+        if (png == null || png.length == 0 || pasta() == null) return null;
+        String n = nomeLivre(nome, null);
+        String arq = "r" + System.currentTimeMillis() + ".png";
+        for (int k = 2; new File(pasta(), arq).exists(); k++) arq = "r" + System.currentTimeMillis() + "_" + k + ".png";
+        if (!Armazem.gravar(new File(pasta(), arq), png)) return null;
+        JSONObject o = ler();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) a = new JSONArray();
+        try { a.put(new JSONObject().put("nome", n).put("arquivo", arq)); o.put("lista", a); } catch (JSONException e) { return null; }
+        marcarEscolha(o, n);
+        gravar(o);
+        return n;
+    }
+
+    public static synchronized String renomear(String nome, String novo) {
+        JSONObject o = ler();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) return null;
+        String n = nomeLivre(novo, nome);
+        try {
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject r = a.getJSONObject(i);
+                if (nome.equals(r.optString("nome"))) {
+                    r.put("nome", n);
+                    if (nome.equals(o.optString("atual"))) o.put("atual", n);
+                    if (nome.equals(o.optString("diurna"))) o.put("diurna", n);
+                    gravar(o);
+                    return n;
+                }
+            }
+        } catch (JSONException e) { return null; }
+        return null;
+    }
+
+    public static synchronized boolean apagar(String nome) {
+        JSONObject o = ler();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) return false;
+        JSONArray b = new JSONArray();
+        boolean achou = false;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            if (!achou && nome.equals(r.optString("nome"))) {
+                achou = true;
+                File f = new File(pasta(), r.optString("arquivo", "-"));
+                if (f.getParentFile() != null && f.getParentFile().equals(pasta())) f.delete();
+                continue;
+            }
+            b.put(r);
+        }
+        if (!achou) return false;
+        try {
+            o.put("lista", b);
+            if (nome.equals(o.optString("atual"))) o.remove("atual");
+            if (nome.equals(o.optString("diurna"))) o.remove("diurna");
+        } catch (JSONException e) { return false; }
+        gravar(o);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ qual aparece
+    public static boolean pijamaANoite() { return ler().optBoolean("pijamaNoite", true); }
+
+    public static void setPijamaANoite(boolean sim) {
+        JSONObject o = ler();
+        try { o.put("pijamaNoite", sim); } catch (JSONException e) { return; }
+        gravar(o);
+    }
+
+    /** "2026-12-30-dia" ou "2026-12-30-noite"; a madrugada conta como a noite do dia anterior. */
+    static String periodo(LocalDateTime t) {
+        int h = t.getHour();
+        if (h < 6) return t.toLocalDate().minusDays(1) + "-noite";
+        return t.toLocalDate() + (h >= 22 ? "-noite" : "-dia");
+    }
+
+    private static void marcarEscolha(JSONObject o, String nome) {
+        try {
+            o.put("atual", nome);
+            o.put("escolhidaEm", periodo(agora()));
+            if (!ehDeNoite(nome)) o.put("diurna", nome);
+        } catch (JSONException e) { /* fica a anterior */ }
+    }
+
+    private static Roupa porNomeExato(List<Roupa> l, String nome) {
+        if (nome == null) return null;
+        for (Roupa r : l) if (r.nome.equals(nome)) return r;
+        return null;
+    }
+
+    /** A roupa que aparece agora (null se não há nenhuma). */
+    public static Roupa atual() {
+        List<Roupa> l = lista();
+        if (l.isEmpty()) return null;
+        JSONObject o = ler();
+        String per = periodo(agora());
+        boolean escolheuAgora = per.equals(o.optString("escolhidaEm"));
+        Roupa escolhida = porNomeExato(l, o.optString("atual", null));
+        if (escolheuAgora && escolhida != null) return escolhida;
+        if (per.endsWith("-noite")) {
+            if (o.optBoolean("pijamaNoite", true)) for (Roupa r : l) if (r.deNoite()) return r;
+            if (escolhida != null) return escolhida;
+        } else {
+            Roupa dia = porNomeExato(l, o.optString("diurna", null));
+            if (dia != null) return dia;
+            if (escolhida != null && !escolhida.deNoite()) return escolhida;
+            for (Roupa r : l) if (!r.deNoite()) return r;
+        }
+        return escolhida != null ? escolhida : l.get(0);
+    }
+
+    public static boolean vestir(String nome) {
+        Roupa r = porNomeExato(lista(), nome);
+        if (r == null) return false;
+        JSONObject o = ler();
+        marcarEscolha(o, r.nome);
+        gravar(o);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ pela voz e pela fala dela
+    /** A roupa da lista que o texto cita: o nome inteiro (o mais longo ganha) ou, se não, a que tem mais palavras do nome
+     *  no texto ("veste o biquíni" acha "Biquíni de praia"). null se nenhuma. */
+    static Roupa citada(String texto, List<Roupa> l) {
+        String t = " " + Texto.normalizar(texto) + " ";
+        Roupa melhor = null; int nota = 0;
+        for (Roupa r : l) {
+            String n = Texto.normalizar(r.nome);
+            if (n.isEmpty()) continue;
+            int pts = 0;
+            if (t.contains(" " + n + " ")) pts = 1000 + n.length();
+            else for (String p : n.split(" ")) if (p.length() >= 4 && !SOLTAS.contains(p) && t.contains(" " + p + " ")) pts += 10;
+            if (pts > nota) { melhor = r; nota = pts; }
+        }
+        return melhor;
+    }
+
+    private static final List<String> SOLTAS = java.util.Arrays.asList("roupa", "roupas", "para", "dela", "minha", "nova", "novo");
+    private static final java.util.regex.Pattern PECA = java.util.regex.Pattern.compile(
+            "\\b(pijama|biquini|biquine|maio|camisola|vestido|roupa|roupinha|lingerie|fantasia|uniforme)\\b");
+
+    private static final java.util.regex.Pattern VERBO = java.util.regex.Pattern.compile(
+            "\\b(poe|por|coloca|colocar|coloque|bota|botar|veste|vestir|vista|se veste|usa|usar|use|troca|trocar|troque|muda|mudar|mude|tira|tirar|tire|fica|vai de)\\b");
+    private static final java.util.regex.Pattern DELA = java.util.regex.Pattern.compile(
+            "\\b(sua roupa|suas roupas|de roupa|outra roupa|essa roupa|roupa nova|roupinha|se veste|seu visual|teu visual|tua roupa)\\b");
+    private static final java.util.regex.Pattern LISTA = java.util.regex.Pattern.compile(
+            "\\b(quais|que|quantas) (roupas|roupinhas)\\b|\\bseu guarda roupa\\b");
+    private static final java.util.regex.Pattern QUAL = java.util.regex.Pattern.compile(
+            "\\b(que|qual) roupa (voce|vc|ce) (ta|esta|tá) (usando|vestindo|vestida)\\b|\\b(voce|vc|ce) (ta|esta) de que roupa\\b");
+
+    /** "põe o pijama", "troca de roupa", "quais roupas você tem?". Devolve a resposta dela, ou null se não é esse pedido. */
+    public static String atenderPedido(String texto) {
+        if (texto == null || !Identidade.safira()) return null;
+        String t = Texto.normalizar(texto);
+        List<Roupa> l = lista();
+        boolean verbo = VERBO.matcher(t).find(), dela = DELA.matcher(t).find();
+        if (LISTA.matcher(t).find() && (t.contains("voce") || t.contains("tem") || t.contains("suas"))) {
+            if (l.isEmpty()) return "Ainda não tenho nenhuma roupa no app. Põe no cartão Rosto da Safira, em Adicionar roupa.";
+            List<String> ns = new ArrayList<>();
+            for (Roupa r : l) ns.add(r.nome);
+            Roupa a = atual();
+            return "Tenho " + juntar(ns) + (a != null ? ". Agora tô de " + a.nome + "." : ".");
+        }
+        if (QUAL.matcher(t).find()) {
+            Roupa a = atual();
+            return a == null ? "Ainda não tenho roupas no app. Põe uma no cartão Rosto da Safira, em Adicionar roupa." : "Tô de " + a.nome + ".";
+        }
+        if (!verbo) return null;
+        Roupa r = citada(t, l);
+        if (r == null && !dela && !(l.isEmpty() && PECA.matcher(t).find())) return null;
+        if (l.isEmpty()) return "Ainda não tenho roupas no app. Põe uma no cartão Rosto da Safira, em Adicionar roupa, e me dá um nome.";
+        String fim = RostoSafira.ligado() ? "" : " Liga o cartão Rosto da Safira para me ver.";
+        if (r == null) {  // "troca de roupa" sem dizer qual: a próxima da lista
+            Roupa a = atual();
+            int i = a == null ? -1 : l.indexOf(porNomeExato(l, a.nome));
+            if (l.size() == 1) return "Por enquanto só tenho " + l.get(0).nome + ". Põe mais no cartão Rosto da Safira." + fim;
+            r = l.get((i + 1) % l.size());
+        }
+        vestir(r.nome);
+        return "Pronto, tô de " + r.nome + "." + fim;
+    }
+
+    /** [roupa:nome] na fala dela: ela troca sozinha (só se existe uma roupa com esse nome). */
+    static void escolhaDela(String valor) {
+        Roupa r = citada(valor, lista());
+        if (r != null) vestir(r.nome);
+    }
+
+    /** O que vai no sistema da conversa para ela saber das roupas (vazio sem nenhuma). */
+    static String noSistema() {
+        try {
+            List<Roupa> l = lista();
+            if (l.isEmpty()) return "";
+            List<String> ns = new ArrayList<>();
+            for (Roupa r : l) ns.add(r.nome);
+            Roupa a = atual();
+            return " Você também tem corpo inteiro na tela, com estas roupas: " + juntar(ns) + (a != null ? "; agora está de " + a.nome : "")
+                    + ". Ele troca pedindo, ou você troca quando quiser escrevendo [roupa:nome] (não é falado).";
+        } catch (RuntimeException e) { return ""; }
+    }
+
+    static String juntar(List<String> l) {
+        if (l.isEmpty()) return "";
+        if (l.size() == 1) return l.get(0);
+        List<String> c = new ArrayList<>(l);
+        String ult = c.remove(c.size() - 1);
+        return String.join(", ", c) + " e " + ult;
+    }
+
+    /** Lista só de leitura, para quem mostra (o cartão). */
+    public static List<Roupa> copia() { return Collections.unmodifiableList(lista()); }
+}

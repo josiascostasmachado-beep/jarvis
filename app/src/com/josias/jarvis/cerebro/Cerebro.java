@@ -288,6 +288,8 @@ public final class Cerebro {
         String doLembrete = Lembretes.atenderPendente(texto, System.currentTimeMillis());
         if (doLembrete != null) return lembrar(texto, "lembrete", lembreteFeito(doLembrete));
         // "como você se imagina?", "muda seu cabelo pra ruivo": ela mesma escolhe o rosto anime que aparece no lugar do orbe
+        String daRoupa = Roupas.atenderPedido(texto);  // "põe o pijama", "troca de roupa": o corpo inteiro (cartão Rosto da Safira)
+        if (daRoupa != null) return lembrar(texto, "roupa", daRoupa);
         String doRosto = RostoSafira.atenderPedido(texto);
         if (doRosto != null) return lembrar(texto, "rosto", doRosto);
         Router.Rota rota = Router.classificar(texto);

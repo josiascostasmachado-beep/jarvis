@@ -327,6 +327,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Avisos.usar(saidaAvisos);
         // rosto anime da Safira (cartão "Rosto da Safira"): troca o orbe pelo rosto e reage à marca de cada resposta dela
         com.josias.jarvis.cerebro.RostoSafira.aoMudar = this::aplicarRosto;
+        com.josias.jarvis.cerebro.Roupas.aoMudar.add(aoMudarRoupa);  // corpo inteiro na bolha grande
         com.josias.jarvis.cerebro.Personalidade.aoReagir = m -> ui.post(() -> {
             if (raiz != null && raiz.temRosto()) { raiz.reagir(m); raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto()); }
         });
@@ -398,6 +399,7 @@ public class JarvisService extends Service {
         com.josias.jarvis.cerebro.Confirmacao.cancelar();
         com.josias.jarvis.cerebro.Avisos.usar(null);
         com.josias.jarvis.cerebro.RostoSafira.aoMudar = null;
+        com.josias.jarvis.cerebro.Roupas.aoMudar.remove(aoMudarRoupa);
         if (volumeFala != null) { volumeFala.liberar(); volumeFala = null; }
         com.josias.jarvis.cerebro.Personalidade.aoReagir = null;
         com.josias.jarvis.cerebro.Personalidade.aoGesto = null;
@@ -566,8 +568,25 @@ public class JarvisService extends Service {
     static final float APP_L = 92, APP_A = 106, APP_CY = 46;
     static final float HOME_L = 240, HOME_A = 246, HOME_CY = 120;
     static final float ORBE = 64, BORDA_DP = 4;  // distância orbe-borda da tela no encaixe
-    private int larg(String m) { return dp("home".equals(m) ? HOME_L : APP_L); }
-    private int alt(String m) { return dp("home".equals(m) ? HOME_A : APP_A); }
+    /** Bolha grande com o corpo inteiro da Safira (roupas do cartão "Rosto da Safira"): janela alta, em pé. */
+    static final float CORPO_L = 250, CORPO_A = 500;
+    private boolean corpoNaBolha() { return raiz != null && raiz.temCorpo(); }
+    private int larg(String m) { return "home".equals(m) ? dp(corpoNaBolha() ? CORPO_L : HOME_L) : dp(APP_L); }
+    private int alt(String m) {
+        if (!"home".equals(m)) return dp(APP_A);
+        return corpoNaBolha() ? Math.min(dp(CORPO_A), Math.round(telaA() * 0.75f)) : dp(HOME_A);
+    }
+
+    /** A roupa ou a lista mudou (voz, cartão, ela mesma): a bolha grande redesenha e acerta o tamanho. */
+    private final Runnable aoMudarRoupa = () -> ui.post(() -> {
+        if (raiz == null) return;
+        raiz.setCorpo(com.josias.jarvis.cerebro.RostoSafira.aparece());
+        if (visivel && "home".equals(modoAtual)) {
+            int[] p = new int[2];
+            alvoPosicao(modoAtual, p);
+            if (lp.width != larg(modoAtual) || lp.height != alt(modoAtual)) animarJanela(p[0], p[1], larg(modoAtual), alt(modoAtual), 250);
+        }
+    });
     /** x da janela (px) para o orbe ficar a BORDA_DP da borda; a janela passa da tela (FLAG_LAYOUT_NO_LIMITS). */
     private int xMin() { return dp(BORDA_DP) - dp((APP_L - ORBE) / 2); }
     private int xMax() { return telaL() - dp(BORDA_DP) - dp((APP_L - ORBE) / 2) - dp(ORBE); }
@@ -600,9 +619,11 @@ public class JarvisService extends Service {
             if (com.josias.jarvis.cerebro.RostoSafira.aparece()) {
                 raiz.setRosto(com.josias.jarvis.cerebro.RostoSafira.aparencia());
                 raiz.setAfeto(com.josias.jarvis.cerebro.Personalidade.afeto());
+                raiz.setCorpo(true);
                 if (volumeFala == null) volumeFala = new VolumeDaFala(this, n -> ui.post(() -> { if (raiz != null) raiz.volumeFala(n); }));
             } else {
                 raiz.setRosto(null);
+                raiz.setCorpo(false);
                 if (volumeFala != null) { volumeFala.liberar(); volumeFala = null; }
             }
         });
