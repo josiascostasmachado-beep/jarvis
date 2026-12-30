@@ -373,3 +373,10 @@ else
   echo "::warning::sem root no emulador: pulei a rodada como celular já pareado"
 fi
 echo "OK: o Jarvis abriu sem fechar em todas as rodadas"
+
+# o modelo do celular (llama-server do APK) carrega e responde? Só com o .gguf leve baixado pelo workflow.
+if [ -n "${MODELO_GGUF:-}" ] && [ -s "$MODELO_GGUF" ]; then
+  bash "$(dirname "$0")/modelo_no_emulador.sh" "$APK" "$MODELO_GGUF"
+else
+  echo "::warning::sem MODELO_GGUF: pulei o teste do modelo do celular"
+fi

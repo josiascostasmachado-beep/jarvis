@@ -145,6 +145,20 @@ public class TesteModeloLocal {
             llama.stop(0);
         }
 
+        // por que o servidor saiu: a linha de erro do log do llama-server
+        try {
+            File log = File.createTempFile("modelo_local", ".log");
+            java.nio.file.Files.write(log.toPath(), ("build: 13442\n\nllama_model_load: loading model\n"
+                    + "llama_model_load: error loading model: failed to open qwen.gguf\nmain: exiting due to model loading error\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.util.List<String> c = ModeloLocal.cauda(log, 3);
+            confere(c.size() == 3 && c.get(2).startsWith("main: exiting"), "cauda: as últimas linhas, sem as vazias");
+            confere(ModeloLocal.motivo(c).contains("model loading error"), "motivo: a linha de erro mais recente do log");
+            confere(ModeloLocal.motivo(java.util.Arrays.asList("tudo bem", "fim")).equals(": fim"), "sem erro: a última linha");
+            confere(ModeloLocal.motivo(new java.util.ArrayList<>()).equals(" (sem log)"), "sem log");
+            confere(ModeloLocal.cauda(new File(log.getPath() + ".nao"), 5).isEmpty(), "log que não existe: vazio");
+            log.delete();
+        } catch (java.io.IOException e) { confere(false, "log de teste: " + e); }
         System.out.println(falhas == 0 ? "TesteModeloLocal: tudo ok" : "TesteModeloLocal: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
     }
