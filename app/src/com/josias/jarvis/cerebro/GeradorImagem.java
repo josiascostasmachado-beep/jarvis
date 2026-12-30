@@ -68,15 +68,19 @@ public final class GeradorImagem {
     static final int THREADS = 4;            // Helio G99: 2 núcleos rápidos + 6 lentos
     static final int PASSOS = 8;             // com o LCM-LoRA, 8 passos já dão imagem limpa (img2img roda ~forca × isso)
     static final float CFG = 1.5f;
-    static final float FORCA = 0.6f;         // quanto muda da imagem base: menos fica igual, mais vira outra pessoa
-    static final float FORCA_SO_ROSTO = 0.72f;  // a base é só o busto: precisa mudar mais para virar pose
+    /** Quanto a pose muda da imagem base. Na bancada (30/12), 0,6 deixou a mesma pose em pé (só redesenhou); para mudar
+     *  a pose precisa de mais, e mais demais vira outra pessoa. O Josias escolhe no cartão; o padrão é "muda bastante". */
+    public static final float[] FORCAS = {0.6f, 0.75f, 0.85f};
+    public static final String[] NOMES_FORCA = {"Pouco", "Médio", "Bastante"};
+    static final int FORCA_PADRAO = 2;
+    static final float FORCA_SO_ROSTO_EXTRA = 0.05f;  // a base é só o busto: precisa mudar um pouco mais
     static final int LARGURA = 512, ALTURA_CORPO = 768, ALTURA_ROSTO = 512;
 
     /** Como ela é, em tags do modelo de anime (o rosto da ilustração). */
     static String base(String cabelo) {
         String c = "rosa".equals(cabelo) ? "long pink hair, darker pink tips" : "long navy blue hair, light blue tips";
         return "masterpiece, best quality, 1girl, solo, adult woman, " + c + ", straight bangs, big blue eyes, "
-                + "gold star hair clip, black headphones around neck, 90s anime, cel shading";
+                + "star hairpin, black headphones around neck, 90s anime, cel shading";
     }
 
     /** Só qualidade do desenho (nada de conteúdo): o que o modelo de anime costuma errar. */
@@ -270,6 +274,14 @@ public final class GeradorImagem {
 
     public static boolean gerando() { return gerando; }
 
+    /** O nível escolhido no cartão (índice de FORCAS). */
+    public static int forca(Context c) {
+        int i = p(c).getInt("forca", FORCA_PADRAO);
+        return i < 0 || i >= FORCAS.length ? FORCA_PADRAO : i;
+    }
+
+    public static void setForca(Context c, int i) { if (i >= 0 && i < FORCAS.length) p(c).edit().putInt("forca", i).apply(); }
+
     /** Põe na fila. Por vontade dela: só se faz tempo desde a última dela e a bateria aguenta. */
     public static synchronized boolean pedir(Context c, String nome, String descricao, boolean dela) {
         if (!pronto(c)) return false;
@@ -331,7 +343,8 @@ public final class GeradorImagem {
         int h = corpo ? ALTURA_CORPO : ALTURA_ROSTO;
         if (!corpo && !Imagens.montarBaseRosto(c, base, LARGURA, ALTURA_ROSTO)) return "não achei a imagem dela para começar";
         List<String> args = argumentos(binario(c).getAbsolutePath(), pasta, prompt(RostoSafira.variante(), descricao), base, saida,
-                LARGURA, h, corpo ? FORCA : FORCA_SO_ROSTO, new java.util.Random().nextInt(Integer.MAX_VALUE), THREADS);
+                LARGURA, h, Math.min(0.9f, FORCAS[forca(c)] + (corpo ? 0f : FORCA_SO_ROSTO_EXTRA)),
+                new java.util.Random().nextInt(Integer.MAX_VALUE), THREADS);
         File log = new File(Armazem.pasta("logs"), "gerador_imagem.log");
         ProcessBuilder pb = new ProcessBuilder(args).directory(pasta).redirectErrorStream(true);
         pb.environment().put("HOME", pasta.getAbsolutePath());
