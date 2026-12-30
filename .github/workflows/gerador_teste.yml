@@ -15,13 +15,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 240
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache do sd-cli da bancada
+        id: cache-sd
+        uses: actions/cache@v4
+        with:
+          path: /tmp/sd-build/bin
+          key: sd-cli-bancada-400a530-${{ matrix.os }}-v1
+
       - name: Compilar o sd-cli
+        if: steps.cache-sd.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           git clone -q --depth 1 --branch master-1352-400a530 --recurse-submodules --shallow-submodules https://github.com/leejet/stable-diffusion.cpp /tmp/sd
@@ -30,8 +38,7 @@ jobs:
           if [ "$(uname -m)" = aarch64 ]; then ARCH="-DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"; fi
           cmake -S /tmp/sd -B /tmp/sd-build -DCMAKE_BUILD_TYPE=Release -DSD_OPENSSL=OFF -DSD_WEBM=OFF -DGGML_OPENMP=OFF $ARCH
           cmake --build /tmp/sd-build --target sd-cli -j "$(nproc)"
-          /tmp/sd-build/bin/sd-cli --help > /tmp/ajuda.txt || true
-          head -c 3000 /tmp/ajuda.txt
+          ls -l /tmp/sd-build/bin/
 
       - name: Baixar os arquivos do gerador
         run: python3 app/testes/conferir_gerador.py app/src/com/josias/jarvis/cerebro/GeradorImagem.java --baixar /tmp/gerador
