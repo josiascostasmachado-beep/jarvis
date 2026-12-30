@@ -56,18 +56,15 @@ jobs:
           mkdir -p /tmp/saida
           P="masterpiece, best quality, 1girl, solo, adult woman, long navy blue hair, light blue tips, straight bangs, big blue eyes, gold star hair clip, black headphones around neck, 90s anime, cel shading"
           N="lowres, bad anatomy, bad hands, extra fingers, missing fingers, extra limbs, worst quality, low quality, blurry, jpeg artifacts, watermark, text"
+          P="masterpiece, best quality, 1girl, solo, adult woman, long navy blue hair, light blue tips, straight bangs, big blue eyes, star hairpin, black headphones around neck, 90s anime, cel shading"
           i=0
-          for pose in "sitting on a chair, smiling, waving hand" "standing, hands on hips, confident smile, winking"; do
-            for modo in forward merge; do
-              i=$((i+1))
-              /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
-                --lora-model-dir /tmp/gerador --lora-apply-mode $modo -p "$P, $pose, simple plain gray background<lora:lcm-lora-sdv1-5:1>" -n "$N" \
-                -i /tmp/base.png --strength 0.6 --sampling-method lcm --steps 8 --cfg-scale 1.5 -W 512 -H 768 -t 2 --seed 7 --mmap \
-                -o /tmp/saida/pose_$i.png > /tmp/saida/log_$i.txt 2> /tmp/saida/time_$i.txt || { tail -30 /tmp/saida/log_$i.txt; continue; }
-              echo "=== $i: $pose ($modo)"; grep -E 's/it\]|s/it$|vae_|LoRA' /tmp/saida/log_$i.txt | tail -3 || true
-              grep -E 'Elapsed|Maximum resident' /tmp/saida/time_$i.txt
-              [ "$modo" = merge ] && break   # a segunda pose só no modo que ficar
-            done
+          for forca in 0.75 0.85; do
+            i=$((i+1)); pose="sitting on a chair, legs crossed, smiling, waving hand"
+            /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
+              --lora-model-dir /tmp/gerador -p "$P, $pose, simple plain gray background<lora:lcm-lora-sdv1-5:1>" -n "$N" \
+              -i /tmp/base.png --strength $forca --sampling-method lcm --steps 8 --cfg-scale 1.5 -W 512 -H 768 -t 2 --seed 11 --mmap \
+              -o /tmp/saida/pose_$i.png > /tmp/saida/log_$i.txt 2> /tmp/saida/time_$i.txt || { tail -30 /tmp/saida/log_$i.txt; continue; }
+            echo "=== $i: força $forca"; grep -E 'Elapsed|Maximum resident' /tmp/saida/time_$i.txt
           done
           for f in /tmp/base.png /tmp/saida/pose_*.png; do
             [ -s "$f" ] || continue
