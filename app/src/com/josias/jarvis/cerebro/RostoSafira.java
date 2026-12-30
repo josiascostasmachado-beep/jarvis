@@ -98,6 +98,7 @@ public final class RostoSafira {
         if (p == null) return;
         p.edit().putString("cabelo", "rosa".equals(v) ? "rosa" : "azul").apply();
         avisar();
+        Roupas.avisar();  // o corpo inteiro também troca a cor do cabelo
     }
 
     /** O que vai no sistema da conversa para ela lembrar de como é (só com o rosto aparecendo). */

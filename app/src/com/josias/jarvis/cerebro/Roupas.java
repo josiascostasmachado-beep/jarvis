@@ -24,8 +24,9 @@ public final class Roupas {
     private Roupas() { }
 
     public static final class Roupa {
-        public final String nome; public final String arquivo;
-        Roupa(String n, String a) { nome = n; arquivo = a; }
+        /** arquivo: a imagem de cabelo azul; rosa: a de cabelo rosa (só nas roupas que vêm com o app; pode faltar). */
+        public final String nome; public final String arquivo; public final String rosa;
+        Roupa(String n, String a, String r) { nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; }
         public boolean deNoite() { return ehDeNoite(nome); }
     }
 
@@ -72,14 +73,61 @@ public final class Roupas {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
             String n = r.optString("nome", ""), arq = r.optString("arquivo", "");
-            if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists()) l.add(new Roupa(n, arq));
+            if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists()) l.add(new Roupa(n, arq, r.optString("rosa", "")));
         }
         return l;
     }
 
     public static boolean temAlguma() { return !lista().isEmpty(); }
 
-    public static File imagem(Roupa r) { File p = pasta(); return r == null || p == null ? null : new File(p, r.arquivo); }
+    /** A imagem da roupa na cor de cabelo de agora (a rosa, se ela está de cabelo rosa e a roupa tem). */
+    public static File imagem(Roupa r) {
+        File p = pasta();
+        if (r == null || p == null) return null;
+        if (r.rosa != null && "rosa".equals(RostoSafira.variante())) {
+            File f = new File(p, r.rosa);
+            if (f.exists()) return f;
+        }
+        return new File(p, r.arquivo);
+    }
+
+    /** Avisa quem mostra o corpo (a cor do cabelo mudou, por exemplo). */
+    static void avisar() { for (Runnable r : aoMudar) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ } }
+
+    /** As roupas que vêm com o app (a arte do Jorge): nome, arquivo em assets/corpo (sem .webp). */
+    static final String[][] PADRAO = {{"Dia a dia", "dia_a_dia"}, {"Biquíni", "biquini"}, {"Pijama", "pijama"}};
+
+    /** Na primeira vez, põe as roupas que vêm com o app (cabelo azul e rosa), com o dia a dia vestido se não havia
+     *  nenhuma. Não volta a pôr as que ele apagou. lerAsset devolve os bytes de "corpo/NOME.webp" (null se não tem). */
+    public static synchronized int instalarPadrao(java.util.function.Function<String, byte[]> lerAsset) {
+        File p = pasta();
+        if (p == null) return 0;
+        JSONObject o = ler();
+        if (o.optInt("padrao", 0) >= 1) return 0;
+        boolean vazia = lista().isEmpty();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) a = new JSONArray();
+        int n = 0;
+        try {
+            for (String[] r : PADRAO) {
+                if (existe(r[0], null)) continue;
+                byte[] azul = lerAsset.apply("corpo/" + r[1] + ".webp");
+                if (azul == null) continue;
+                String arq = "padrao_" + r[1] + ".webp";
+                if (!Armazem.gravar(new File(p, arq), azul)) continue;
+                JSONObject j = new JSONObject().put("nome", r[0]).put("arquivo", arq);
+                byte[] rosa = lerAsset.apply("corpo/" + r[1] + "_rosa.webp");
+                if (rosa != null && Armazem.gravar(new File(p, "padrao_" + r[1] + "_rosa.webp"), rosa)) j.put("rosa", "padrao_" + r[1] + "_rosa.webp");
+                a.put(j);
+                n++;
+            }
+            o.put("lista", a);
+            o.put("padrao", 1);
+            if (vazia && n > 0) { o.put("atual", PADRAO[0][0]); o.put("diurna", PADRAO[0][0]); }
+        } catch (JSONException e) { return 0; }
+        gravar(o);
+        return n;
+    }
 
     static boolean ehDeNoite(String nome) {
         String n = " " + Texto.normalizar(nome) + " ";
@@ -152,8 +200,11 @@ public final class Roupas {
             if (r == null) continue;
             if (!achou && nome.equals(r.optString("nome"))) {
                 achou = true;
-                File f = new File(pasta(), r.optString("arquivo", "-"));
-                if (f.getParentFile() != null && f.getParentFile().equals(pasta())) f.delete();
+                for (String campo : new String[]{"arquivo", "rosa"}) {
+                    String nomeArq = r.optString(campo, "");
+                    if (nomeArq.isEmpty() || nomeArq.contains("/") || nomeArq.contains("..")) continue;
+                    new File(pasta(), nomeArq).delete();
+                }
                 continue;
             }
             b.put(r);
