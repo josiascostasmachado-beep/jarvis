@@ -52,8 +52,8 @@ public class TesteModeloLocal {
         confere(args.get(0).endsWith("libllama_server.so"), "roda o binário que veio no APK");
         confere(linha.contains("--host 127.0.0.1") && linha.contains("--port " + Conversa.PORTA_LOCAL), "só em 127.0.0.1:8081");
         confere(linha.contains("--api-key chave123"), "com a chave (outro app do celular não usa o modelo)");
-        confere(linha.contains("-m " + mod.getAbsolutePath()) && linha.contains("-c 2048") && linha.contains("-t 4") && linha.contains("--no-webui"),
-                "modelo, contexto 2048, 4 threads, sem página web");
+        confere(linha.contains("-m " + mod.getAbsolutePath()) && linha.contains("-c 4096") && linha.contains("-t 4") && linha.contains("--no-webui"),
+                "modelo, contexto 4096 (o prompt da Safira passou de 2048), 4 threads, sem página web");
         confere(!linha.toLowerCase().contains("termux"), "nada do Termux na linha de comando");
 
         // ---- download com retomada, sha256 e arquivo errado

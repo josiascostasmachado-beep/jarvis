@@ -60,7 +60,9 @@ public final class ModeloLocal {
     /** O servidor que vem no APK (nome de biblioteca para o instalador extrair e deixar executável). */
     static final String BINARIO = "libllama_server.so";
     static final int THREADS = 4;   // Helio G99: 2 núcleos rápidos + 6 lentos; 4 foi o melhor no Termux
-    static final int CONTEXTO = 2048;
+    /** Tokens de contexto do servidor. Era 2048 e o prompt da Safira cresceu (rosto, roupas, lembranças): só o sistema
+     *  passou de 2300 tokens e o servidor recusava toda pergunta. 4096 dá folga (o KV do 1.5B cresce uns 60 MB). */
+    static final int CONTEXTO = 4096;
 
     /** Só baixa do Hugging Face por HTTPS (o arquivo ainda é conferido pelo sha256, venha de onde vier o redirecionamento). */
     static boolean urlConfiavel(String url) {
@@ -228,6 +230,7 @@ public final class ModeloLocal {
           .append(" · ligado no app: ").append(ligado(c)).append(" · servidor no APK: ").append(temServidor(c))
           .append(" · rodando: ").append(rodando()).append(" · respondeu /health: ").append(LlmLocal.ultimoEstado());
         if (!saida.isEmpty()) sb.append("\nsaída: ").append(saida);
+        if (!LlmLocal.ultimoErro.isEmpty()) sb.append("\núltimo erro na conversa: ").append(LlmLocal.ultimoErro);
         if (!situacao.isEmpty()) sb.append("\naviso: ").append(situacao);
         List<String> log = cauda(arquivoLog(), 12);
         sb.append("\nfim do log do servidor:");

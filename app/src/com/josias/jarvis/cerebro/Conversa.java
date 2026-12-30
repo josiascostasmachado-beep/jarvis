@@ -232,6 +232,8 @@ public final class Conversa {
     interface Celular {
         boolean disponivel();
         boolean tentar(List<JSONObject> mensagens, int maxTokens, double temperatura, Pedacos saida);
+        /** O erro do último pedido ("" se deu certo). */
+        default String erro() { return LlmLocal.ultimoErro; }
     }
 
     static Celular celular = new Celular() {
@@ -268,14 +270,26 @@ public final class Conversa {
     static java.util.function.LongSupplier relogio = System::currentTimeMillis;
 
     /** Caracteres por token, por baixo, no português (Qwen): para estimar o que cabe no contexto do celular. */
-    static final double CARACTERES_POR_TOKEN = 3.5;
+    static final double CARACTERES_POR_TOKEN = 2.8;  // medido com o tokenizador do Qwen: o prompt da Safira dá 3,2
+
+    /** Tokens que a pergunta ao celular pode ter, por mais que caiba: prompt maior demora demais para o celular ler. */
+    static final int ORCAMENTO_CELULAR_TOKENS = 1800;
+
+    /** Quantos caracteres cabem no pedido ao celular deixando {@code maxTokens} para a resposta. */
+    static int limiteCelular(int maxTokens, double fator) {
+        int tokens = Math.min(ModeloLocal.CONTEXTO - maxTokens - 96, ORCAMENTO_CELULAR_TOKENS);
+        return (int) (tokens * fator * CARACTERES_POR_TOKEN);
+    }
 
     /** O que cabe no contexto do modelo do celular ({@link ModeloLocal#CONTEXTO} tokens) deixando lugar para a resposta:
      *  mensagens montadas para a API passam disso e o llama-server recusa. Tira primeiro as trocas mais antigas; se ainda
      *  não couber, corta o meio do sistema (fica o começo, a personalidade, e o fim, as regras de fala); por último o
      *  começo da pergunta. Não muda a lista recebida. */
-    static List<JSONObject> caberNoCelular(List<JSONObject> mensagens, int maxTokens) {
-        int limite = (int) ((ModeloLocal.CONTEXTO - maxTokens - 64) * CARACTERES_POR_TOKEN);
+    static List<JSONObject> caberNoCelular(List<JSONObject> mensagens, int maxTokens) { return caberNoCelular(mensagens, maxTokens, 1.0); }
+
+    /** {@code fator} < 1: corta mais (segunda tentativa, quando o servidor disse que não coube). */
+    static List<JSONObject> caberNoCelular(List<JSONObject> mensagens, int maxTokens, double fator) {
+        int limite = limiteCelular(maxTokens, fator);
         int total = 0;
         for (JSONObject m : mensagens) total += m.optString("content").length();
         if (total <= limite || mensagens.isEmpty()) return mensagens;
@@ -404,8 +418,15 @@ public final class Conversa {
                 if (primeiro[0]) { primeiro[0] = false; if (QUEDA.avisar(api.url)) saida.pedaco(aviso); }
                 saida.pedaco(t);
             };
-            if (!celular.tentar(paraCelular.get(), 120, 0.7, comAviso))
-                saida.pedaco(erroApi != null ? "Nem a API nem o modelo do celular responderam agora." : "Erro ao falar com o modelo do celular.");
+            List<JSONObject> curtas = paraCelular.get();
+            boolean ok = celular.tentar(curtas, 120, 0.7, comAviso);
+            if (!ok && !cancelada() && LlmLocal.estourouContexto(celular.erro())) {  // não coube: corta pela metade e tenta de novo
+                log("modelo do celular: o pedido não coube (" + celular.erro() + "); tentando mais curto");
+                ok = celular.tentar(caberNoCelular(curtas, 120, 0.5), 120, 0.7, comAviso);
+            }
+            if (!ok && !cancelada())
+                saida.pedaco((erroApi != null ? "A API não respondeu e não consegui falar com o modelo do celular: "
+                        : "Não consegui falar com o modelo do celular: ") + LlmLocal.motivo(celular.erro()) + ".");
             return;
         }
         ultimo = "erro";

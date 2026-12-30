@@ -11,6 +11,9 @@ public class TesteQueda {
     /** Modelo do celular falso: guarda o que recebeu. */
     static volatile boolean celularLigado = true, celularResponde = true;
     static volatile java.util.List<org.json.JSONObject> recebidoCelular;
+    /** Erro do celular falso; "contexto": recusa pedido maior que {@link #cabeCelular} letras. */
+    static volatile String erroCelular = "", modoCelular = "";
+    static volatile int cabeCelular = Integer.MAX_VALUE, pedidosCelular = 0;
 
     static String conversar(Provedor api, java.util.List<org.json.JSONObject> m, java.util.List<org.json.JSONObject> curtas) {
         StringBuilder sb = new StringBuilder();
@@ -78,7 +81,7 @@ public class TesteQueda {
         confere(Conversa.caberNoCelular(pequena, 120) == pequena, "prompt curto: vai como está");
         java.util.List<org.json.JSONObject> grande = lista("Você é a Safira.", 20, "e agora?");
         java.util.List<org.json.JSONObject> cabe = Conversa.caberNoCelular(grande, 120);
-        int limite = (int) ((ModeloLocal.CONTEXTO - 120 - 64) * Conversa.CARACTERES_POR_TOKEN), soma = 0;
+        int limite = Conversa.limiteCelular(120, 1.0), soma = 0;
         for (org.json.JSONObject m : cabe) soma += m.optString("content").length();
         confere(soma <= limite && cabe.size() < grande.size(), "histórico da API grande: corta para caber (" + soma + " <= " + limite + ")");
         confere(cabe.get(0).optString("content").equals("Você é a Safira.") && cabe.get(cabe.size() - 1).optString("content").equals("e agora?"),
@@ -113,9 +116,16 @@ public class TesteQueda {
             Conversa.relogio = () -> agora[0];
             Conversa.celular = new Conversa.Celular() {
                 public boolean disponivel() { return celularLigado; }
+                public String erro() { return erroCelular; }
                 public boolean tentar(java.util.List<org.json.JSONObject> m, int max, double t, Conversa.Pedacos s) {
                     recebidoCelular = m;
-                    if (!celularResponde) return false;
+                    pedidosCelular++;
+                    if (!celularResponde) { erroCelular = "ConnectException: Connection refused"; return false; }
+                    if (Provedor.tamanho(m) > cabeCelular) {
+                        erroCelular = "HTTP 400: {\"error\":{\"code\":400,\"message\":\"the request exceeds the available context size, try increasing it\",\"type\":\"exceed_context_size_error\"}}";
+                        return false;
+                    }
+                    erroCelular = "";
                     s.pedaco("Oi do celular");
                     return true;
                 }
@@ -151,9 +161,23 @@ public class TesteQueda {
 
             codigo = 503; celularResponde = false;
             String r4 = conversar(luna, daApi, curtas);
-            confere(r4.equals("Nem a API nem o modelo do celular responderam agora."), "os dois falharam: não diz que vai pelo celular [" + r4 + "]");
+            confere(r4.equals("A API não respondeu e não consegui falar com o modelo do celular: o servidor dele não está aceitando conexão."),
+                    "os dois falharam: diz o motivo e não diz que vai pelo celular [" + r4 + "]");
             celularResponde = true;
             confere(conversar(luna, daApi, curtas).startsWith("A Luna não respondeu"), "o aviso fica para quando o celular responder de fato");
+
+            // o servidor do celular recusa por contexto: corta pela metade e tenta de novo
+            Conversa.QUEDA.limpar(); codigo = 503; pedidosCelular = 0;
+            java.util.List<org.json.JSONObject> longa = lista("Você é a Safira. " + "p".repeat(4000), 8, "oi");
+            cabeCelular = Conversa.limiteCelular(120, 1.0) - 200;
+            String r6 = conversar(luna, daApi, Conversa.caberNoCelular(longa, 120));
+            confere(r6.endsWith("Oi do celular") && pedidosCelular == 2, "não coube no celular: tenta mais curto e responde [" + r6 + "]");
+            cabeCelular = 10; pedidosCelular = 0;
+            String r7 = conversar(luna, daApi, curtas);
+            confere(r7.contains("a conversa ficou grande demais para ele") && pedidosCelular == 2, "nem curto coube: diz o motivo [" + r7 + "]");
+            cabeCelular = Integer.MAX_VALUE;
+            confere(LlmLocal.motivo("HTTP 401: Invalid API Key").startsWith("a chave do servidor"), "motivo: chave errada");
+            confere(LlmLocal.motivo("SocketTimeoutException: timeout").startsWith("ele demorou"), "motivo: tempo esgotado");
 
             Conversa.QUEDA.limpar(); celularLigado = false; codigo = 429; retryAfter = "20";
             String r5 = conversar(luna, daApi, curtas);
