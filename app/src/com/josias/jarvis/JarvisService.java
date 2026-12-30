@@ -669,7 +669,7 @@ public class JarvisService extends Service {
             lp.width = larg(modoAtual); lp.height = alt(modoAtual); lp.x = p[0]; lp.y = p[1];
             wm.addView(raiz, lp);
             visivel = true;
-            Log.i(TAG, "bolha visível (" + modoAtual + ")");
+            Log.i(TAG, "bolha visível (" + modoAtual + ") em " + lp.x + "," + lp.y + " " + lp.width + "x" + lp.height);
             if (!micFgs && notificacao != null) {  // janela de sobreposição visível = exceção para FGS de microfone
                 try {
                     startForeground(1, notificacao, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);

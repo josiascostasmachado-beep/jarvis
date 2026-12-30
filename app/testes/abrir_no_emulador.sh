@@ -293,12 +293,22 @@ conferir_rosto() {
   "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::a bolha com o rosto fechou o Jarvis"; exit 1; }
   "$ADB" logcat -d | grep -E "rosto:|bolha vis" | tail -8 || true
   # toque na bolinha: a bolha grande com o corpo inteiro (a bolinha fica à direita, a 40% da altura)
-  local tam dens bx by
+  local tam dens bx by pos
   tam=$("$ADB" shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); dens=$("$ADB" shell wm density | grep -oE '[0-9]+' | tail -1)
   bx=$(( ${tam%x*} - (4 + 32) * dens / 160 )); by=$(( ${tam#*x} * 40 / 100 + 46 * dens / 160 ))
-  "$ADB" shell input tap $bx $by; sleep 3
+  # onde a bolinha está de verdade (o serviço anota ao mostrar): centro do orbe = x + largura/2, y + 46 dp
+  pos=$("$ADB" logcat -d | grep -oE 'bolha visível \(app\) em -?[0-9]+,[0-9]+ [0-9]+x[0-9]+' | tail -1 | grep -oE '\-?[0-9]+,[0-9]+ [0-9]+' || true)
+  if [ -n "$pos" ]; then
+    local px=${pos%%,*} resto=${pos#*,}; local py=${resto%% *} pw=${resto##* }
+    bx=$(( px + pw / 2 )); by=$(( py + 46 * dens / 160 ))
+  fi
+  for desvio in 0 24 48; do   # a janela pode contar a partir de baixo da barra de status
+    echo "tocando na bolinha em $bx,$(( by + desvio * dens / 160 ))"
+    "$ADB" shell input tap $bx $(( by + desvio * dens / 160 )); sleep 3
+    "$ADB" logcat -d | grep -q "modo app -> home" && break
+  done
   "$ADB" exec-out screencap -p > "$OUT/rosto_9_corpo_bolha.png" || true
-  "$ADB" logcat -d | grep -E "modo app -> home" | tail -2 || echo "::warning::o toque não abriu a bolha grande"
+  "$ADB" logcat -d | grep -E "modo app -> home" | tail -2 | grep . || echo "::warning::o toque não abriu a bolha grande"
   "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::a bolha com o corpo fechou o Jarvis"; exit 1; }
   "$ADB" shell input tap $(( ${tam%x*} / 2 )) $(( ${tam#*x} / 2 )); sleep 1   # fecha a bolha grande
   "$ADB" shell am start -W -n $PKG/.MainActivity >/dev/null || true
