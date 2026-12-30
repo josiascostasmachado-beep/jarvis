@@ -737,6 +737,10 @@ public class ConfiguracaoActivity extends Activity {
         e.temChave = !com.josias.jarvis.cerebro.Segredo.abrir(api.getString("chave", "")).trim().isEmpty();
         String como = api.getString("como_chave", "").trim().toLowerCase(java.util.Locale.ROOT);
         e.semChavePorEscolha = como.equals("nenhum") || como.equals("nenhuma") || como.equals("none") || como.equals("-");
+        com.josias.jarvis.cerebro.ModeloLocal.Modelo ml = com.josias.jarvis.cerebro.ModeloLocal.escolhido(this);
+        e.modeloCelular = ml != null && com.josias.jarvis.cerebro.ModeloLocal.baixado(ml) && com.josias.jarvis.cerebro.ModeloLocal.ligado(this)
+                && com.josias.jarvis.cerebro.ModeloLocal.temServidor(this);
+        e.modeloCelularRotulo = ml == null ? "" : ml.rotulo.replaceAll("\\s*\\(.*\\)", "");
         e.safira = Identidade.safira();
         e.gravouSafira = s != null ? s.temGravacaoChamada() : new java.io.File(getFilesDir(), "jarvis_modelos.bin").length() > 0;
         e.pareado = com.josias.jarvis.adb.DepuracaoSemFio.pareado(this);

@@ -32,6 +32,9 @@ public final class Guia {
         public String usoApi = "local";
         public String provedor = "";
         public boolean temUrl, temChave, semChavePorEscolha;
+        /** O modelo do celular (llama-server do APK) baixado e ligado no cartão Modelo do celular; rótulo dele (ex.: "1.5B"). */
+        public boolean modeloCelular;
+        public String modeloCelularRotulo = "";
         public boolean gravouSafira;
         /** Quem responde: a Safira (true) ou o Jarvis original (false). O item SAFIRA é gravar o nome de chamada dela ou dele. */
         public boolean safira = true;
@@ -124,13 +127,22 @@ public final class Guia {
     private static Item cerebro(Estado e) {
         String nome = e.provedor == null || e.provedor.trim().isEmpty() ? "o provedor" : e.provedor.trim();
         boolean api = !"local".equals(e.usoApi);
-        boolean ok = api && e.temUrl && (e.temChave || e.semChavePorEscolha);
+        boolean apiPronta = e.temUrl && (e.temChave || e.semChavePorEscolha);
+        String celular = "o modelo do celular" + (e.modeloCelularRotulo == null || e.modeloCelularRotulo.trim().isEmpty() ? "" : " " + e.modeloCelularRotulo.trim());
+        // o modelo do celular vem no APK desde o PR 47: ele sozinho já é um cérebro (sem internet), e a API fica de reserva
+        boolean ok = api ? apiPronta || e.modeloCelular : e.modeloCelular || apiPronta;
         String d;
-        if (ok) d = "Usando " + nome + ("complexas".equals(e.usoApi) ? " nas perguntas difíceis." : " em todas as perguntas.");
-        else if (!api) d = "Escolha usar a API: o modelo do celular ainda não vem no app.";
-        else if (!e.temUrl) d = "Falta o endereço (URL) do provedor.";
-        else d = "Falta colar a chave da API de " + nome + ".";
-        return new Item(CEREBRO, Nivel.ESSENCIAL, "Cérebro (API da conversa)", ok, d, "Ir");
+        if (!api) {
+            if (e.modeloCelular) d = "Usando " + celular + " (funciona sem internet)" + (apiPronta ? "; " + nome + " fica de reserva." : ".");
+            else if (apiPronta) d = "O modelo do celular não está baixado ou ligado: até lá, " + nome + " responde.";
+            else d = "Baixe e ligue o modelo do celular no cartão Modelo do celular, ou escolha usar a API.";
+        } else if (apiPronta) {
+            d = "Usando " + nome + ("complexas".equals(e.usoApi) ? " nas perguntas difíceis." : " em todas as perguntas.");
+        } else {
+            String falta = !e.temUrl ? "Falta o endereço (URL) do provedor" : "Falta colar a chave da API de " + nome;
+            d = e.modeloCelular ? falta + "; até lá, " + celular + " responde." : falta + ".";
+        }
+        return new Item(CEREBRO, Nivel.ESSENCIAL, "Cérebro da conversa", ok, d, "Ir");
     }
 
     public static int faltando(List<Item> l, Nivel n) {
