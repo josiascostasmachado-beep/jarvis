@@ -49,6 +49,12 @@ public final class Armazem {
             }
             if (atual != null && resumo(atual).equals(resumo(novoTexto))) prefs.edit().putString("partida_" + nome, resumo(novoTexto)).apply();
         }
+        // as roupas que vêm com o app (corpo inteiro da Safira), só na primeira vez
+        try {
+            Roupas.instalarPadrao(caminho -> {
+                try (InputStream in = ctx.getAssets().open(caminho)) { return lerTudo(in); } catch (IOException e) { return null; }
+            });
+        } catch (RuntimeException e) { Log.w("Armazem", "roupas padrão: " + e); }
     }
 
     /** Arquivos de partida que acompanham o APK novo enquanto o usuário não os edita. */

@@ -95,6 +95,22 @@ public class TesteRoupas {
         int[] trans = new int[w * h];
         confere(RecorteFundo.recortar(trans, w, h) == 0, "já transparente: não mexe");
 
+        // as roupas que vêm com o app: entram uma vez, com o dia a dia vestido; apagada não volta
+        File p2 = Files.createTempDirectory("roupas2").toFile();
+        Roupas.pastaTeste = p2;
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 30, 15, 0);
+        java.util.function.Function<String, byte[]> assets = c -> c.startsWith("corpo/") ? new byte[]{9} : null;
+        confere(Roupas.instalarPadrao(assets) == 3 && Roupas.lista().size() == 3, "três roupas do app instaladas");
+        confere("Dia a dia".equals(Roupas.atual().nome), "o dia a dia vem vestido");
+        confere(Roupas.lista().get(0).rosa != null && Roupas.imagem(Roupas.atual()).getName().equals("padrao_dia_a_dia.webp"),
+                "tem a versão rosa, e o cabelo azul usa a azul");
+        Roupas.agoraTeste = LocalDateTime.of(2026, 12, 30, 23, 0);
+        confere("Pijama".equals(Roupas.atual().nome), "à noite, o pijama do app");
+        Roupas.apagar("Biquíni");
+        confere(!new File(p2, "padrao_biquini.webp").exists() && !new File(p2, "padrao_biquini_rosa.webp").exists(), "apagar tira azul e rosa");
+        confere(Roupas.instalarPadrao(assets) == 0 && Roupas.lista().size() == 2, "a apagada não volta");
+        confere(Roupas.atenderPedido("põe o biquíni") == null || !"Biquíni".equals(Roupas.atual().nome), "sem o biquíni, não veste");
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
