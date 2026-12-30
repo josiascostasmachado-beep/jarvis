@@ -1073,6 +1073,7 @@ public class ConfiguracaoActivity extends Activity {
     // ------------------------------------------------------------------ poses da Safira (gerador de imagem no celular)
     private TextView estadoGerador;
     private Button baixarGerador, criarPose, pararPose, apagarGerador;
+    private Button[] botoesForca;
     private boolean confirmouDadosGerador = false;
 
     private void montarGerador(LinearLayout raiz) {
@@ -1085,6 +1086,20 @@ public class ConfiguracaoActivity extends Activity {
         baixarGerador = botao("Baixar o gerador, " + com.josias.jarvis.cerebro.GeradorImagem.tamanho(), true);
         baixarGerador.setOnClickListener(v -> baixarGerador());
         c.addView(baixarGerador, cheio(dp(10)));
+        c.addView(texto("Quanto a imagem pode mudar (pouco fica mais igual a ela; bastante muda a pose de verdade):", 13, SUAVE), cheio(dp(10)));
+        LinearLayout niveis = new LinearLayout(this);
+        niveis.setOrientation(LinearLayout.HORIZONTAL);
+        botoesForca = new Button[com.josias.jarvis.cerebro.GeradorImagem.FORCAS.length];
+        for (int i = 0; i < botoesForca.length; i++) {
+            final int n = i;
+            Button b = botao(com.josias.jarvis.cerebro.GeradorImagem.NOMES_FORCA[i], false);
+            b.setOnClickListener(v -> { com.josias.jarvis.cerebro.GeradorImagem.setForca(this, n); mostrarGerador(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) lp.leftMargin = dp(6);
+            niveis.addView(b, lp);
+            botoesForca[i] = b;
+        }
+        c.addView(niveis, cheio(dp(6)));
         criarPose = botao("Pedir uma pose agora", false);
         criarPose.setOnClickListener(v -> pedirPose());
         c.addView(criarPose, cheio(dp(8)));
@@ -1153,6 +1168,8 @@ public class ConfiguracaoActivity extends Activity {
         criarPose.setVisibility(bin && baixado ? View.VISIBLE : View.GONE);
         pararPose.setVisibility(gerando ? View.VISIBLE : View.GONE);
         apagarGerador.setVisibility(baixado && !gerando ? View.VISIBLE : View.GONE);
+        int f = com.josias.jarvis.cerebro.GeradorImagem.forca(this);
+        for (int i = 0; i < botoesForca.length; i++) estiloBotao(botoesForca[i], i == f);
     }
 
     // ------------------------------------------------------------------ depuração sem fio (shell sem Shizuku)
