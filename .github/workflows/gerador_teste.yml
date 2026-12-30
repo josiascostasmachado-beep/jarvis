@@ -1,0 +1,75 @@
+# Bancada do gerador de imagem da Safira (stable-diffusion.cpp): compila o sd-cli para o próprio runner, baixa os mesmos
+# arquivos que o celular baixa (GeradorImagem.java) e gera uma pose a partir do rosto dela, medindo tempo e memória.
+# Não entra no APK; serve para conferir o modelo e estimar quanto o celular demora. Roda num ramo teste-gerador* ou à mão.
+name: Gerador (bancada)
+
+on:
+  push:
+    branches: ["teste-gerador*"]
+  workflow_dispatch:
+
+jobs:
+  bancada:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache do sd-cli da bancada
+        id: cache-sd
+        uses: actions/cache@v4
+        with:
+          path: /tmp/sd-build/bin
+          key: sd-cli-bancada-400a530-${{ matrix.os }}-v1
+
+      - name: Compilar o sd-cli
+        if: steps.cache-sd.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch master-1352-400a530 --recurse-submodules --shallow-submodules https://github.com/leejet/stable-diffusion.cpp /tmp/sd
+          [ "$(git -C /tmp/sd rev-parse HEAD)" = 400a53052b71177602590abfb33f8a39829d7d0a ]
+          ARCH=""
+          if [ "$(uname -m)" = aarch64 ]; then ARCH="-DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"; fi
+          cmake -S /tmp/sd -B /tmp/sd-build -DCMAKE_BUILD_TYPE=Release -DSD_OPENSSL=OFF -DSD_WEBM=OFF -DGGML_OPENMP=OFF $ARCH
+          cmake --build /tmp/sd-build --target sd-cli -j "$(nproc)"
+          ls -l /tmp/sd-build/bin/
+
+      - name: Baixar os arquivos do gerador
+        run: python3 app/testes/conferir_gerador.py app/src/com/josias/jarvis/cerebro/GeradorImagem.java --baixar /tmp/gerador
+
+      - name: Gerar a pose
+        run: |
+          set -euo pipefail
+          pip install -q pillow
+          python3 -c "from PIL import Image; Image.open('app/rosto/base.webp').convert('RGB').resize((512,512)).save('/tmp/base.png')"
+          lscpu | grep -E 'Model name|^CPU\(s\)' || true
+          mkdir -p /tmp/saida
+          P="masterpiece, best quality, 1girl, solo, adult woman, long navy blue hair with blue tips, straight bangs, big blue eyes, gold star hair clip, black headphones around neck, 90s anime, cel shading, sitting on a chair, smiling, waving hand, simple gray background"
+          N="lowres, bad anatomy, bad hands, extra fingers, worst quality, low quality, blurry, jpeg artifacts"
+          for t in 4 2; do
+            /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
+              --lora-model-dir /tmp/gerador -p "$P<lora:lcm-lora-sdv1-5:1>" -n "$N" -i /tmp/base.png --strength 0.6 \
+              --sampling-method lcm --steps 8 --cfg-scale 1.5 -W 512 -H 512 -t $t --seed 7 -o /tmp/saida/pose_t$t.png \
+              > /tmp/saida/log_t$t.txt 2> /tmp/saida/time_t$t.txt || { tail -40 /tmp/saida/log_t$t.txt; cat /tmp/saida/time_t$t.txt; exit 1; }
+            tail -15 /tmp/saida/log_t$t.txt
+            grep -E 'Elapsed|Maximum resident' /tmp/saida/time_t$t.txt
+            { echo "### ${{ matrix.os }}, $t threads"; grep -E 'Elapsed|Maximum resident' /tmp/saida/time_t$t.txt; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          # mesma coisa sem LoRA (20 passos com CFG), para comparar
+          /usr/bin/time -v /tmp/sd-build/bin/sd-cli -m /tmp/gerador/anything-v5.q8_0.gguf --taesd /tmp/gerador/taesd.safetensors \
+            -p "$P" -n "$N" -i /tmp/base.png --strength 0.6 --steps 20 --cfg-scale 7 -W 512 -H 512 -t 4 --seed 7 \
+            -o /tmp/saida/pose_sem_lcm.png > /tmp/saida/log_sem.txt 2> /tmp/saida/time_sem.txt || tail -30 /tmp/saida/log_sem.txt
+          { echo "### ${{ matrix.os }}, sem LCM, 4 threads"; grep -E 'Elapsed|Maximum resident' /tmp/saida/time_sem.txt; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: poses-${{ matrix.os }}
+          path: /tmp/saida/
+          retention-days: 1

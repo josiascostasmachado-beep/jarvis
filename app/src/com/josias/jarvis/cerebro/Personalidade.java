@@ -574,6 +574,7 @@ public final class Personalidade {
             return b == null ? t : b.toString();
         }
         private static final int ESPERA_TELA = 260;       // [tela:pedido] mais ainda
+        private static final int ESPERA_POSE = 440;       // [pose:nome|descrição em inglês] é a mais comprida
         private final Conversa.Pedacos saida;
         private final StringBuilder pendente = new StringBuilder();
         private Integer delta;
@@ -639,9 +640,10 @@ public final class Personalidade {
                     String comeco = Texto.semAcento(pendente.toString()).replace(" ", "");
                     boolean influ = comeco.startsWith("[influ") && pendente.indexOf("\n") < 0;
                     boolean tl = comeco.startsWith("[tela") && pendente.indexOf("\n") < 0;
-                    if (!fim && pendente.length() <= (tl ? ESPERA_TELA : influ ? ESPERA_INFLUENCIA : ESPERA_ACAO)) break;  // pode ser uma marca chegando
+                    boolean pose = comeco.startsWith("[pose") && pendente.indexOf("\n") < 0;
+                    if (!fim && pendente.length() <= (pose ? ESPERA_POSE : tl ? ESPERA_TELA : influ ? ESPERA_INFLUENCIA : ESPERA_ACAO)) break;  // pode ser uma marca chegando
                     if (fim && (comeco.startsWith("[afeto") || comeco.startsWith("[conhec") || comeco.startsWith("[menti")
-                            || comeco.startsWith("[gest") || comeco.startsWith("[cabel") || comeco.startsWith("[roup") || influ || tl)) {
+                            || comeco.startsWith("[gest") || comeco.startsWith("[cabel") || comeco.startsWith("[roup") || influ || tl || pose)) {
                         pendente.setLength(0); break;  // marca cortada no fim
                     }
                     sai.append('['); pendente.deleteCharAt(0); continue;
@@ -653,6 +655,11 @@ public final class Personalidade {
                     String tipo = g.group(1).toLowerCase(java.util.Locale.ROOT);
                     if (tipo.startsWith("cabel") || tipo.startsWith("roupa")) escolhaDoRosto(g.group(1), v);
                     else { String n = gestoDaAcao(v); escolhaDoRosto("gesto", n != null ? n : v); }
+                    pendente.delete(0, f + 1); continue;
+                }
+                Matcher po = GeradorImagem.MARCA.matcher(trecho);
+                if (po.matches()) {  // [pose:nome|descrição]: ela quer uma imagem nova dela (o celular desenha)
+                    try { GeradorImagem.daFala(po.group(1)); } catch (RuntimeException e) { /* sem gerador: só não desenha */ }
                     pendente.delete(0, f + 1); continue;
                 }
                 Matcher m = PADRAO_MARCA.matcher(trecho);

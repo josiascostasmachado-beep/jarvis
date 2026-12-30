@@ -103,7 +103,7 @@ public final class RostoSafira {
 
     /** O que vai no sistema da conversa para ela lembrar de como é (só com o rosto aparecendo). */
     static String noSistema() {
-        try { return aparece() ? ilustracao() + Roupas.noSistema() : ""; } catch (RuntimeException e) { return ""; }
+        try { return aparece() ? ilustracao() + Roupas.noSistema() + GeradorImagem.noSistema() : ""; } catch (RuntimeException e) { return ""; }
     }
 
     // ------------------------------------------------------------------ perguntar a ela

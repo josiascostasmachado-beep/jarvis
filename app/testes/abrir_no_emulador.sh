@@ -319,6 +319,19 @@ conferir_rosto() {
   echo "OK: o corpo inteiro abriu na bolha e no chat"
   "$ADB" shell cat /data/data/$PKG/shared_prefs/rosto.xml /data/data/$PKG/shared_prefs/identidade.xml || true
   echo "OK: a bolha com o rosto não fechou o Jarvis"
+  # poses da Safira: o cartão do gerador abre e o sd-cli veio no APK (gerar mesmo não dá: emulador x86 sem o modelo de 1,9 GB)
+  "$ADB" shell am force-stop $PKG; sleep 1   # o cartão só é procurado ao abrir a tela de novo
+  "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Poses da Safira'" >/dev/null || echo "::warning::am start do cartão das poses falhou"
+  sleep 4
+  "$ADB" exec-out screencap -p > "$OUT/rosto_10_poses.png" || true
+  tem_na_tela 'Baixar o gerador' >/dev/null && echo "OK: o cartão Poses da Safira mostra o download" || echo "::warning::não achei o botão Baixar o gerador"
+  "$ADB" logcat -b crash -d | grep -q "Process: $PKG" && { "$ADB" logcat -b crash -d; echo "::error::o cartão das poses fechou o Jarvis"; exit 1; }
+  local apkdir
+  apkdir=$("$ADB" shell pm path $PKG | head -1 | sed 's/^package://; s#/base.apk.*##' | tr -d '\r')
+  echo "APK instalado em: $apkdir"
+  "$ADB" shell "ls -l $apkdir/lib/arm64/" || true
+  "$ADB" shell "[ -x $apkdir/lib/arm64/libsd_cli.so ]" && echo "OK: o sd-cli veio no APK e ficou executável" || echo "::warning::não achei o libsd_cli.so executável no APK instalado"
+  "$ADB" shell "$apkdir/lib/arm64/libsd_cli.so --version 2>&1 | head -3" || echo "::warning::o sd-cli não rodou no emulador (tradução ARM)"
   # prints no log, menores (o artefato nem sempre sobe)
   python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
   for f in "$OUT"/rosto_*.png; do

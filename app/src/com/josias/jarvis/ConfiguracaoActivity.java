@@ -177,6 +177,7 @@ public class ConfiguracaoActivity extends Activity {
         // ---- personalidade (Safira ou o Jarvis original)
         montarPersonalidade(raiz);
         montarRosto(raiz);
+        montarGerador(raiz);
 
         // ---- código de voz
         com.josias.jarvis.cerebro.CodigoVoz.usar(this);
@@ -1069,6 +1070,91 @@ public class ConfiguracaoActivity extends Activity {
         atualizandoModelo = false;
     }
 
+    // ------------------------------------------------------------------ poses da Safira (gerador de imagem no celular)
+    private TextView estadoGerador;
+    private Button baixarGerador, criarPose, pararPose, apagarGerador;
+    private boolean confirmouDadosGerador = false;
+
+    private void montarGerador(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Poses da Safira");
+        c.addView(texto("Ela desenha imagens novas dela mesma aqui no celular, sem internet: quando você pede (\"faz uma pose "
+                + "sentada\") ou quando ela quer. Cada uma sai da imagem dela que está na tela e entra nas roupas. "
+                + "Demora alguns minutos e esquenta o celular enquanto desenha.", 13, SUAVE), cheio(dp(6)));
+        estadoGerador = texto("", 14, TEXTO);
+        c.addView(estadoGerador, cheio(dp(10)));
+        baixarGerador = botao("Baixar o gerador, " + com.josias.jarvis.cerebro.GeradorImagem.tamanho(), true);
+        baixarGerador.setOnClickListener(v -> baixarGerador());
+        c.addView(baixarGerador, cheio(dp(10)));
+        criarPose = botao("Pedir uma pose agora", false);
+        criarPose.setOnClickListener(v -> pedirPose());
+        c.addView(criarPose, cheio(dp(8)));
+        pararPose = botao("Parar o desenho", false);
+        pararPose.setOnClickListener(v -> { com.josias.jarvis.cerebro.GeradorImagem.parar(); mostrarGerador(); });
+        c.addView(pararPose, cheio(dp(8)));
+        apagarGerador = botao("Apagar o gerador baixado", false);
+        apagarGerador.setOnClickListener(v -> new Thread(() -> { com.josias.jarvis.cerebro.GeradorImagem.apagar(); ui.post(this::mostrarGerador); }, "gerador-apaga").start());
+        c.addView(apagarGerador, cheio(dp(8)));
+    }
+
+    private void baixarGerador() {
+        long precisa = com.josias.jarvis.cerebro.GeradorImagem.bytesTotal() + 300_000_000L;
+        long livre = com.josias.jarvis.cerebro.GeradorImagem.livre();
+        if (livre > 0 && livre < precisa) {
+            android.widget.Toast.makeText(this, "Falta espaço: precisa de " + (precisa / 1_000_000) + " MB livres e tem " + (livre / 1_000_000) + " MB.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null && cm.isActiveNetworkMetered() && !confirmouDadosGerador) {
+            confirmouDadosGerador = true;
+            android.widget.Toast.makeText(this, "Você está nos dados móveis e o gerador tem " + com.josias.jarvis.cerebro.GeradorImagem.tamanho()
+                    + ". Toque de novo para baixar mesmo assim.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean comecou = com.josias.jarvis.cerebro.GeradorImagem.baixarEmSegundoPlano(this, erro -> ui.post(() -> {
+            android.widget.Toast.makeText(this, erro == null ? "Gerador baixado. Agora ela pode desenhar poses." : "Não baixei: " + erro,
+                    android.widget.Toast.LENGTH_LONG).show();
+            mostrarGerador();
+        }));
+        if (!comecou) android.widget.Toast.makeText(this, "Já estou baixando.", android.widget.Toast.LENGTH_SHORT).show();
+        mostrarGerador();
+    }
+
+    /** A descrição vai do jeito que ele escrever (o modelo entende melhor em inglês, mas aceita o que vier). */
+    private void pedirPose() {
+        EditText e = new EditText(this);
+        e.setSingleLine(false);
+        e.setMinLines(2);
+        e.setHint("Ex.: sitting on the bed, pajamas, smiling");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Pose nova")
+                .setView(e)
+                .setPositiveButton("Desenhar", (d, w) -> {
+                    String t = e.getText().toString().trim();
+                    if (t.isEmpty()) return;
+                    boolean ok = com.josias.jarvis.cerebro.GeradorImagem.pedir(this, "Pose nova", t, false);
+                    android.widget.Toast.makeText(this, ok ? "Ela começou a desenhar. Avisa na notificação quando terminar."
+                            : "Não deu para começar agora (fila cheia ou gerador não baixado).", android.widget.Toast.LENGTH_LONG).show();
+                    mostrarGerador();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void mostrarGerador() {
+        if (estadoGerador == null) return;
+        estadoGerador.setText(com.josias.jarvis.cerebro.GeradorImagem.situacao(this));
+        boolean bin = com.josias.jarvis.cerebro.GeradorImagem.temBinario(this);
+        boolean baixado = com.josias.jarvis.cerebro.GeradorImagem.baixado();
+        boolean baixando = com.josias.jarvis.cerebro.GeradorImagem.baixando();
+        boolean gerando = com.josias.jarvis.cerebro.GeradorImagem.gerando();
+        baixarGerador.setVisibility(bin && !baixado ? View.VISIBLE : View.GONE);
+        baixarGerador.setEnabled(!baixando);
+        criarPose.setVisibility(bin && baixado ? View.VISIBLE : View.GONE);
+        pararPose.setVisibility(gerando ? View.VISIBLE : View.GONE);
+        apagarGerador.setVisibility(baixado && !gerando ? View.VISIBLE : View.GONE);
+    }
+
     // ------------------------------------------------------------------ depuração sem fio (shell sem Shizuku)
     private TextView estadoAdb;
 
@@ -1190,6 +1276,7 @@ public class ConfiguracaoActivity extends Activity {
             mostrarDepuracao();
             mostrarAtualizacao();
             mostrarModeloLocal();
+            mostrarGerador();
             mostrarChamada(s);
             ui.postDelayed(this, 1000);
         }
