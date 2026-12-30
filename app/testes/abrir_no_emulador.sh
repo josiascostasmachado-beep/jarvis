@@ -260,7 +260,8 @@ conferir_rosto() {
   gravar_pref rosto '    <boolean name="ligado" value="true" />
     <boolean name="perguntou" value="true" />'
   gravar_pref identidade '    <string name="modo">safira</string>'
-  por_roupa_teste
+  # as roupas que vêm com o app (dia a dia, biquíni, pijama) já entraram na primeira abertura; sem elas, o boneco de teste
+  "$ADB" shell ls /data/data/$PKG/files/jarvis/corpo/ 2>/dev/null | grep -q padrao_dia_a_dia || { echo "::warning::sem as roupas do app"; por_roupa_teste; }
   "$ADB" shell "am start -W -n $PKG/.ConfiguracaoActivity --es cartao 'Rosto da Safira'" >/dev/null || echo "::warning::am start do cartão do rosto falhou"
   sleep 4
   "$ADB" exec-out screencap -p > "$OUT/rosto_1_cartao.png" || true
