@@ -39,7 +39,8 @@ public class TesteGuia {
         confere(Guia.resumo(l).startsWith("Faltam "), "resumo conta o que falta: " + Guia.resumo(l));
         confere(Guia.proximo(l).id.equals(Guia.MICROFONE), "próximo passo = microfone");
         confere(item(l, Guia.SAFIRA).detalhe.contains("Ligue o Jarvis"), "Safira desligado: manda ligar antes de gravar");
-        confere(item(l, Guia.CEREBRO).detalhe.contains("API"), "cérebro local: pede para usar a API");
+        confere(item(l, Guia.CEREBRO).detalhe.contains("modelo do celular") && item(l, Guia.CEREBRO).detalhe.contains("API"),
+                "cérebro local sem modelo: pede para baixar o modelo do celular ou usar a API");
 
         // ---- tudo pronto
         List<Guia.Item> p = Guia.itens(tudoPronto());
@@ -65,6 +66,22 @@ public class TesteGuia {
         Guia.Estado d = tudoPronto();
         d.usoApi = "complexas";
         confere(item(Guia.itens(d), Guia.CEREBRO).detalhe.endsWith("nas perguntas difíceis."), "API só nas difíceis");
+
+        // ---- cérebro: modelo do celular (vem no APK desde o PR 47)
+        Guia.Estado m = tudoPronto();
+        m.usoApi = "local"; m.temUrl = false; m.temChave = false; m.modeloCelular = true; m.modeloCelularRotulo = "1.5B";
+        Guia.Item im = item(Guia.itens(m), Guia.CEREBRO);
+        confere(!im.falta() && im.detalhe.equals("Usando o modelo do celular 1.5B (funciona sem internet)."), "só o modelo do celular: pronto [" + im.detalhe + "]");
+        m.temUrl = true; m.temChave = true;
+        confere(item(Guia.itens(m), Guia.CEREBRO).detalhe.endsWith("Luna fica de reserva."), "modelo do celular com a Luna de reserva");
+        m.modeloCelular = false;
+        Guia.Item sem = item(Guia.itens(m), Guia.CEREBRO);
+        confere(!sem.falta() && sem.detalhe.contains("Luna responde"), "modo local sem modelo, mas com API: a API responde");
+        Guia.Estado n = tudoPronto();
+        n.temChave = false; n.modeloCelular = true;
+        Guia.Item in = item(Guia.itens(n), Guia.CEREBRO);
+        confere(!in.falta() && in.detalhe.startsWith("Falta colar a chave") && in.detalhe.contains("modelo do celular responde"),
+                "API sem chave, com modelo do celular: pronto, e diz o que falta [" + in.detalhe + "]");
 
         // ---- Xiaomi: início automático
         Guia.Estado x = tudoPronto();
