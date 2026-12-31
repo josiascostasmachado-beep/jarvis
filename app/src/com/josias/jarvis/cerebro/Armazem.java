@@ -52,8 +52,11 @@ public final class Armazem {
         // as roupas que vêm com o app (corpo inteiro da Safira), só na primeira vez; toda imagem nova ganha as versões de
         // cabelo azul e rosa no próprio celular, e as antigas sem a rosa ganham a que falta (em segundo plano)
         Roupas.preparar = CorAndroid::preparar;
+        Roupas.descrever = CorAndroid::descrever;
         new Thread(() -> {
             try { int n = Roupas.completarVariantes(); if (n > 0) Log.i("Armazem", "roupas: " + n + " ganharam a versão rosa"); }
+            catch (RuntimeException | OutOfMemoryError e) { Log.w("Armazem", "roupas: " + e); }
+            try { int n = Roupas.completarDescricoes(); if (n > 0) Log.i("Armazem", "roupas: " + n + " ganharam a descrição"); }
             catch (RuntimeException | OutOfMemoryError e) { Log.w("Armazem", "roupas: " + e); }
         }, "roupas-cores").start();
         try {

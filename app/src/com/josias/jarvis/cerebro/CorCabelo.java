@@ -162,4 +162,45 @@ public final class CorCabelo {
         }
         return out;
     }
+
+    /** As cores da roupa (abaixo da cabeça, sem cabelo nem pele), as mais presentes primeiro: "preto, branco e azul".
+     *  É o que dá para dizer da roupa sem um modelo que enxergue. null se não sobrou roupa. */
+    public static String coresDaRoupa(int[] px, int w, int h) {
+        Achado a = achar(px, w, h);
+        int y0 = -1, y1 = -1;
+        for (int i = 0; i < px.length && y0 < 0; i++) if ((px[i] >>> 24) > 128) y0 = i / w;
+        for (int i = px.length - 1; i >= 0 && y1 < 0; i--) if ((px[i] >>> 24) > 128) y1 = i / w;
+        if (y0 < 0) return null;
+        int inicio = y0 + (y1 - y0) * 15 / 100;
+        String[] nomes = {"preto", "branco", "cinza", "vermelho", "laranja", "amarelo", "verde", "azul", "roxo", "rosa", "marrom"};
+        int[] n = new int[nomes.length]; int total = 0;
+        for (int y = inicio; y <= y1; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x, p = px[i];
+            if ((p >>> 24) <= 128 || (a != null && a.cabelo[i])) continue;
+            float[] c = hsv(p);
+            if (pele(c)) continue;
+            int k;
+            if (c[2] < 0.2f) k = 0;
+            else if (c[1] < 0.13f) k = c[2] > 0.82f ? 1 : 2;
+            else {
+                float hh = c[0];
+                if (hh < 0.04f || hh >= 0.96f) k = 3;
+                else if (hh < 0.11f) k = c[2] < 0.55f ? 10 : 4;
+                else if (hh < 0.18f) k = 5;
+                else if (hh < 0.45f) k = 6;
+                else if (hh < 0.71f) k = 7;
+                else if (hh < 0.83f) k = 8;
+                else k = 9;
+            }
+            n[k]++; total++;
+        }
+        if (total < 50) return null;
+        java.util.List<Integer> ordem = new java.util.ArrayList<>();
+        for (int k = 0; k < n.length; k++) if (n[k] * 100 >= total * 8) ordem.add(k);
+        ordem.sort((x, y) -> n[y] - n[x]);
+        java.util.List<String> cores = new java.util.ArrayList<>();
+        for (int k : ordem.subList(0, Math.min(3, ordem.size()))) cores.add(nomes[k]);
+        if (cores.isEmpty()) return null;
+        return cores.size() == 1 ? cores.get(0) : String.join(", ", cores.subList(0, cores.size() - 1)) + " e " + cores.get(cores.size() - 1);
+    }
 }
