@@ -89,6 +89,13 @@ public class ChatActivity extends Activity {
         topo.addView(engrenagem);
         raiz.addView(topo);
 
+        // ---- a afinidade dela (afeto e intimidade), só da Safira: anda quando o número muda
+        barraAfinidade = new BarraAfinidade(this);
+        barraAfinidade.setVisibility(Identidade.safira() ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams lpBarra = new LinearLayout.LayoutParams(-1, -2);
+        lpBarra.setMargins(dp(18), 0, dp(18), dp(6));
+        raiz.addView(barraAfinidade, lpBarra);
+
         // ---- aviso quando o serviço está desligado
         aviso = new LinearLayout(this);
         aviso.setOrientation(LinearLayout.HORIZONTAL);
@@ -210,6 +217,7 @@ public class ChatActivity extends Activity {
         public void run() {
             if (!ativa) return;
             mostrarEstado();
+            mostrarAfinidade();
             File f = Memoria.arquivo();
             String a = (f == null ? "" : f.lastModified() + ":" + f.length()) + "/" + versaoEnviadas();
             if (!a.equals(assinatura)) { assinatura = a; recarregar(); }
@@ -221,6 +229,15 @@ public class ChatActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (Chat.Enviada e : enviadas) sb.append(e.quando).append(e.resposta == null ? "?" : "!");
         return sb.toString();
+    }
+
+    private BarraAfinidade barraAfinidade;
+
+    private void mostrarAfinidade() {
+        if (barraAfinidade == null) return;
+        boolean safira = Identidade.safira();
+        barraAfinidade.setVisibility(safira ? View.VISIBLE : View.GONE);
+        if (safira) barraAfinidade.mostrar(com.josias.jarvis.cerebro.Personalidade.afeto(), com.josias.jarvis.cerebro.Personalidade.intimidade());
     }
 
     private void mostrarEstado() {

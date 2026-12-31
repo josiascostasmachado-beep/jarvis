@@ -2096,11 +2096,27 @@ public class ConfiguracaoActivity extends Activity {
         c.addView(texto("Quem responde é " + Identidade.oNome() + ", com qualquer provedor (Luna ou outro) e nos modelos do celular. "
                 + "Edite o jeito dela aqui; vale na próxima pergunta. Frases curtas, sem listas e sem emojis continuam valendo sempre.",
                 13, SUAVE), cheio(dp(6)));
+        BarraAfinidade barraAf = new BarraAfinidade(this);
+        c.addView(barraAf, cheio(dp(10)));
         TextView sente = texto("", 14, TEXTO);
-        c.addView(sente, cheio(dp(10)));
-        Runnable mostrarSente = () -> sente.setText("O que ela sente por você: " + com.josias.jarvis.cerebro.Personalidade.resumoAfeto()
-                + "\nIntimidade: " + com.josias.jarvis.cerebro.Personalidade.resumoIntimidade());
+        c.addView(sente, cheio(dp(6)));
+        Runnable mostrarSente = () -> {
+            barraAf.mostrar(com.josias.jarvis.cerebro.Personalidade.afeto(), com.josias.jarvis.cerebro.Personalidade.intimidade());
+            String marca = com.josias.jarvis.cerebro.Personalidade.resumoMarca();
+            sente.setText("O que ela sente por você: " + com.josias.jarvis.cerebro.Personalidade.resumoAfeto()
+                    + "\nIntimidade: " + com.josias.jarvis.cerebro.Personalidade.resumoIntimidade()
+                    + (marca.isEmpty() ? "" : "\n" + marca.substring(0, 1).toUpperCase() + marca.substring(1)));
+        };
         mostrarSente.run();
+        // conversando com o cartão aberto, a barra e os números acompanham
+        Runnable olharSente = new Runnable() {
+            public void run() {
+                if (!barraAf.isAttachedToWindow()) return;
+                mostrarSente.run();
+                barraAf.postDelayed(this, 2000);
+            }
+        };
+        barraAf.postDelayed(olharSente, 2000);
         EditText campoP = campo(c, "Texto da personalidade", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         campoP.setSingleLine(false);
         campoP.setMinLines(6);

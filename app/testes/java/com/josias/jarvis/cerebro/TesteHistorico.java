@@ -62,7 +62,8 @@ public class TesteHistorico {
         confere(tudo.contains("[há 6 min] qual delas você acha melhor?"), "conversa com a hora");
         confere(tudo.contains("[hoje às 16:20] conversa velha 0"), "a de 2 h atrás com a hora do dia");
         JSONObject ultima = m.get(m.size() - 1);
-        confere(ultima.getString("role").equals("user") && ultima.getString("content").equals("e aí, qual era o preço?"), "a pergunta de agora sem colchete");
+        confere(ultima.getString("role").equals("user") && ultima.getString("content").startsWith("e aí, qual era o preço?")
+                && !ultima.getString("content").contains("[há") && !ultima.getString("content").contains("[hoje"), "a pergunta de agora sem colchete de hora");
         confere(Personalidade.pergunta(m).equals("e aí, qual era o preço?"), "pergunta() continua achando a fala de agora");
         confere(m.get(m.size() - 2).getString("role").equals("assistant"), "alterna user/assistant");
 

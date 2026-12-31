@@ -33,8 +33,8 @@ public final class Personalidade {
 
     // afeto
     static final int MIN = -500, MAX = 500, INICIO = 0, PASSO = 3;
-    /** Pontos por passo da marca (com intimidade zero). */
-    static final int UNIDADE = 3;
+    /** Pontos por passo da marca (com intimidade zero). Era 3; o Jorge pediu um pouco mais rápido (31/12). */
+    static final int UNIDADE = 4;
     /** O máximo que o afeto sobe num dia (com intimidade zero): 0 a 500 leva perto de duas semanas. */
     static final int TETO_SUBIDA = 40;
     /** Magoar é mais rápido que conquistar: o teto de descida por dia é 1,5 vez o de subida. */
@@ -54,8 +54,8 @@ public final class Personalidade {
     static final int I_DIA = 2;
     /** Ele contou algo verdadeiro e novo sobre ele. */
     static final int I_CONHECER = 3;
-    /** O máximo que a intimidade sobe num dia: chegar a 1000 leva meses. */
-    static final int I_TETO_DIA = 6;
+    /** O máximo que a intimidade sobe num dia: chegar a 1000 leva meses. Era 6. */
+    static final int I_TETO_DIA = 8;
     static final int I_MENTIRA = 30;
     static final int I_TETO_MENTIRA_DIA = 90;
 
@@ -109,6 +109,12 @@ public final class Personalidade {
             + "agora (abre, procura, manda, lê, vê pra mim...), diga em poucas palavras que vai fazer e acrescente "
             + "[tela:pedido completo, com o app e o que fazer nele]. Conversa, opinião, gosto, lembrança ou um app, série ou "
             + "música só citado não é pedido: só responda, sem [tela:]. Quando ele pede, faça na hora, sem pedir autorização e sem perguntar \"quer que eu...?\"; pergunte só se não der para saber o que ele quer. " + COM_PERMISSAO;
+
+    /** Vai no fim de cada mensagem dele (entre parênteses: não conta como fala dele). Sem isso a Luna parava de escrever
+     *  as marcas: o histórico só tem respostas já sem marca e a memória da conversa pede para não escrever colchetes,
+     *  e o afeto e a intimidade ficavam parados (31/12). */
+    public static final String LEMBRETE_MARCA = "(Nota do app: termine a resposta com a linha das marcas, sempre com [afeto:N], "
+            + "mesmo quando for [afeto:0].)";
 
     /** O Jarvis original: neutro, sem afeto, sem apelidos, sem palavrão e sem nada do Josias ({@link Identidade}). */
     public static final String ARQUIVO_JARVIS = "jarvis.md";
@@ -494,7 +500,35 @@ public final class Personalidade {
         int afeto = antes.afeto, intimidade = antes.intimidade;
         Laco l = viver(antes, hoje(), pergunta, marca, conheci, mentira);
         guardar(l);
+        prefs().edit().putLong("marcaEm", System.currentTimeMillis()).putInt("marca", marca == null ? 0 : marca)
+                .putInt("semMarca", 0).apply();
         Influencia.viver(influencias, afeto, intimidade, l.repetido);
+    }
+
+    /** Ela respondeu sem nenhuma marca: conta, para a tela mostrar que o laço não andou por isso. */
+    public static synchronized void semMarca() {
+        if (Armazem.contexto() == null || !Identidade.safira()) return;
+        SharedPreferences p = prefs();
+        p.edit().putInt("semMarca", p.getInt("semMarca", 0) + 1).apply();
+    }
+
+    /** Para a tela: a última reação dela e há quanto tempo ("última reação: +2, há 3 min"), ou que ela não está marcando. */
+    public static String resumoMarca() {
+        if (Armazem.contexto() == null) return "";
+        SharedPreferences p = prefs();
+        return resumoMarca(p.getLong("marcaEm", 0), p.getInt("marca", 0), p.getInt("semMarca", 0), System.currentTimeMillis());
+    }
+
+    static String resumoMarca(long em, int marca, int sem, long agora) {
+        String r;
+        if (em <= 0) r = "ainda sem reação dela";
+        else {
+            long min = Math.max(0, (agora - em) / 60000);
+            String quando = min < 1 ? "agora há pouco" : min < 60 ? "há " + min + " min" : min < 48 * 60 ? "há " + (min / 60) + " h" : "há " + (min / 1440) + " dias";
+            r = "última reação dela: " + (marca > 0 ? "+" : "") + marca + ", " + quando;
+        }
+        if (sem >= 3) r += " (as últimas " + sem + " respostas vieram sem marca)";
+        return r;
     }
 
     /** Ele contou algo novo e verdadeiro (ela guardou uma lembrança nova): a intimidade sobe, dentro do teto do dia. */

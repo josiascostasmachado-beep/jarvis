@@ -136,6 +136,7 @@ public final class Conversa {
             if (!roupa.isEmpty()) atual = roupa + "\n" + atual;
         }
         if (autorizado) atual = Permissao.AVISO + "\n" + atual;
+        if (Identidade.safira()) atual = atual + "\n" + Personalidade.LEMBRETE_MARCA;  // senão a Luna esquece as marcas e o laço para
         List<JSONObject> out = new ArrayList<>();
         out.add(msg("system", sistema));
         out.addAll(historico);
@@ -218,6 +219,7 @@ public final class Conversa {
         filtro.fim();
         // a intimidade sobe por conhecer quando ela guarda uma lembrança nova (Lembrancas), não pela marca [conheci]
         if (filtro.marcou()) Personalidade.viver(Personalidade.pergunta(mensagens), filtro.delta(), false, filtro.mentira(), filtro.influencias());
+        else if (filtro.tela() == null) Personalidade.semMarca();
         return filtro.tela();
     }
 
