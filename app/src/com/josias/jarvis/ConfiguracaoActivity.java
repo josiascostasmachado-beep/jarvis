@@ -453,6 +453,24 @@ public class ConfiguracaoActivity extends Activity {
         junto.setChecked(com.josias.jarvis.cerebro.Roupas.roupaComCabelo());
         junto.setOnCheckedChangeListener((b, sim) -> com.josias.jarvis.cerebro.Roupas.setRoupaComCabelo(sim));
         c.addView(junto, cheio(dp(8)));
+        Button olhar = botao("Olhar as roupas de novo", false);
+        olhar.setTextSize(13);
+        olhar.setOnClickListener(v -> {
+            if (!com.josias.jarvis.cerebro.VisaoTela.pronta()) {
+                avisoCorpo.setTextColor(AMBAR);
+                avisoCorpo.setText("Para ela olhar as imagens, preencha o cartão Visão da tela (a Luna não enxerga). Enquanto isso, toque no texto de cada roupa para escrever.");
+                return;
+            }
+            avisoCorpo.setTextColor(SUAVE);
+            avisoCorpo.setText("Ela está olhando as roupas…");
+            new Thread(() -> {
+                int n = com.josias.jarvis.cerebro.Roupas.completarDescricoes(true);
+                ui.post(() -> { avisoCorpo.setTextColor(n > 0 ? VERDE : AMBAR);
+                    avisoCorpo.setText(n > 0 ? "Pronto: ela olhou " + n + (n == 1 ? " roupa." : " roupas.") : "Ela não conseguiu olhar agora (veja o cartão Visão da tela).");
+                    montarListaRoupas(); });
+            }, "roupas-olhar").start();
+        });
+        c.addView(olhar, new LinearLayout.LayoutParams(-2, -2));
         avisoCorpo = texto("", 13, SUAVE);
         c.addView(avisoCorpo, cheio(dp(6)));
         montarListaRoupas();
@@ -1297,6 +1315,9 @@ public class ConfiguracaoActivity extends Activity {
         mostrarOrdens();
         mostrarAutoanalise();
         if (mostrarMemorias != null) mostrarMemorias.run();  // pode ter mudado por voz
+        if (listaRoupas != null && com.josias.jarvis.cerebro.VisaoTela.pronta()) new Thread(() -> {  // a chave da visão pode ter chegado agora
+            if (com.josias.jarvis.cerebro.Roupas.completarDescricoes() > 0) ui.post(this::montarListaRoupas);
+        }, "roupas-descricao").start();
         ui.post(atualizar);
         ligarSePediu();  // voltou da tela de sobreposição com tudo liberado: liga o que ele pediu
     }

@@ -30,9 +30,12 @@ public final class Roupas {
         public final String descricao;
         /** A roupa da cor do cabelo acompanhou a troca na versão rosa? */
         public final boolean junto;
-        Roupa(String n, String a, String r) { this(n, a, r, null, false); }
-        Roupa(String n, String a, String r, String d, boolean j) {
-            nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; descricao = d == null || d.trim().isEmpty() ? null : d.trim(); junto = j;
+        /** A descrição foi escrita por ele (não é trocada quando ela olha de novo). */
+        public final boolean manual;
+        Roupa(String n, String a, String r) { this(n, a, r, null, false, false); }
+        Roupa(String n, String a, String r, String d, boolean j) { this(n, a, r, d, j, false); }
+        Roupa(String n, String a, String r, String d, boolean j, boolean m) {
+            nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; descricao = d == null || d.trim().isEmpty() ? null : d.trim(); junto = j; manual = m;
         }
         public boolean deNoite() { return ehDeNoite(nome); }
     }
@@ -81,7 +84,7 @@ public final class Roupas {
             if (r == null) continue;
             String n = r.optString("nome", ""), arq = r.optString("arquivo", "");
             if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists())
-                l.add(new Roupa(n, arq, r.optString("rosa", ""), r.optString("descricao", ""), r.optBoolean("junto", false)));
+                l.add(new Roupa(n, arq, r.optString("rosa", ""), r.optString("descricao", ""), r.optBoolean("junto", false), r.optBoolean("manual", false)));
         }
         return l;
     }
@@ -106,21 +109,30 @@ public final class Roupas {
 
     /** A descrição da roupa na cor de cabelo de agora (na versão rosa, a roupa azul que acompanhou o cabelo é rosa). */
     public static String descricaoAgora(Roupa r) {
-        if (r == null || r.descricao == null) return null;
+        if (r == null) return null;
         String d = r.descricao;
+        if (d == null) for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];  // sem esperar a abertura
+        if (d == null) return null;
         if (r.junto && r.rosa != null && "rosa".equals(RostoSafira.variante()))
             d = d.replace("azul-claro", "rosa-claro").replace("azul-claros", "rosa-claros").replaceAll("\\bazul\\b", "rosa").replaceAll("\\bazuis\\b", "rosa");
         return d;
     }
 
-    public static synchronized boolean setDescricao(String nome, String descricao) {
+    /** Descrição escrita por ele: fica, mesmo quando ela olha as roupas de novo. */
+    public static boolean setDescricao(String nome, String descricao) { return setDescricao(nome, descricao, true); }
+
+    static synchronized boolean setDescricao(String nome, String descricao, boolean manual) {
         JSONObject o = ler();
         JSONArray a = o.optJSONArray("lista");
         if (a == null) return false;
         try {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject r = a.getJSONObject(i);
-                if (nome.equals(r.optString("nome"))) { r.put("descricao", limpar(descricao)); gravar(o); return true; }
+                if (nome.equals(r.optString("nome"))) {
+                    if (!manual && r.optBoolean("manual", false)) return false;  // a dele vence
+                    r.put("descricao", limpar(descricao)).put("manual", manual && !limpar(descricao).isEmpty());
+                    gravar(o); return true;
+                }
             }
         } catch (JSONException e) { return false; }
         return false;
@@ -137,19 +149,24 @@ public final class Roupas {
 
     /** As roupas sem descrição ganham a sua: as do app pelo texto padrão, as outras olhando a imagem. Pesado (pode chamar
      *  a API): rodar fora da tela. Devolve quantas ganharam. */
-    public static int completarDescricoes() {
+    public static int completarDescricoes() { return completarDescricoes(false); }
+
+    /** {@code todas}: olha de novo todas as que ele não escreveu (as do app também), pelo modelo com visão. */
+    public static synchronized int completarDescricoes(boolean todas) {
         int n = 0;
         for (Roupa r : lista()) {
-            if (r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // só pelas cores: tenta ver de novo
+            if (r.manual) continue;
+            if (!todas && r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // só pelas cores: tenta ver de novo
             String d = null;
-            for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];
+            if (!todas || descrever == null) for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];
             if (d == null) {
                 java.util.function.Function<File, String> f = descrever;
                 if (f == null) continue;
                 try { d = f.apply(new File(pasta(), r.arquivo)); } catch (RuntimeException | OutOfMemoryError e) { d = null; }
             }
             if (d == null || limpar(d).isEmpty() || limpar(d).equals(r.descricao)) continue;
-            if (setDescricao(r.nome, d)) n++;
+            if (todas && d.startsWith("roupa em ") && r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // não piora
+            if (setDescricao(r.nome, d, false)) n++;
         }
         return n;
     }
@@ -292,7 +309,7 @@ public final class Roupas {
         if (a == null) a = new JSONArray();
         try {
             JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq).put("junto", roupaComCabelo());
-            if (descricao != null && !limpar(descricao).isEmpty()) j.put("descricao", limpar(descricao));
+            if (descricao != null && !limpar(descricao).isEmpty()) j.put("descricao", limpar(descricao)).put("manual", true);
             if (rosa != null) j.put("rosa", rosa);
             a.put(j); o.put("lista", a);
         } catch (JSONException e) { return null; }
@@ -505,6 +522,21 @@ public final class Roupas {
             }
             return " Você também tem corpo inteiro na tela, com estas roupas: " + juntar(ns) + "." + agora
                     + " Ele troca pedindo, ou você troca quando quiser escrevendo [roupa:nome] (não é falado).";
+        } catch (RuntimeException e) { return ""; }
+    }
+
+    /** A roupa de agora como fato, para ir junto do pedido quando ele fala dela (vence o que ela disse antes). Vazio sem
+     *  corpo na tela ou sem roupa. */
+    static String contextoAgora() {
+        try {
+            if (!RostoSafira.aparece()) return "";
+            Roupa a = atual();
+            if (a == null) return "";
+            String d = descricaoAgora(a);
+            String cabelo = "rosa".equals(RostoSafira.variante()) ? "rosa" : "azul";
+            return "(Nota do app, fato de agora: você está vestindo \"" + a.nome + "\"" + (d != null ? " (" + d + ")" : "")
+                    + ", com o cabelo " + cabelo + ". Você sabe e vê a sua roupa; se ele perguntar, responda pelo seu gosto,"
+                    + " sem dizer que não consegue ver ou identificar. Se antes você disse que não sabia, agora sabe.)";
         } catch (RuntimeException e) { return ""; }
     }
 

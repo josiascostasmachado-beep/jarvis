@@ -173,6 +173,16 @@ public class TesteRoupas {
         confere("azul".equals(CorCabelo.coresDaRoupa(fig, W, H)) || CorCabelo.coresDaRoupa(fig, W, H).startsWith("azul"),
                 "sem modelo que veja, as cores da roupa: " + CorCabelo.coresDaRoupa(fig, W, H));
 
+        // a descrição dele vence a que ela olha; a roupa do app tem descrição mesmo antes da abertura; a visão vira fato
+        Roupas.descrever = f -> "vestido verde";
+        confere(Roupas.completarDescricoes(true) >= 0 && "vestido preto".equals(Roupas.lista().stream().filter(x -> x.nome.equals("Festa")).findFirst().get().descricao),
+                "olhar de novo não troca a descrição que ele escreveu");
+        Roupas.descrever = null;
+        confere(Roupas.descricaoAgora(new Roupas.Roupa("Pijama", "padrao_pijama.webp", null)).contains("estrelinhas"), "roupa do app: descrição sem esperar");
+        confere("jaqueta preta aberta, camiseta branca".equals(CorAndroid.roupaDaVisao("TELA: ilustração\n500,500 | imagem | moça anime\nROUPA: jaqueta preta aberta, camiseta branca")),
+                "da resposta da visão sai a linha ROUPA");
+        confere("moça de biquíni rosa".equals(CorAndroid.roupaDaVisao("TELA: x\n500,500 | imagem | moça de biquíni rosa")), "sem ROUPA, o item da imagem");
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
