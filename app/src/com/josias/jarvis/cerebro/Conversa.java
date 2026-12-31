@@ -37,6 +37,10 @@ public final class Conversa {
 
     /** Falou de música: a faixa que toca agora vai junto, lida na hora (antes ela usava a faixa que ela mesma pôs minutos
      *  antes, do histórico, e prometia conferir sem nunca conferir). */
+    /** Ele fala da roupa dela (o que está vestindo, o presente, o look): a roupa de agora vai junto do pedido. */
+    static final java.util.regex.Pattern FALA_DE_ROUPA = java.util.regex.Pattern.compile(
+            "\\b(roupa|roupinha|vestid[oa]|vestindo|veste|vestiu|presente|look|biquini|pijama|jaqueta|camiseta|calca|jeans|tenis|lingerie|"
+            + "usando|visual|modelito|combinou|ficou linda|ficou bonita)\\b");
     static final Pattern FALA_DE_MUSICA = Pattern.compile(
             "\\b(?:musica\\w*|faixa\\w*|cancao|cancoes|som|tocando|toca|tocou|ouvindo|escutando|cantor\\w*|banda|artista|playlist"
             + "|album|refrao|batida|letra)\\b");
@@ -126,6 +130,10 @@ public final class Conversa {
         if (FALA_DE_MUSICA.matcher(Texto.normalizar(pergunta + "\n" + anterior)).find()) {
             String musica = musicaAgora();
             if (musica != null && !musica.isEmpty()) atual = musica + "\n" + atual;
+        }
+        if (FALA_DE_ROUPA.matcher(Texto.normalizar(pergunta + "\n" + anterior)).find()) {  // a roupa dela: fato de agora, vence o histórico
+            String roupa = Roupas.contextoAgora();
+            if (!roupa.isEmpty()) atual = roupa + "\n" + atual;
         }
         if (autorizado) atual = Permissao.AVISO + "\n" + atual;
         List<JSONObject> out = new ArrayList<>();
