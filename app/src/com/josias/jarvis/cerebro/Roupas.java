@@ -161,38 +161,47 @@ public final class Roupas {
      *  a API): rodar fora da tela. Devolve quantas ganharam. */
     public static int completarDescricoes() { return completarDescricoes(false); }
 
+    /** Uma descrição por vez (a API pode levar até 90 s). Não usa a trava das roupas: enquanto ela olha a imagem, a
+     *  tela, a bolha e a conversa continuam lendo a lista sem esperar. */
+    private static final Object DESCREVENDO = new Object();
+
     /** {@code todas}: olha de novo todas as que ele não escreveu (as do app também), pelo modelo com visão. */
-    public static synchronized int completarDescricoes(boolean todas) {
-        int n = 0;
-        for (Roupa r : lista()) {
-            if (r.manual) continue;
-            if (!todas && r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // só pelas cores: tenta ver de novo
-            String d = null;
-            if (!todas || descrever == null) for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];
-            if (d == null) {
-                java.util.function.Function<File, String> f = descrever;
-                if (f == null) continue;
-                try { d = f.apply(new File(pasta(), r.arquivo)); } catch (RuntimeException | OutOfMemoryError e) { d = null; }
+    public static int completarDescricoes(boolean todas) {
+        synchronized (DESCREVENDO) {
+            int n = 0;
+            for (Roupa r : lista()) {
+                if (r.manual) continue;
+                if (!todas && r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // só pelas cores: tenta ver de novo
+                String d = null;
+                if (!todas || descrever == null) for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];
+                if (d == null) {
+                    java.util.function.Function<File, String> f = descrever;
+                    if (f == null) continue;
+                    try { d = f.apply(new File(pasta(), r.arquivo)); } catch (RuntimeException | OutOfMemoryError e) { d = null; }
+                }
+                if (d == null || limpar(d).isEmpty() || limpar(d).equals(r.descricao)) continue;
+                if (todas && d.startsWith("roupa em ") && r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // não piora
+                if (setDescricao(r.nome, d, false)) n++;
             }
-            if (d == null || limpar(d).isEmpty() || limpar(d).equals(r.descricao)) continue;
-            if (todas && d.startsWith("roupa em ") && r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // não piora
-            if (setDescricao(r.nome, d, false)) n++;
+            return n;
         }
-        return n;
     }
 
+    private static final Object VARIANDO = new Object();
+
     /** Roupas guardadas antes da troca automática (sem a versão rosa): faz a que falta. Devolve quantas fez. Pesado:
-     *  rodar fora da tela. */
-    public static synchronized int completarVariantes() {
+     *  rodar fora da tela. A troca de cor roda sem a trava das roupas; só a anotação no roupas.json usa a trava. */
+    public static int completarVariantes() {
         if (preparar == null || pasta() == null) return 0;
-        JSONObject o = ler();
-        JSONArray a = o.optJSONArray("lista");
-        if (a == null) return 0;
-        int n = 0; boolean mudou = false;
-        boolean junto = o.optBoolean("roupaComCabelo", true);
-        try {
+        synchronized (VARIANDO) {
+            JSONObject o = ler();
+            JSONArray a = o.optJSONArray("lista");
+            if (a == null) return 0;
+            boolean junto = o.optBoolean("roupaComCabelo", true);
+            int n = 0;
             for (int i = 0; i < a.length(); i++) {
-                JSONObject r = a.getJSONObject(i);
+                JSONObject r = a.optJSONObject(i);
+                if (r == null) continue;
                 boolean temRosa = !r.optString("rosa", "").isEmpty(), temRuivo = !r.optString("ruivo", "").isEmpty();
                 if ((temRosa && temRuivo) || r.optBoolean("semRosa", false)) continue;
                 String arq = r.optString("arquivo", "");
@@ -201,22 +210,43 @@ public final class Roupas {
                 if (arq.isEmpty() || arq.contains("/") || !f.isFile()) continue;
                 byte[] png;
                 try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { png = Armazem.lerTudo(in); }
+                catch (java.io.IOException e) { continue; }
                 byte[][] v = versoes(png, r.has("junto") ? r.optBoolean("junto") : junto);
-                if (v[1] == null && v[2] == null) { r.put("semRosa", true); mudou = true; continue; }  // sem cabelo colorido: fica uma só
                 String base = arq.replaceFirst("\\.[a-z]+$", "").replaceFirst("_azul$", "");
-                boolean fez = false;
-                if (!temRosa && v[1] != null && Armazem.gravar(new File(pasta(), base + "_rosa.png"), v[1])) { r.put("rosa", base + "_rosa.png"); fez = true; }
-                if (!temRuivo && v[2] != null && Armazem.gravar(new File(pasta(), base + "_ruivo.png"), v[2])) { r.put("ruivo", base + "_ruivo.png"); fez = true; }
-                if (!fez) { r.put("semRosa", true); mudou = true; continue; }  // não dá para fazer as que faltam: não tenta de novo
-                if (!temRosa && !temRuivo && !arq.equals(base + "_azul.png") && Armazem.gravar(new File(pasta(), base + "_azul.png"), v[0])) {
-                    f.delete();  // a imagem que entrou (podia ser de outra cor) vira a azul
-                    r.put("arquivo", base + "_azul.png");
+                String rosa = null, ruivo = null, azul = null;
+                if (!temRosa && v[1] != null && Armazem.gravar(new File(pasta(), base + "_rosa.png"), v[1])) rosa = base + "_rosa.png";
+                if (!temRuivo && v[2] != null && Armazem.gravar(new File(pasta(), base + "_ruivo.png"), v[2])) ruivo = base + "_ruivo.png";
+                boolean fez = rosa != null || ruivo != null;
+                if (fez && !temRosa && !temRuivo && !arq.equals(base + "_azul.png")
+                        && Armazem.gravar(new File(pasta(), base + "_azul.png"), v[0])) azul = base + "_azul.png";
+                if (anotarVariantes(arq, rosa, ruivo, azul, !fez)) {
+                    if (azul != null) f.delete();  // a imagem que entrou (podia ser de outra cor) vira a azul
+                    if (fez) n++;
                 }
-                n++;
             }
-        } catch (JSONException | java.io.IOException e) { /* fica como está */ }
-        if (n > 0 || mudou) gravar(o);
-        return n;
+            return n;
+        }
+    }
+
+    /** Põe no roupas.json as versões feitas para a roupa desse arquivo (relendo, para não perder o que mudou enquanto a
+     *  cor trocava). {@code sem}: não dá para fazer, não tenta de novo. */
+    private static synchronized boolean anotarVariantes(String arq, String rosa, String ruivo, String azul, boolean sem) {
+        JSONObject o = ler();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) return false;
+        try {
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject r = a.getJSONObject(i);
+                if (!arq.equals(r.optString("arquivo"))) continue;
+                if (sem) r.put("semRosa", true);
+                if (rosa != null) r.put("rosa", rosa);
+                if (ruivo != null) r.put("ruivo", ruivo);
+                if (azul != null) r.put("arquivo", azul);
+                gravar(o);
+                return true;
+            }
+        } catch (JSONException e) { /* fica como está */ }
+        return false;  // ele apagou a roupa enquanto a cor trocava
     }
 
     /** Avisa quem mostra o corpo (a cor do cabelo mudou, por exemplo). */
@@ -330,28 +360,38 @@ public final class Roupas {
     public static String adicionar(String nome, byte[] png) { return adicionar(nome, png, null); }
 
     /** Com a descrição que ele escreveu (o que ela está vestindo); vazia, ela olha a imagem sozinha. */
-    public static synchronized String adicionar(String nome, byte[] png, String descricao) {
+    public static String adicionar(String nome, byte[] png, String descricao) {
         if (png == null || png.length == 0 || pasta() == null) return null;
-        String n = nomeLivre(nome, null);
-        String arq = "r" + System.currentTimeMillis() + ".png";
-        for (int k = 2; new File(pasta(), arq).exists(); k++) arq = "r" + System.currentTimeMillis() + "_" + k + ".png";
-        byte[][] v = versoes(png, roupaComCabelo());
-        if (!Armazem.gravar(new File(pasta(), arq), v[0])) return null;
+        String arq;
+        synchronized (Roupas.class) {
+            arq = "r" + System.currentTimeMillis() + ".png";
+            for (int k = 2; new File(pasta(), arq).exists(); k++) arq = "r" + System.currentTimeMillis() + "_" + k + ".png";
+            if (!Armazem.gravar(new File(pasta(), arq), new byte[0])) return null;  // reserva o nome
+        }
+        boolean junto = roupaComCabelo();
+        byte[][] v;
+        try { v = versoes(png, junto); }  // a troca de cor é pesada: sem a trava, a tela não espera
+        catch (RuntimeException | OutOfMemoryError e) { new File(pasta(), arq).delete(); throw e; }
+        if (!Armazem.gravar(new File(pasta(), arq), v[0])) { new File(pasta(), arq).delete(); return null; }
         String rosa = arq.replace(".png", "_rosa.png"), ruivo = arq.replace(".png", "_ruivo.png");
         if (v[1] == null || !Armazem.gravar(new File(pasta(), rosa), v[1])) rosa = null;
         if (v[2] == null || !Armazem.gravar(new File(pasta(), ruivo), v[2])) ruivo = null;
-        JSONObject o = ler();
-        JSONArray a = o.optJSONArray("lista");
-        if (a == null) a = new JSONArray();
-        try {
-            JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq).put("junto", roupaComCabelo());
-            if (descricao != null && !limpar(descricao).isEmpty()) j.put("descricao", limpar(descricao)).put("manual", true);
-            if (rosa != null) j.put("rosa", rosa);
-            if (ruivo != null) j.put("ruivo", ruivo);
-            a.put(j); o.put("lista", a);
-        } catch (JSONException e) { return null; }
-        marcarEscolha(o, n);
-        gravar(o);
+        String n;
+        synchronized (Roupas.class) {
+            n = nomeLivre(nome, null);
+            JSONObject o = ler();
+            JSONArray a = o.optJSONArray("lista");
+            if (a == null) a = new JSONArray();
+            try {
+                JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq).put("junto", junto);
+                if (descricao != null && !limpar(descricao).isEmpty()) j.put("descricao", limpar(descricao)).put("manual", true);
+                if (rosa != null) j.put("rosa", rosa);
+                if (ruivo != null) j.put("ruivo", ruivo);
+                a.put(j); o.put("lista", a);
+            } catch (JSONException e) { return null; }
+            marcarEscolha(o, n);
+            gravar(o);
+        }
         if (descrever != null) {  // olha a imagem nova em segundo plano: ela passa a saber o que está vestindo
             Thread t = new Thread(() -> { try { completarDescricoes(); } catch (RuntimeException e) { /* fica sem */ } }, "roupa-descricao");
             t.setDaemon(true); t.start();
