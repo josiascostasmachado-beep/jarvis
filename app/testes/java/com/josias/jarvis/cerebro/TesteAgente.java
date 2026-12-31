@@ -95,6 +95,7 @@ public class TesteAgente {
     }
 
     public static void main(String[] a) {
+        AgenteTela.visao = null;  // sem modelo de visão: a imagem vai ao da conversa (os testes antigos)
         resumo();
         parser();
         rotas();
@@ -102,8 +103,80 @@ public class TesteAgente {
         novidades();
         cicloDaBusca();
         ouvirNoMeio();
+        visaoAParte();
         System.out.println(falhas == 0 ? "TUDO CERTO" : falhas + " FALHA(S)");
         if (falhas > 0) System.exit(1);
+    }
+
+    // ------------------------------------------------------------------ visão à parte (a Luna não enxerga; pedido do Jorge 30/12)
+    static void visaoAParte() {
+        // "ver" e os sinônimos viram a ação VER
+        confere(Acao.interpretar("{\"acao\":\"ver\"}").tipo.equals(Acao.VER) && Acao.interpretar("{\"acao\":\"print\"}").tipo.equals(Acao.VER),
+                "ver e print viram a ação ver");
+        confere(AgenteTela.SISTEMA.contains("{\"acao\":\"ver\"}") && AgenteTela.SISTEMA.contains("nunca invente o que não viu"), "o prompt ensina a ação ver");
+
+        // tela sem texto + modelo de visão: a Luna recebe a descrição em texto, sem imagem, e toca por coordenada
+        final List<String> descritos = new ArrayList<>();
+        AgenteTela.visao = (pedido, jpeg) -> { descritos.add(jpeg); return "TELA: jogo\n500,750 | botão | Jogar"; };
+        Celular jogo = new Celular(); jogo.atual = "j"; jogo.telas.put("j", new ArrayList<>()); jogo.pacote = "com.jogo"; Amb amb = new Amb();
+        Roteiro m = new Roteiro();
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"tocar_xy\",\"x\":500,\"y\":750,\"alvo\":\"botão Jogar\"}", "{\"acao\":\"concluir\",\"resposta\":\"Entrei.\"}"));
+        Cerebro cb = new Cerebro(amb, jogo, () -> "IMG", m); cb.agente().ritmoPct = 0;
+        String r = cb.processar("abre o Mercado Livre e procura algo");
+        confere("Entrei.".equals(r) && jogo.feito.equals(Arrays.asList("tocar 500,1500")) && descritos.get(0).equals("IMG"),
+                "tela sem texto: a visão descreve e a Luna toca por coordenada: " + r + " " + jogo.feito);
+        confere(m.imagens.get(0) == null && m.recebido.get(0).contains("IMAGEM DA TELA") && m.recebido.get(0).contains("500,750 | botão | Jogar"),
+                "a Luna recebe a descrição em texto, sem imagem");
+
+        // tela com texto: o modelo pede "ver", o print é descrito e a resposta vem do que se viu
+        descritos.clear();
+        AgenteTela.visao = (pedido, jpeg) -> { descritos.add(pedido); return "TELA: chat\n500,300 | imagem | moça de biquíni rosa estampado"; };
+        Celular chat = new Celular(); chat.atual = "c"; chat.pacote = "com.josias.jarvis";
+        chat.telas.put("c", new ArrayList<>(Arrays.asList(no("texto", "Safira", 100, 100), no("campo", "Escreva para a Safira", 400, 1900), no("botao", "Enviar", 900, 1900))));
+        amb = new Amb(); m = new Roteiro();
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"ver\"}", "{\"acao\":\"concluir\",\"resposta\":\"Um biquíni rosa estampado.\"}"));
+        cb = new Cerebro(amb, chat, () -> "IMG2", m); cb.agente().ritmoPct = 0;
+        r = cb.processar("abre o Mercado Livre e procura algo");
+        confere("Um biquíni rosa estampado.".equals(r) && chat.feito.isEmpty() && descritos.size() == 1, "ver: tira o print, descreve e responde: " + r);
+        confere(m.recebido.size() == 2 && !m.recebido.get(0).contains("IMAGEM DA TELA") && m.recebido.get(1).contains("biquíni rosa")
+                && m.recebido.get(1).contains("[3] botão \"Enviar\""), "depois do ver a Luna recebe a lista e a descrição juntas");
+
+        // ver sem ninguém para descrever e com o cérebro sem visão: segue com a lista, sem travar
+        AgenteTela.visao = (pedido, jpeg) -> null;
+        chat.feito.clear(); amb = new Amb();
+        Roteiro cega = new Roteiro() {
+            @Override public String responder(String sistema, String usuario, String imagem) {
+                if (imagem != null) { recebido.add(usuario); imagens.add(imagem); return null; }  // a Luna não aceita imagem
+                return super.responder(sistema, usuario, imagem);
+            }
+        };
+        cega.respostas.addAll(Arrays.asList("{\"acao\":\"ver\"}", "{\"acao\":\"concluir\",\"resposta\":\"Não consigo ver a imagem.\",\"sucesso\":false}"));
+        cb = new Cerebro(amb, chat, () -> "IMG3", cega); cb.agente().ritmoPct = 0;
+        r = cb.processar("abre o Mercado Livre e procura algo");
+        confere("Não consigo ver a imagem.".equals(r) && cega.recebido.get(cega.recebido.size() - 1).contains("não há modelo de visão salvo"),
+                "ver sem visão: avisa no histórico e segue com a lista: " + r);
+
+        // tela sem texto e ninguém enxerga: explica o cartão "Visão da tela"
+        jogo = new Celular(); jogo.atual = "j"; jogo.telas.put("j", new ArrayList<>()); amb = new Amb(); m = new Roteiro();
+        cb = new Cerebro(amb, jogo, () -> "IMG", m); cb.agente().ritmoPct = 0;
+        r = cb.processar("abre o Mercado Livre e procura algo");
+        confere(AgenteTela.SEM_VISAO.equals(r) && r.contains("Visão da tela"), "sem visão nenhuma: aponta o cartão Visão da tela: " + r);
+
+        // limite de "ver" por pedido
+        AgenteTela.visao = (pedido, jpeg) -> "TELA: chat";
+        amb = new Amb(); m = new Roteiro(); m.sempre = "{\"acao\":\"ver\"}";
+        m.respostas.addAll(Arrays.asList("{\"acao\":\"ver\"}", "{\"acao\":\"ver\"}", "{\"acao\":\"ver\"}", "{\"acao\":\"ver\"}",
+                "{\"acao\":\"concluir\",\"resposta\":\"ok\"}"));
+        cb = new Cerebro(amb, chat, () -> "IMG4", m); cb.agente().ritmoPct = 0;
+        r = cb.processar("abre o Mercado Livre e procura algo");
+        confere("ok".equals(r) && m.recebido.get(4).contains("já olhou a imagem " + AgenteTela.VER_MAX + " vezes"), "ver tem limite por pedido: " + r);
+
+        // descrição limpa: sem cercas de código, cortada se enorme
+        confere("TELA: x".equals(VisaoTela.limpar("```text\nTELA: x\n```")) && VisaoTela.limpar("   ") == null, "limpa a descrição");
+        confere(VisaoTela.modeloPadrao("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile").equals(VisaoTela.MODELO_GROQ)
+                && VisaoTela.modeloPadrao("https://generativelanguage.googleapis.com/v1beta/openai", "").equals(VisaoTela.MODELO_GEMINI),
+                "modelo com visão padrão do Groq e do Gemini");
+        AgenteTela.visao = null;
     }
 
     // ------------------------------------------------------------------ ouvir enquanto age (pedido do Jorge, 22/12)

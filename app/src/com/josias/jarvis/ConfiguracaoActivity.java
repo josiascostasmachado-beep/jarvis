@@ -173,6 +173,7 @@ public class ConfiguracaoActivity extends Activity {
 
         // ---- modelo do celular (sem internet, sem Termux)
         montarModeloLocal(raiz);
+        montarVisao(raiz);
 
         // ---- personalidade (Safira ou o Jarvis original)
         montarPersonalidade(raiz);
@@ -2361,6 +2362,100 @@ public class ConfiguracaoActivity extends Activity {
                 .setNegativeButton("Cancelar", null);
         if (l != null) b.setNeutralButton("Apagar", (d, w) -> { com.josias.jarvis.cerebro.Lembrancas.apagar(l.id); depois.run(); });
         b.show();
+    }
+
+    // ------------------------------------------------------------------ visão da tela (a Luna não enxerga imagem)
+    private static final String[][] VISAO_PRESETS = {
+            {"Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", com.josias.jarvis.cerebro.VisaoTela.MODELO_GEMINI},
+            {"Groq", "https://api.groq.com/openai/v1", com.josias.jarvis.cerebro.VisaoTela.MODELO_GROQ},
+    };
+
+    private void montarVisao(LinearLayout raiz) {
+        LinearLayout c = cartao(raiz, "Visão da tela");
+        c.addView(texto("A Luna não enxerga imagens. Quando uma tela não tem texto (jogo, foto, ícones sem nome) ou ela precisa "
+                + "ver uma imagem, outro modelo com visão descreve o print e a Luna decide o que tocar. O Gemini (aistudio.google.com) "
+                + "e o Groq (console.groq.com) dão chave grátis: escolha um, cole a chave e salve. A chave fica cifrada no celular. "
+                + "Precisa da depuração sem fio pareada para tirar o print.", 13, SUAVE), cheio(dp(6)));
+        TextView situacao = texto(com.josias.jarvis.cerebro.VisaoTela.situacao(), 14, TEXTO);
+        c.addView(situacao, cheio(dp(8)));
+        String[] salvo = com.josias.jarvis.cerebro.VisaoTela.salvo(this);
+        EditText[] campos = new EditText[4];
+        LinearLayout chips = new LinearLayout(this);
+        c.addView(chips, cheio(dp(8)));
+        campos[0] = campo(c, "Nome (ex.: Gemini)", InputType.TYPE_CLASS_TEXT);
+        campos[1] = campo(c, "URL da API (compatível com a OpenAI)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        campos[2] = campo(c, "Modelo com visão (vazio = o padrão do Gemini ou do Groq)", InputType.TYPE_CLASS_TEXT);
+        campos[3] = campo(c, "Chave da API", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        for (int i = 0; i < 4; i++) campos[i].setText(salvo[i]);
+        for (String[] p : VISAO_PRESETS) {
+            Button chip = botao(p[0], false);
+            chip.setOnClickListener(v -> {
+                boolean outro = !p[0].equals(campos[0].getText().toString().trim());
+                campos[0].setText(p[0]); campos[1].setText(p[1]); campos[2].setText(p[2]);
+                if (outro) campos[3].setText("");
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(8);
+            chips.addView(chip, lp);
+        }
+        TextView resultado = texto("", 13, SUAVE);
+        LinearLayout linha = new LinearLayout(this);
+        Button salvar = botao("Salvar", true);
+        salvar.setOnClickListener(v -> {
+            com.josias.jarvis.cerebro.VisaoTela.salvar(this, campos[0].getText().toString(), campos[1].getText().toString(),
+                    campos[2].getText().toString(), campos[3].getText().toString());
+            situacao.setText(com.josias.jarvis.cerebro.VisaoTela.situacao());
+            resultado.setText(campos[1].getText().toString().trim().isEmpty() ? "Apagado." : "Salvo. Toque em Testar para conferir a chave.");
+            resultado.setTextColor(VERDE);
+        });
+        Button testar = botao("Testar", false);
+        testar.setOnClickListener(v -> {
+            String url = campos[1].getText().toString().trim();
+            if (url.isEmpty()) { resultado.setText("Escolha o Gemini ou o Groq e cole a chave."); resultado.setTextColor(VERMELHO); return; }
+            String modelo = campos[2].getText().toString().trim();
+            com.josias.jarvis.cerebro.Provedor p = new com.josias.jarvis.cerebro.Provedor(campos[0].getText().toString(), url,
+                    modelo.isEmpty() ? com.josias.jarvis.cerebro.VisaoTela.modeloPadrao(url, "") : modelo, campos[3].getText().toString(), "", "", "");
+            resultado.setText("Mandando uma imagem de teste…");
+            resultado.setTextColor(SUAVE);
+            new Thread(() -> {
+                String d = com.josias.jarvis.cerebro.VisaoTela.descrever(p, "teste do cartão: o que tem nesta tela?", imagemDeTeste());
+                String falha = com.josias.jarvis.cerebro.VisaoTela.ultimaFalha;
+                ui.post(() -> {
+                    boolean ok = d != null;
+                    resultado.setText(ok ? "Funcionou. Ela viu:\n" + (d.length() > 300 ? d.substring(0, 300) + "…" : d)
+                            : "Não funcionou" + (falha == null ? "." : ": " + (falha.length() > 200 ? falha.substring(0, 200) : falha)));
+                    resultado.setTextColor(ok ? VERDE : VERMELHO);
+                });
+            }, "visao-teste").start();
+        });
+        LinearLayout.LayoutParams metade = new LinearLayout.LayoutParams(0, -2, 1);
+        metade.rightMargin = dp(8);
+        linha.addView(salvar, metade);
+        linha.addView(testar, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linha, cheio(dp(12)));
+        c.addView(resultado, cheio(dp(8)));
+    }
+
+    /** Uma tela de mentira (barra com título e um botão azul "Entrar") em JPEG base64, para o Testar do cartão de visão. */
+    private static String imagemDeTeste() {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(540, 960, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas cv = new android.graphics.Canvas(b);
+        cv.drawColor(Color.WHITE);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF1E88E5);
+        cv.drawRect(0, 0, 540, 110, p);
+        cv.drawRoundRect(new android.graphics.RectF(120, 700, 420, 800), 30, 30, p);
+        p.setColor(Color.WHITE);
+        p.setTextSize(44);
+        cv.drawText("Minha Loja", 30, 72, p);
+        cv.drawText("Entrar", 205, 765, p);
+        p.setColor(Color.BLACK);
+        p.setTextSize(36);
+        cv.drawText("Bem-vindo, Jorge!", 110, 400, p);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out);
+        b.recycle();
+        return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
     }
 
     private LinearLayout.LayoutParams cheio(int margemTopo) {

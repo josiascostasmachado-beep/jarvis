@@ -222,13 +222,48 @@ public class JarvisAcessibilidade extends AccessibilityService {
         for (int i = 0; i < n.getChildCount(); i++) coletar(n.getChild(i), out, prof + 1);
     }
 
-    /** Árvore para o agente de tela: texto, tipo (botão, campo, interruptor, texto) e onde tocar. */
+    /** Árvore para o agente de tela: texto, tipo (botão, campo, interruptor, texto) e onde tocar. Sem janela ativa (o
+     *  Android às vezes devolve null) ou com ela sem nada, tenta as outras janelas de app na tela, a maior primeiro. */
     List<Controle.No> lerNos() {
         AccessibilityNodeInfo r = raiz();
-        if (r == null) throw new RuntimeException("sem janela ativa para ler");
         List<Controle.No> out = new ArrayList<>();
-        coletarNos(r, out, 0, 0);
+        if (r != null) coletarNos(r, out, 0, 0);
+        if (!out.isEmpty()) return out;
+        for (AccessibilityNodeInfo w : janelasDeApp()) {
+            if (r != null && w.equals(r)) continue;
+            coletarNos(w, out, 0, 0);
+            if (!out.isEmpty()) return out;
+        }
+        if (r == null && out.isEmpty()) throw new RuntimeException("sem janela ativa para ler");
         return out;
+    }
+
+    /** As raízes das janelas de app na tela (não teclado nem sobreposições), a focada primeiro, depois da maior para a menor. */
+    private List<AccessibilityNodeInfo> janelasDeApp() {
+        List<AccessibilityNodeInfo> out = new ArrayList<>();
+        try {
+            List<android.view.accessibility.AccessibilityWindowInfo> ws = new ArrayList<>(getWindows());
+            ws.removeIf(w -> w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION);
+            ws.sort((a, b) -> {
+                if (a.isFocused() != b.isFocused()) return a.isFocused() ? -1 : 1;
+                Rect ra = new Rect(), rb = new Rect();
+                a.getBoundsInScreen(ra); b.getBoundsInScreen(rb);
+                return Long.compare((long) rb.width() * rb.height(), (long) ra.width() * ra.height());
+            });
+            for (android.view.accessibility.AccessibilityWindowInfo w : ws) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null) out.add(r);
+            }
+        } catch (RuntimeException e) { Log.w(TAG, "janelas de app: " + e); }
+        return out;
+    }
+
+    /** "com.whatsapp:id/menuitem_search" -> "menuitem search"; vazio se não tem id. */
+    static String idLegivel(String id) {
+        if (id == null) return "";
+        int i = id.lastIndexOf('/');
+        String s = (i >= 0 ? id.substring(i + 1) : id).replace('_', ' ').replaceAll("([a-z])([A-Z])", "$1 $2").trim();
+        return s.length() > 40 ? s.substring(0, 40) : s;
     }
 
     /** {@code clicRestante}: quantos níveis abaixo de um nó clicável ainda contam como "botão" (o texto dentro de uma linha clicável). */
@@ -243,6 +278,17 @@ public class JarvisAcessibilidade extends AccessibilityService {
             if (editavel) {
                 vazio = texto.isEmpty() || n.isShowingHintText();
                 if (vazio) { CharSequence h = n.getHintText(); texto = h != null ? h.toString().trim() : texto; }
+            } else if (texto.isEmpty()) {
+                // sem texto nem descrição: a dica, a legenda de toque longo ou, num botão, o id que o app deu a ele
+                CharSequence h = n.getHintText();
+                if (h != null) texto = h.toString().trim();
+                if (texto.isEmpty() && android.os.Build.VERSION.SDK_INT >= 28 && n.getTooltipText() != null) texto = n.getTooltipText().toString().trim();
+                CharSequence cls = n.getClassName();
+                boolean folha = n.getChildCount() == 0 || (cls != null && cls.toString().contains("Image"));
+                if (texto.isEmpty() && n.isClickable() && folha && !n.isPassword()) {
+                    String id = idLegivel(n.getViewIdResourceName());
+                    if (!id.isEmpty()) texto = "ícone sem nome (" + id + ")";
+                }
             }
             boolean senha = n.isPassword();
             if (senha) texto = "";  // nunca devolve o que está num campo de senha

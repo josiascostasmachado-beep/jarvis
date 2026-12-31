@@ -10,7 +10,7 @@ import org.json.JSONObject;
 public final class Acao {
     public static final String ABRIR_APP = "abrir_app", TOCAR = "tocar", TOCAR_XY = "tocar_xy", DIGITAR = "digitar", ROLAR = "rolar",
             VOLTAR = "voltar", INICIO = "inicio", ESPERAR = "esperar", ENTER = "enter", CONCLUIR = "concluir",
-            LER = "ler", SEGURAR = "segurar";
+            LER = "ler", SEGURAR = "segurar", VER = "ver";
 
     public String tipo = "";
     public int indice = -1;              // tocar, segurar, ler, digitar (campo opcional)
@@ -65,6 +65,7 @@ public final class Acao {
             case "enter": case "buscar": case "pesquisar": case "submit": return ENTER;
             case "concluir": case "fim": case "done": case "finish": case "finalizar": case "terminar": return CONCLUIR;
             case "ler": case "ler_texto": case "leia": case "read": return LER;
+            case "ver": case "olhar": case "ver_tela": case "olhar_tela": case "print": case "screenshot": case "look": return VER;
             case "segurar": case "toque_longo": case "tocar_e_segurar": case "pressionar": case "long_press": case "long_click": return SEGURAR;
             default: return "";
         }
@@ -86,7 +87,7 @@ public final class Acao {
         try { o = new JSONObject(json); } catch (org.json.JSONException e) { return invalida("JSON inválido: " + e.getMessage()); }
         Acao a = new Acao();
         a.tipo = nome(o.optString("acao", o.optString("action", o.optString("tipo", ""))));
-        if (a.tipo.isEmpty()) return invalida("campo \"acao\" ausente ou desconhecido (use abrir_app, tocar, segurar, ler, digitar, rolar, voltar, inicio, esperar, enter ou concluir)");
+        if (a.tipo.isEmpty()) return invalida("campo \"acao\" ausente ou desconhecido (use abrir_app, tocar, segurar, ler, ver, digitar, rolar, voltar, inicio, esperar, enter ou concluir)");
         a.sensivel = o.optBoolean("sensivel", false);
         switch (a.tipo) {
             case ABRIR_APP:
@@ -126,7 +127,7 @@ public final class Acao {
                 a.sucesso = o.optBoolean("sucesso", true);
                 if (a.resposta.isEmpty()) a.resposta = a.sucesso ? "Pronto." : "Não consegui terminar.";
                 break;
-            default: break;  // voltar, inicio, enter
+            default: break;  // voltar, inicio, enter, ver
         }
         return a;
     }
