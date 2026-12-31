@@ -275,7 +275,10 @@ public final class Roupas {
 
     /** Guarda a imagem (PNG já pronto, com fundo transparente) com esse nome e já veste. Faz sozinha as versões de cabelo
      *  azul e rosa (a roupa da cor do cabelo acompanha, se ligado). Devolve o nome que ficou. */
-    public static synchronized String adicionar(String nome, byte[] png) {
+    public static String adicionar(String nome, byte[] png) { return adicionar(nome, png, null); }
+
+    /** Com a descrição que ele escreveu (o que ela está vestindo); vazia, ela olha a imagem sozinha. */
+    public static synchronized String adicionar(String nome, byte[] png, String descricao) {
         if (png == null || png.length == 0 || pasta() == null) return null;
         String n = nomeLivre(nome, null);
         String arq = "r" + System.currentTimeMillis() + ".png";
@@ -289,6 +292,7 @@ public final class Roupas {
         if (a == null) a = new JSONArray();
         try {
             JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq).put("junto", roupaComCabelo());
+            if (descricao != null && !limpar(descricao).isEmpty()) j.put("descricao", limpar(descricao));
             if (rosa != null) j.put("rosa", rosa);
             a.put(j); o.put("lista", a);
         } catch (JSONException e) { return null; }
@@ -441,7 +445,8 @@ public final class Roupas {
     private static final java.util.regex.Pattern QUAL = java.util.regex.Pattern.compile(
             "\\b(que|qual) roupa (voce|vc|ce) (ta|esta|tá) (usando|vestindo|vestida)\\b|\\b(voce|vc|ce) (ta|esta) de que roupa\\b"
             + "|\\b(o que|oque) (voce|vc|ce) (ta|esta) (usando|vestindo)\\b|\\bcomo (voce|vc|ce) (ta|esta) vestida\\b"
-            + "|\\b(descreve|descreva|fala) (a )?sua roupa\\b|\\b(olha|ve|veja) (a )?sua (imagem|roupa|foto)\\b");
+            + "|\\b(descreve|descreva|fala) (a )?sua roupa\\b|\\b(olha|ve|veja) (a )?sua (imagem|roupa|foto)\\b"
+            + "|\\bse olha\\b|\\bolha (pra|para) (voce|vc|ce)( mesma)?\\b|\\b(olha|ve) (o )?seu corpo\\b");
 
     /** "põe o pijama", "troca de roupa", "quais roupas você tem?". Devolve a resposta dela, ou null se não é esse pedido. */
     public static String atenderPedido(String texto) {
@@ -496,7 +501,7 @@ public final class Roupas {
                 String d = descricaoAgora(a);
                 agora = " Agora, na imagem do seu corpo na tela dele, você está de " + a.nome + (d != null ? ": " + d : "")
                         + ". É isso que você está vestindo de verdade; quando falar da sua roupa, fale disso (não da jaqueta do rosto"
-                        + " nem de outra roupa inventada).";
+                        + " nem de outra roupa inventada). Para saber a sua roupa você não precisa olhar a tela nem tirar print: você já sabe.";
             }
             return " Você também tem corpo inteiro na tela, com estas roupas: " + juntar(ns) + "." + agora
                     + " Ele troca pedindo, ou você troca quando quiser escrevendo [roupa:nome] (não é falado).";

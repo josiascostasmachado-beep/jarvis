@@ -530,14 +530,36 @@ public class ConfiguracaoActivity extends Activity {
         } catch (RuntimeException e) { /* sem nome */ }
         if (sugestao != null) sugestao = sugestao.replaceFirst("\\.[A-Za-z0-9]{2,4}$", "").replace('_', ' ').replace('-', ' ').trim();
         if (sugestao != null && (sugestao.length() > 30 || sugestao.matches(".*\\d{4,}.*"))) sugestao = null;  // "IMG_20261230_1432": nome de câmera não serve
-        pedirNomeRoupa(sugestao, nome -> {
+        LinearLayout campos = new LinearLayout(this);
+        campos.setOrientation(LinearLayout.VERTICAL);
+        campos.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText campoNome = new EditText(this);
+        campoNome.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        campoNome.setHint("Nome, ex.: Praia, Festa, Pijama");
+        if (sugestao != null) campoNome.setText(sugestao);
+        EditText campoDesc = new EditText(this);
+        campoDesc.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        campoDesc.setHint("O que ela está vestindo (opcional), ex.: biquíni rosa florido");
+        campos.addView(campoNome);
+        campos.addView(campoDesc);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Roupa nova")
+                .setMessage("O nome é para pedir por voz. A descrição é o que ela vai saber que está vestindo; vazia, eu tento descobrir pela imagem.")
+                .setView(campos)
+                .setPositiveButton("Salvar", (dlg, w) -> guardarRoupa(uri, campoNome.getText().toString(), campoDesc.getText().toString()))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void guardarRoupa(Uri uri, String nome, String descricao) {
+        {
             avisoCorpo.setTextColor(SUAVE);
             avisoCorpo.setText("Preparando a roupa…");
             new Thread(() -> {
                 String msg; boolean ok = false;
                 try {
                     byte[] png = prepararRoupa(uri);
-                    String n = png == null ? null : com.josias.jarvis.cerebro.Roupas.adicionar(nome, png);
+                    String n = png == null ? null : com.josias.jarvis.cerebro.Roupas.adicionar(nome, png, descricao);
                     ok = n != null;
                     msg = ok ? "Pronto: \"" + n + "\" guardada e vestida. Peça por voz: \"põe " + n.toLowerCase(java.util.Locale.ROOT) + "\"."
                              : "Não consegui ler essa imagem.";
@@ -550,7 +572,7 @@ public class ConfiguracaoActivity extends Activity {
                     montarListaRoupas();
                 });
             }, "roupa-nova").start();
-        });
+        }
     }
 
     /** Lê a imagem (até 1600 px de altura), tira o fundo liso e corta as sobras em volta. PNG pronto, ou null. */
