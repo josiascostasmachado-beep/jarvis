@@ -2387,7 +2387,7 @@ public class ConfiguracaoActivity extends Activity {
 
     // ------------------------------------------------------------------ visão da tela (a Luna não enxerga imagem)
     private static final String[][] VISAO_PRESETS = {
-            {"Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", com.josias.jarvis.cerebro.VisaoTela.MODELO_GEMINI},
+            {"Gemini", com.josias.jarvis.cerebro.VisaoTela.URL_GEMINI, com.josias.jarvis.cerebro.VisaoTela.MODELO_GEMINI},
             {"Groq", "https://api.groq.com/openai/v1", com.josias.jarvis.cerebro.VisaoTela.MODELO_GROQ},
     };
 
@@ -2404,7 +2404,7 @@ public class ConfiguracaoActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         c.addView(chips, cheio(dp(8)));
         campos[0] = campo(c, "Nome (ex.: Gemini)", InputType.TYPE_CLASS_TEXT);
-        campos[1] = campo(c, "URL da API (compatível com a OpenAI)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        campos[1] = campo(c, "URL da API (a do Gemini ou outra compatível com a OpenAI)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         campos[2] = campo(c, "Modelo com visão (vazio = o padrão do Gemini ou do Groq)", InputType.TYPE_CLASS_TEXT);
         campos[3] = campo(c, "Chave da API", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         for (int i = 0; i < 4; i++) campos[i].setText(salvo[i]);
@@ -2443,7 +2443,7 @@ public class ConfiguracaoActivity extends Activity {
                 String falha = com.josias.jarvis.cerebro.VisaoTela.ultimaFalha;
                 ui.post(() -> {
                     boolean ok = d != null;
-                    resultado.setText(ok ? "Funcionou. Ela viu:\n" + (d.length() > 300 ? d.substring(0, 300) + "…" : d)
+                    resultado.setText(ok ? "Funcionou (" + com.josias.jarvis.cerebro.VisaoTela.modeloUsado(p) + "). Ela viu:\n" + (d.length() > 300 ? d.substring(0, 300) + "…" : d)
                             : "Não funcionou" + (falha == null ? "." : ": " + (falha.length() > 200 ? falha.substring(0, 200) : falha)));
                     resultado.setTextColor(ok ? VERDE : VERMELHO);
                 });

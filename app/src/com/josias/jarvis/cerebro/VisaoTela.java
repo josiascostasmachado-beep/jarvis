@@ -25,7 +25,7 @@ public final class VisaoTela {
     static final int MAX_TOKENS = 900;
     static final int DESCRICAO_MAX = 4000;
     /** Modelo com visão de cada provedor conhecido (o modelo da conversa do Groq não enxerga). */
-    public static final String MODELO_GEMINI = "gemini-2.5-flash", MODELO_GROQ = "meta-llama/llama-4-scout-17b-16e-instruct";
+    public static final String MODELO_GEMINI = "gemini-4-hydrogen", MODELO_GROQ = "meta-llama/llama-4-scout-17b-16e-instruct";
 
     static final String SISTEMA =
             "Você é os olhos de um assistente que controla um celular Android. Outro modelo, que NÃO enxerga, vai decidir o "
@@ -70,6 +70,19 @@ public final class VisaoTela {
         return new Provedor(v.getString("nome", "Visão"), url, modelo.isEmpty() ? modeloPadrao(url, "") : modelo,
                 Segredo.abrir(v.getString("chave", "")), "", "", "");
     }
+
+    /** Endereço do Gemini no formato próprio do Google (o "compatível com a OpenAI" recusa as chaves novas "AQ."). */
+    public static final String URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta";
+    /** Tempo máximo esperando a descrição (o print grande e os modelos que pensam demoram). */
+    static final int TEMPO_GEMINI_MS = 90_000;
+    /** Onde o pedido vai de verdade (os testes trocam por um servidor local). */
+    static volatile String baseGemini = URL_GEMINI;
+    /** Se o modelo escolhido não existir (o Google aposenta modelos), tenta estes, nesta ordem. */
+    static final String[] RESERVAS_GEMINI = {MODELO_GEMINI, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"};
+    /** O último modelo do Gemini que respondeu (evita repetir os que não existem a cada print). */
+    static volatile String geminiQueFunciona;
+
+    static boolean ehGemini(String url) { return url != null && url.contains("generativelanguage.googleapis.com"); }
 
     /** Modelo com visão padrão de um endereço (vazio = deixa o do perfil). */
     public static String modeloPadrao(String url, String modeloDoPerfil) {
@@ -116,6 +129,7 @@ public final class VisaoTela {
     /** Pelo provedor dado (o botão Testar do cartão usa sem salvar). */
     public static String descrever(Provedor p, String pedido, String jpegB64) {
         if (p == null || !p.pronto() || jpegB64 == null || jpegB64.isEmpty()) return null;
+        if (ehGemini(p.url)) return descreverGemini(p, pedido, jpegB64);
         try {
             String texto = "PEDIDO DO USUÁRIO (para saber o que importa nesta tela): " + (pedido == null ? "" : pedido);
             JSONObject usuario = new JSONObject().put("role", "user").put("content", Conversa.partesComImagem(p, texto, jpegB64));
@@ -132,6 +146,120 @@ public final class VisaoTela {
             ultimaFalha = String.valueOf(e);
             return null;
         }
+    }
+
+    // ------------------------------------------------------------------ Gemini no formato do Google
+    /** Os modelos a tentar, o escolhido primeiro (sem "models/" na frente), sem repetir. */
+    static List<String> modelosGemini(String escolhido) {
+        List<String> out = new ArrayList<>();
+        String e = escolhido == null ? "" : escolhido.trim().replaceFirst("^models/", "");
+        String ok = geminiQueFunciona;
+        if (!e.isEmpty()) out.add(e);
+        if (ok != null && !out.contains(ok)) out.add(ok);
+        for (String r : RESERVAS_GEMINI) if (!out.contains(r)) out.add(r);
+        return out;
+    }
+
+    /** O corpo do generateContent: instrução de sistema + pedido + imagem. */
+    static JSONObject corpoGemini(String pedido, String jpegB64) throws JSONException { return corpoGemini(pedido, jpegB64, true); }
+
+    /** {@code pensarPouco}: pede o raciocínio mínimo (os Gemini novos pensam antes e demoram); sem ele, se o modelo não aceitar. */
+    static JSONObject corpoGemini(String pedido, String jpegB64, boolean pensarPouco) throws JSONException {
+        org.json.JSONArray partes = new org.json.JSONArray()
+                .put(new JSONObject().put("text", "PEDIDO DO USUÁRIO (para saber o que importa nesta tela): " + (pedido == null ? "" : pedido)))
+                .put(new JSONObject().put("inline_data", new JSONObject().put("mime_type", "image/jpeg").put("data", jpegB64)));
+        return new JSONObject()
+                .put("system_instruction", new JSONObject().put("parts", new org.json.JSONArray().put(new JSONObject().put("text", SISTEMA))))
+                .put("contents", new org.json.JSONArray().put(new JSONObject().put("role", "user").put("parts", partes)))
+                .put("generationConfig", pensarPouco
+                        ? new JSONObject().put("maxOutputTokens", MAX_TOKENS).put("temperature", 0.1).put("thinkingConfig", new JSONObject().put("thinkingLevel", "low"))
+                        : new JSONObject().put("maxOutputTokens", MAX_TOKENS).put("temperature", 0.1));
+    }
+
+    /** O texto de candidates[0].content.parts; "" se não veio. */
+    static String textoGemini(JSONObject r) {
+        org.json.JSONArray cs = r.optJSONArray("candidates");
+        JSONObject c = cs == null || cs.length() == 0 ? null : cs.optJSONObject(0);
+        org.json.JSONArray ps = c == null || c.optJSONObject("content") == null ? null : c.optJSONObject("content").optJSONArray("parts");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; ps != null && i < ps.length(); i++) {
+            JSONObject x = ps.optJSONObject(i);
+            if (x != null && !x.optBoolean("thought", false)) sb.append(x.optString("text", ""));
+        }
+        return sb.toString();
+    }
+
+    static boolean chaveRecusada(int codigo, String corpo) {
+        String c = corpo == null ? "" : corpo.toLowerCase(java.util.Locale.ROOT);
+        return codigo == 401 || codigo == 403 || (codigo == 400 && (c.contains("api key") || c.contains("auth")));
+    }
+
+    /** O modelo que respondeu por último (no Gemini pode ser uma reserva). */
+    public static String modeloUsado(Provedor p) {
+        String ok = geminiQueFunciona;
+        return ehGemini(p.url) && ok != null ? ok : p.modelo;
+    }
+
+    /** O erro do Google em português curto, para o Testar e o diagnóstico. */
+    static String explicarErro(int codigo, String corpo) {
+        String msg = corpo == null ? "" : corpo;
+        try { msg = new JSONObject(corpo).optJSONObject("error").optString("message", corpo); } catch (Exception e) { /* corpo não é JSON */ }
+        msg = msg.replaceAll("\\s+", " ").trim();
+        if (msg.length() > 180) msg = msg.substring(0, 180) + "…";
+        String dica = chaveRecusada(codigo, corpo)
+                ? "a chave foi recusada (confira se copiou inteira)" : codigo == 429 ? "passou do limite grátis por agora" : codigo == 404 ? "esse modelo não existe" : "erro";
+        return "HTTP " + codigo + ", " + dica + ": " + msg;
+    }
+
+    /** Pelo endereço próprio do Gemini, com a chave no cabeçalho x-goog-api-key (vale para as chaves "AIza" e "AQ."). */
+    static String descreverGemini(Provedor p, String pedido, String jpegB64) {
+        String falha = null;
+        byte[] corpo, semPensar;
+        try {
+            corpo = corpoGemini(pedido, jpegB64, true).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            semPensar = corpoGemini(pedido, jpegB64, false).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        } catch (JSONException e) { ultimaFalha = String.valueOf(e); return null; }
+        List<String> fila = modelosGemini(p.modelo);
+        boolean[] pensar = new boolean[fila.size()];
+        java.util.Arrays.fill(pensar, true);
+        for (int i = 0; i < fila.size(); i++) {
+            String modelo = fila.get(i);
+            byte[] enviar = pensar[i] ? corpo : semPensar;
+            java.net.HttpURLConnection h = null;
+            try {
+                h = (java.net.HttpURLConnection) new java.net.URL(baseGemini + "/models/" + java.net.URLEncoder.encode(modelo, "UTF-8").replace("%2F", "/")
+                        + ":generateContent").openConnection();
+                h.setConnectTimeout(15_000); h.setReadTimeout(TEMPO_GEMINI_MS);
+                h.setRequestMethod("POST"); h.setDoOutput(true);
+                h.setRequestProperty("Content-Type", "application/json");
+                if (!p.chave.isEmpty()) h.setRequestProperty("x-goog-api-key", p.chave);
+                try (java.io.OutputStream o = h.getOutputStream()) { o.write(enviar); }
+                int cod = h.getResponseCode();
+                java.io.InputStream in = cod / 100 == 2 ? h.getInputStream() : h.getErrorStream();
+                String resp = in == null ? "" : new String(Armazem.lerTudo(in), java.nio.charset.StandardCharsets.UTF_8);
+                if (cod / 100 == 2) {
+                    String d = limpar(textoGemini(new JSONObject(resp)));
+                    if (d == null) { falha = "o Gemini respondeu sem texto (" + modelo + ")"; continue; }
+                    geminiQueFunciona = modelo;
+                    ultimaFalha = null;
+                    return d;
+                }
+                falha = explicarErro(cod, resp) + " (modelo " + modelo + ")";
+                if (cod == 400 && pensar[i] && resp.toLowerCase(java.util.Locale.ROOT).contains("think")) {
+                    pensar[i] = false; i--; continue;  // esse modelo não aceita o ajuste de raciocínio: o mesmo, sem ele
+                }
+                if (chaveRecusada(cod, resp)) break;  // chave errada: trocar de modelo não resolve; 404 e limite tentam o próximo
+            } catch (java.net.SocketTimeoutException e) {
+                falha = "o Gemini demorou mais de " + TEMPO_GEMINI_MS / 1000 + " s para responder (modelo " + modelo + ")";
+                break;
+            } catch (Exception e) {
+                falha = "sem conexão com o Gemini: " + e.getClass().getSimpleName();
+                break;
+            } finally { if (h != null) h.disconnect(); }
+        }
+        android.util.Log.w("VisaoTela", "gemini: " + falha);
+        ultimaFalha = falha;
+        return null;
     }
 
     /** O erro da última descrição que falhou (para o botão Testar mostrar), ou null. */

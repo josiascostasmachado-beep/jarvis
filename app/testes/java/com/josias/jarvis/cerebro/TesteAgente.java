@@ -176,7 +176,54 @@ public class TesteAgente {
         confere(VisaoTela.modeloPadrao("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile").equals(VisaoTela.MODELO_GROQ)
                 && VisaoTela.modeloPadrao("https://generativelanguage.googleapis.com/v1beta/openai", "").equals(VisaoTela.MODELO_GEMINI),
                 "modelo com visão padrão do Groq e do Gemini");
+        geminiNativo();
         AgenteTela.visao = null;
+    }
+
+    /** Gemini pelo endereço do Google: chave no x-goog-api-key (aceita as chaves "AQ."), modelo aposentado cai na reserva. */
+    static void geminiNativo() {
+        confere(VisaoTela.ehGemini("https://generativelanguage.googleapis.com/v1beta/openai"), "a URL antiga do Gemini (openai) também vai pelo formato do Google");
+        java.util.List<String> ms = VisaoTela.modelosGemini("models/gemini-2.5-flash");
+        confere(ms.get(0).equals("gemini-2.5-flash") && ms.contains(VisaoTela.MODELO_GEMINI) && ms.contains("gemini-flash-latest"), "modelo escolhido primeiro, depois as reservas: " + ms);
+        confere(VisaoTela.chaveRecusada(400, "{\"error\":{\"message\":\"Invalid Auth key.\"}}") && VisaoTela.chaveRecusada(401, "")
+                && !VisaoTela.chaveRecusada(404, "model not found"), "reconhece chave recusada");
+        confere(VisaoTela.explicarErro(429, "{\"error\":{\"message\":\"Quota exceeded\"}}").contains("limite grátis"), "explica o limite grátis");
+        final List<String> chaves = new ArrayList<>(), caminhos = new ArrayList<>();
+        final String[] corpo = {null};
+        com.sun.net.httpserver.HttpServer srv;
+        try { srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0); }
+        catch (java.io.IOException e) { confere(false, "servidor de teste: " + e); return; }
+        srv.createContext("/", ex -> {
+            chaves.add(ex.getRequestHeaders().getFirst("x-goog-api-key"));
+            caminhos.add(ex.getRequestURI().getPath());
+            corpo[0] = new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            boolean velho = ex.getRequestURI().getPath().contains("gemini-velho");
+            boolean semPensar = ex.getRequestURI().getPath().contains("gemini-sem-pensar") && corpo[0].contains("thinkingConfig");
+            if (semPensar) {
+                byte[] e400 = "{\"error\":{\"code\":400,\"message\":\"Thinking level is not supported for this model.\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(400, e400.length); ex.getResponseBody().write(e400); ex.close(); return;
+            }
+            byte[] b = (velho ? "{\"error\":{\"code\":404,\"message\":\"models/gemini-velho is not found\"}}"
+                    : "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"TELA: loja\\n500,780 | botão | Entrar\"}]}}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(velho ? 404 : 200, b.length);
+            ex.getResponseBody().write(b); ex.close();
+        });
+        srv.start();
+        try {
+            VisaoTela.baseGemini = "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1beta";
+            VisaoTela.geminiQueFunciona = null;
+            Provedor p = new Provedor("Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-velho", "AQ.chave-de-teste", "", "", "");
+            String d = VisaoTela.descrever(p, "teste", "SU1H");
+            confere("TELA: loja\n500,780 | botão | Entrar".equals(d), "Gemini nativo descreve: " + d + " " + VisaoTela.ultimaFalha);
+            confere(chaves.size() == 2 && "AQ.chave-de-teste".equals(chaves.get(0)) && caminhos.get(0).endsWith("/models/gemini-velho:generateContent")
+                    && caminhos.get(1).endsWith("/models/" + VisaoTela.MODELO_GEMINI + ":generateContent"), "chave no x-goog-api-key e modelo aposentado cai na reserva: " + caminhos);
+            confere(corpo[0].contains("\"inline_data\"") && corpo[0].contains("\"system_instruction\""), "manda a imagem e as regras no formato do Google");
+            confere(VisaoTela.MODELO_GEMINI.equals(VisaoTela.modeloUsado(p)), "lembra o modelo que funcionou");
+            caminhos.clear(); VisaoTela.geminiQueFunciona = null;
+            d = VisaoTela.descrever(new Provedor("Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-sem-pensar", "AIzaX", "", "", ""), "teste", "SU1H");
+            confere(d != null && caminhos.size() == 2 && caminhos.get(1).contains("gemini-sem-pensar") && !corpo[0].contains("thinkingConfig"),
+                    "modelo que não aceita o ajuste de raciocínio: tenta o mesmo sem ele: " + caminhos);
+        } finally { srv.stop(0); VisaoTela.baseGemini = VisaoTela.URL_GEMINI; VisaoTela.geminiQueFunciona = null; }
     }
 
     // ------------------------------------------------------------------ ouvir enquanto age (pedido do Jorge, 22/12)
