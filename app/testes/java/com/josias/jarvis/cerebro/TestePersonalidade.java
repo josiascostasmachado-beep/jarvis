@@ -67,7 +67,8 @@ public class TestePersonalidade {
         List<Memoria.Troca> trocas = new ArrayList<>();
         List<JSONObject> m = Conversa.mensagens(sistema, "tudo bem?", trocas, "");
         confere(m.size() == 2 && m.get(0).getString("role").equals("system") && m.get(0).getString("content").equals(sistema), "system = Safira");
-        confere(m.get(1).getString("role").equals("user") && m.get(1).getString("content").equals("tudo bem?"), "pergunta depois");
+        confere(m.get(1).getString("role").equals("user") && m.get(1).getString("content").startsWith("tudo bem?")
+                && Personalidade.pergunta(m).equals("tudo bem?"), "pergunta depois");
 
         // APK novo atualiza a personalidade só se ela não foi editada
         String velho = "# Personalidade do Jarvis\n\nVocê é o Jarvis, assistente pessoal de Josias. Características:\n\n"
@@ -180,6 +181,28 @@ public class TestePersonalidade {
         // a pergunta sem as notas do app
         List<JSONObject> comPerfil = Conversa.mensagens(sistema, "oi, Safira", trocas, "gosta de rock");
         confere(Personalidade.pergunta(comPerfil).equals("oi, Safira"), "pergunta sem o perfil: " + Personalidade.pergunta(comPerfil));
+        // toda mensagem dele leva o lembrete das marcas (sem isso a Luna parava de marcar e o laço não andava),
+        // e o lembrete não conta como fala dele
+        String ultimaMsg = comPerfil.get(comPerfil.size() - 1).optString("content");
+        confere(ultimaMsg.endsWith(Personalidade.LEMBRETE_MARCA) && Personalidade.LEMBRETE_MARCA.contains("[afeto:N]"),
+                "lembrete das marcas no fim da mensagem dele");
+        confere(!Historico.instrucao(new Historico.Resumo("", 0), System.currentTimeMillis(), false).contains("não escreva colchetes assim na resposta. ")
+                && Historico.instrucao(new Historico.Resumo("", 0), System.currentTimeMillis(), false).contains("[afeto:N]"),
+                "a memória da conversa não proíbe as marcas");
+        Identidade.modoTeste = Identidade.JARVIS;
+        try {
+            List<JSONObject> jarvis = Conversa.mensagens(sistema, "oi", trocas, "");
+            confere(!jarvis.get(jarvis.size() - 1).optString("content").contains("[afeto"), "Jarvis original sem lembrete de afeto");
+        } finally { Identidade.modoTeste = null; }
+        // um pouco mais rápido que antes (pedido do Jorge 31/12): +1 dá 4 pontos, não 3
+        Personalidade.Laco rapido = new Personalidade.Laco();
+        Personalidade.viver(rapido, 0, "você é incrível, obrigado por hoje", 1, false, false);
+        confere(rapido.afeto == 4, "marca +1 vale 4: " + rapido.afeto);
+        // a tela mostra a última reação dela e quando
+        confere(Personalidade.resumoMarca(0, 0, 0, 1000).equals("ainda sem reação dela"), "sem reação ainda");
+        confere(Personalidade.resumoMarca(1000, 2, 0, 1000 + 5 * 60000).equals("última reação dela: +2, há 5 min"),
+                "última reação: " + Personalidade.resumoMarca(1000, 2, 0, 1000 + 5 * 60000));
+        confere(Personalidade.resumoMarca(1000, -1, 4, 1000).contains("últimas 4 respostas vieram sem marca"), "avisa quando ela não marca");
 
         // a marca sai da fala, mesmo quebrada entre pedaços
         confere(filtrar(new String[]{"Oi, lindo. Também ", "curto.\n[af", "eto: +1]"}, 1, "Oi, lindo. Também curto."), "marca quebrada: +1 e fora da fala");

@@ -168,7 +168,8 @@ public final class Historico {
         if (!r.texto.isEmpty()) sb.append(" Antes disso, lembrança mais vaga: ").append(Texto.cortar(r.texto, local ? 400 : RESUMO_MAX));
         sb.append(" Nunca diga que não sabe, que adivinhou, que chutou ou que foi coincidência quando a coisa está nessa memória: "
                 + "assuma que lembra. Se algo não está aí, diga com sinceridade que não lembra, sem inventar. Os colchetes de hora "
-                + "e de ação são só anotação: não escreva colchetes assim na resposta. "
+                + "e de ação são só anotação: não escreva colchetes assim na resposta (as marcas pedidas para o fim, como [afeto:N], "
+                + "continuam valendo sempre). "
                 + "O que está anotado como feito no celular aconteceu de verdade: se ele perguntar, conte o que fez e o resultado, "
                 + "sem negar; se foi sem ele pedir, admita que entendeu errado. Ação antiga é só lembrança, nunca um pedido novo: "
                 + "não repita nem marque [tela:] por causa dela.");
