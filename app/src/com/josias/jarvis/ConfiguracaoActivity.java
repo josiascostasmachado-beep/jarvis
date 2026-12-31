@@ -492,6 +492,19 @@ public class ConfiguracaoActivity extends Activity {
                 linha.addView(b, lp);
             }
             listaRoupas.addView(linha, cheio(dp(4)));
+            String desc = com.josias.jarvis.cerebro.Roupas.descricaoAgora(r);
+            TextView td = texto(desc == null ? "Ela ainda está olhando essa roupa… (toque para escrever)" : "Ela vê: " + desc + " (toque para corrigir)", 12, SUAVE);
+            td.setOnClickListener(v -> {
+                EditText campo = new EditText(this);
+                campo.setText(r.descricao == null ? "" : r.descricao);
+                campo.setHint("ex.: vestido vermelho de alcinha e sandália");
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("O que ela está vestindo em \"" + r.nome + "\"")
+                        .setView(campo)
+                        .setPositiveButton("Salvar", (d, w) -> { com.josias.jarvis.cerebro.Roupas.setDescricao(r.nome, campo.getText().toString()); montarListaRoupas(); })
+                        .setNegativeButton("Cancelar", null).show();
+            });
+            listaRoupas.addView(td, cheio(0));
         }
     }
 

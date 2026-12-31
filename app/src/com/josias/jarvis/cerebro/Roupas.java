@@ -26,7 +26,14 @@ public final class Roupas {
     public static final class Roupa {
         /** arquivo: a imagem de cabelo azul; rosa: a de cabelo rosa (só nas roupas que vêm com o app; pode faltar). */
         public final String nome; public final String arquivo; public final String rosa;
-        Roupa(String n, String a, String r) { nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; }
+        /** O que ela está vestindo nessa imagem (visto na própria imagem, ou o padrão das roupas do app); pode faltar. */
+        public final String descricao;
+        /** A roupa da cor do cabelo acompanhou a troca na versão rosa? */
+        public final boolean junto;
+        Roupa(String n, String a, String r) { this(n, a, r, null, false); }
+        Roupa(String n, String a, String r, String d, boolean j) {
+            nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; descricao = d == null || d.trim().isEmpty() ? null : d.trim(); junto = j;
+        }
         public boolean deNoite() { return ehDeNoite(nome); }
     }
 
@@ -73,7 +80,8 @@ public final class Roupas {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
             String n = r.optString("nome", ""), arq = r.optString("arquivo", "");
-            if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists()) l.add(new Roupa(n, arq, r.optString("rosa", "")));
+            if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists())
+                l.add(new Roupa(n, arq, r.optString("rosa", ""), r.optString("descricao", ""), r.optBoolean("junto", false)));
         }
         return l;
     }
@@ -89,6 +97,61 @@ public final class Roupas {
             if (f.exists()) return f;
         }
         return new File(p, r.arquivo);
+    }
+
+    // ------------------------------------------------------------------ o que ela está vestindo
+    /** Quem sabe olhar a imagem (o Android, {@link CorAndroid}): a roupa que aparece nela, numa frase curta. Vê pela API
+     *  da conversa quando ela aceita imagem; senão, pelas cores da roupa. null se não leu a imagem. */
+    public static volatile java.util.function.Function<File, String> descrever;
+
+    /** A descrição da roupa na cor de cabelo de agora (na versão rosa, a roupa azul que acompanhou o cabelo é rosa). */
+    public static String descricaoAgora(Roupa r) {
+        if (r == null || r.descricao == null) return null;
+        String d = r.descricao;
+        if (r.junto && r.rosa != null && "rosa".equals(RostoSafira.variante()))
+            d = d.replace("azul-claro", "rosa-claro").replace("azul-claros", "rosa-claros").replaceAll("\\bazul\\b", "rosa").replaceAll("\\bazuis\\b", "rosa");
+        return d;
+    }
+
+    public static synchronized boolean setDescricao(String nome, String descricao) {
+        JSONObject o = ler();
+        JSONArray a = o.optJSONArray("lista");
+        if (a == null) return false;
+        try {
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject r = a.getJSONObject(i);
+                if (nome.equals(r.optString("nome"))) { r.put("descricao", limpar(descricao)); gravar(o); return true; }
+            }
+        } catch (JSONException e) { return false; }
+        return false;
+    }
+
+    /** Uma linha, sem aspas nem marcas, até 220 letras. */
+    static String limpar(String d) {
+        if (d == null) return "";
+        String t = d.replaceAll("[\\r\\n]+", " ").replaceAll("[\"*\\[\\]]", "").replaceAll("\\s+", " ").trim();
+        t = t.replaceFirst("(?i)^(estou (usando|vestindo)|tô de|to de|eu uso|uso)\\s*:?\\s*", "");
+        if (t.endsWith(".")) t = t.substring(0, t.length() - 1);
+        return t.length() > 220 ? t.substring(0, 220).trim() : t;
+    }
+
+    /** As roupas sem descrição ganham a sua: as do app pelo texto padrão, as outras olhando a imagem. Pesado (pode chamar
+     *  a API): rodar fora da tela. Devolve quantas ganharam. */
+    public static int completarDescricoes() {
+        int n = 0;
+        for (Roupa r : lista()) {
+            if (r.descricao != null && !r.descricao.startsWith("roupa em ")) continue;  // só pelas cores: tenta ver de novo
+            String d = null;
+            for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];
+            if (d == null) {
+                java.util.function.Function<File, String> f = descrever;
+                if (f == null) continue;
+                try { d = f.apply(new File(pasta(), r.arquivo)); } catch (RuntimeException | OutOfMemoryError e) { d = null; }
+            }
+            if (d == null || limpar(d).isEmpty() || limpar(d).equals(r.descricao)) continue;
+            if (setDescricao(r.nome, d)) n++;
+        }
+        return n;
     }
 
     /** Roupas guardadas antes da troca automática (sem a versão rosa): faz a que falta. Devolve quantas fez. Pesado:
@@ -127,7 +190,10 @@ public final class Roupas {
     static void avisar() { for (Runnable r : aoMudar) try { r.run(); } catch (RuntimeException e) { /* quem desenha cuida */ } }
 
     /** As roupas que vêm com o app (a arte do Jorge): nome, arquivo em assets/corpo (sem .webp). */
-    static final String[][] PADRAO = {{"Dia a dia", "dia_a_dia"}, {"Biquíni", "biquini"}, {"Pijama", "pijama"}};
+    static final String[][] PADRAO = {
+            {"Dia a dia", "dia_a_dia", "jaqueta preta de capuz aberta, camiseta branca, calça jeans com cinto preto, tênis brancos e o fone preto no pescoço"},
+            {"Biquíni", "biquini", "biquíni azul de amarrar com bordas brancas e chinelo azul"},
+            {"Pijama", "pijama", "pijama azul-claro de manga longa com estrelinhas amarelas e pantufas de gatinho"}};
 
     /** Na primeira vez, põe as roupas que vêm com o app (cabelo azul e rosa), com o dia a dia vestido se não havia
      *  nenhuma. Não volta a pôr as que ele apagou. lerAsset devolve os bytes de "corpo/NOME.webp" (null se não tem). */
@@ -147,7 +213,7 @@ public final class Roupas {
                 if (azul == null) continue;
                 String arq = "padrao_" + r[1] + ".webp";
                 if (!Armazem.gravar(new File(p, arq), azul)) continue;
-                JSONObject j = new JSONObject().put("nome", r[0]).put("arquivo", arq);
+                JSONObject j = new JSONObject().put("nome", r[0]).put("arquivo", arq).put("descricao", r[2]);
                 byte[] rosa = lerAsset.apply("corpo/" + r[1] + "_rosa.webp");
                 if (rosa != null && Armazem.gravar(new File(p, "padrao_" + r[1] + "_rosa.webp"), rosa)) j.put("rosa", "padrao_" + r[1] + "_rosa.webp");
                 a.put(j);
@@ -222,12 +288,16 @@ public final class Roupas {
         JSONArray a = o.optJSONArray("lista");
         if (a == null) a = new JSONArray();
         try {
-            JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq);
+            JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq).put("junto", roupaComCabelo());
             if (rosa != null) j.put("rosa", rosa);
             a.put(j); o.put("lista", a);
         } catch (JSONException e) { return null; }
         marcarEscolha(o, n);
         gravar(o);
+        if (descrever != null) {  // olha a imagem nova em segundo plano: ela passa a saber o que está vestindo
+            Thread t = new Thread(() -> { try { completarDescricoes(); } catch (RuntimeException e) { /* fica sem */ } }, "roupa-descricao");
+            t.setDaemon(true); t.start();
+        }
         return n;
     }
 
@@ -369,7 +439,9 @@ public final class Roupas {
     private static final java.util.regex.Pattern LISTA = java.util.regex.Pattern.compile(
             "\\b(quais|que|quantas) (roupas|roupinhas)\\b|\\bseu guarda roupa\\b");
     private static final java.util.regex.Pattern QUAL = java.util.regex.Pattern.compile(
-            "\\b(que|qual) roupa (voce|vc|ce) (ta|esta|tá) (usando|vestindo|vestida)\\b|\\b(voce|vc|ce) (ta|esta) de que roupa\\b");
+            "\\b(que|qual) roupa (voce|vc|ce) (ta|esta|tá) (usando|vestindo|vestida)\\b|\\b(voce|vc|ce) (ta|esta) de que roupa\\b"
+            + "|\\b(o que|oque) (voce|vc|ce) (ta|esta) (usando|vestindo)\\b|\\bcomo (voce|vc|ce) (ta|esta) vestida\\b"
+            + "|\\b(descreve|descreva|fala) (a )?sua roupa\\b|\\b(olha|ve|veja) (a )?sua (imagem|roupa|foto)\\b");
 
     /** "põe o pijama", "troca de roupa", "quais roupas você tem?". Devolve a resposta dela, ou null se não é esse pedido. */
     public static String atenderPedido(String texto) {
@@ -386,7 +458,9 @@ public final class Roupas {
         }
         if (QUAL.matcher(t).find()) {
             Roupa a = atual();
-            return a == null ? "Ainda não tenho roupas no app. Põe uma no cartão Rosto da Safira, em Adicionar roupa." : "Tô de " + a.nome + ".";
+            if (a == null) return "Ainda não tenho roupas no app. Põe uma no cartão Rosto da Safira, em Adicionar roupa.";
+            String d = descricaoAgora(a);
+            return d == null ? "Tô de " + a.nome + "." : "Tô de " + a.nome + ": " + d + ".";
         }
         if (!verbo) return null;
         Roupa r = citada(t, l);
@@ -417,8 +491,15 @@ public final class Roupas {
             List<String> ns = new ArrayList<>();
             for (Roupa r : l) ns.add(r.nome);
             Roupa a = atual();
-            return " Você também tem corpo inteiro na tela, com estas roupas: " + juntar(ns) + (a != null ? "; agora está de " + a.nome : "")
-                    + ". Ele troca pedindo, ou você troca quando quiser escrevendo [roupa:nome] (não é falado).";
+            String agora = "";
+            if (a != null) {
+                String d = descricaoAgora(a);
+                agora = " Agora, na imagem do seu corpo na tela dele, você está de " + a.nome + (d != null ? ": " + d : "")
+                        + ". É isso que você está vestindo de verdade; quando falar da sua roupa, fale disso (não da jaqueta do rosto"
+                        + " nem de outra roupa inventada).";
+            }
+            return " Você também tem corpo inteiro na tela, com estas roupas: " + juntar(ns) + "." + agora
+                    + " Ele troca pedindo, ou você troca quando quiser escrevendo [roupa:nome] (não é falado).";
         } catch (RuntimeException e) { return ""; }
     }
 

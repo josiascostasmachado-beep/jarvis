@@ -151,6 +151,28 @@ public class TesteRoupas {
         confere(Roupas.completarVariantes() == 0 && Roupas.completarVariantes() == 0, "sem cabelo colorido: tenta uma vez só");
         Roupas.preparar = null;
 
+        // o que ela está vestindo: descrição guardada, usada na resposta e no sistema; as do app já sabem
+        File p4 = Files.createTempDirectory("roupas4").toFile();
+        Roupas.pastaTeste = p4;
+        Roupas.instalarPadrao(c -> c.startsWith("corpo/") ? new byte[]{9} : null);
+        Roupas.vestir("Dia a dia");
+        String qual = Roupas.atenderPedido("o que você está vestindo?");
+        confere(qual != null && qual.contains("jaqueta preta") && qual.contains("jeans"), "diz a roupa de verdade: " + qual);
+        confere(Roupas.noSistema().contains("jaqueta preta de capuz") && Roupas.noSistema().contains("de verdade"), "o sistema diz o que ela veste");
+        Roupas.descrever = f -> "Estou usando: vestido vermelho de alcinha e sandália.";
+        Roupas.adicionar("Festa", new byte[]{1});
+        confere(Roupas.completarDescricoes() >= 0 && "vestido vermelho de alcinha e sandália".equals(Roupas.atual().descricao),
+                "imagem nova é olhada e a descrição fica limpa: " + Roupas.atual().descricao);
+        Roupas.descrever = null;
+        Roupas.setDescricao("Festa", "vestido preto");
+        confere("vestido preto".equals(Roupas.atual().descricao), "ele corrige a descrição");
+        {
+            Roupas.Roupa rr = new Roupas.Roupa("X", "x.png", "x_rosa.png", "biquíni azul e chinelo azul", true);
+            confere("biquíni azul e chinelo azul".equals(Roupas.descricaoAgora(rr)), "cabelo azul: descrição como está");
+        }
+        confere("azul".equals(CorCabelo.coresDaRoupa(fig, W, H)) || CorCabelo.coresDaRoupa(fig, W, H).startsWith("azul"),
+                "sem modelo que veja, as cores da roupa: " + CorCabelo.coresDaRoupa(fig, W, H));
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);

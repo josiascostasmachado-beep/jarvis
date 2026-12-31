@@ -73,9 +73,13 @@ public final class RostoSafira {
     /** Como ela aparece na tela (a ilustração do rosto: cabelo azul ou rosa, o resto igual). */
     static String ilustracao() {
         String cabelo = "rosa".equals(variante()) ? "cabelo longo rosa que fica mais forte nas pontas" : "cabelo longo azul-noite que clareia para azul nas pontas";
-        return "Seu rosto na tela do Josias (ilustração de anime): " + cabelo + ", olhos azuis, presilha de estrela dourada, "
-                + "fone preto no pescoço, jaqueta preta e camiseta branca. Dá para trocar o cabelo entre azul e rosa (ele pede ou "
-                + "você mesma decide, com [cabelo:rosa] ou [cabelo:azul]); o resto da aparência é fixo por enquanto. "
+        boolean corpo = false;
+        try { corpo = Roupas.temAlguma(); } catch (RuntimeException e) { /* sem roupas */ }
+        // com o corpo inteiro, a roupa é a da imagem do corpo (Roupas.noSistema), não a do recorte do rosto
+        return "Seu rosto na tela do Josias (ilustração de anime): " + cabelo + ", olhos azuis, presilha de estrela dourada"
+                + (corpo ? ". " : ", fone preto no pescoço, jaqueta preta e camiseta branca. ")
+                + "Dá para trocar o cabelo entre azul e rosa (ele pede ou "
+                + "você mesma decide, com [cabelo:rosa] ou [cabelo:azul]). "
                 + GESTOS;
     }
 
