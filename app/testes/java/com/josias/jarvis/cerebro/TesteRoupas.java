@@ -210,6 +210,33 @@ public class TesteRoupas {
         Roupas.instalarPadrao(c -> c.startsWith("corpo/") ? new byte[]{9} : null);
         confere(Roupas.lista().get(0).ruivo != null && Roupas.lista().size() == 1, "as do app ganham o ruivo sem voltar as apagadas");
 
+        // enquanto ela olha uma imagem nova (a API pode levar 90 s), a lista e a troca de roupa não esperam
+        {
+            File p7 = Files.createTempDirectory("roupas7").toFile();
+            Roupas.pastaTeste = p7;
+            Roupas.adicionar("Antiga", new byte[]{1});
+            java.util.concurrent.CountDownLatch solta = new java.util.concurrent.CountDownLatch(1), entrou = new java.util.concurrent.CountDownLatch(1);
+            Roupas.descrever = f -> { entrou.countDown(); try { solta.await(); } catch (InterruptedException e) { } return "vestido amarelo"; };
+            Roupas.preparar = (b, junto) -> { try { solta.await(); } catch (InterruptedException e) { } return new byte[][]{b, new byte[]{7}, new byte[]{8}}; };
+            Thread nova = new Thread(() -> Roupas.adicionar("Nova", new byte[]{1}));
+            nova.start();
+            Thread olhar = new Thread(() -> Roupas.completarDescricoes(true));
+            olhar.start();
+            entrou.await(5, java.util.concurrent.TimeUnit.SECONDS);  // ela está olhando a "Antiga" (a API demora)
+            Thread.sleep(300);
+            long t0 = System.nanoTime();
+            boolean vestiu = Roupas.vestir("Antiga");
+            int qtd = Roupas.lista().size();
+            String atual = Roupas.atual() == null ? null : Roupas.atual().nome;
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            confere(ms < 500 && vestiu && "Antiga".equals(atual) && qtd == 1, "lista e vestir não travam enquanto a imagem nova é preparada e olhada (" + ms + " ms)");
+            solta.countDown();
+            nova.join(5000); olhar.join(5000);
+            confere(Roupas.lista().size() == 2 && Roupas.lista().stream().anyMatch(x -> x.nome.equals("Nova") && x.ruivo != null),
+                    "depois a roupa nova entra com as cores");
+            Roupas.descrever = null; Roupas.preparar = null;
+        }
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);
