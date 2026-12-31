@@ -274,6 +274,7 @@ conferir_rosto() {
     tocar_texto 'Feliz'; sleep 0.8; "$ADB" exec-out screencap -p > "$OUT/rosto_4_feliz.png" || true
     if tem_na_tela 'Piscadinha'; then tocar_texto 'Piscadinha'; sleep 0.4; "$ADB" exec-out screencap -p > "$OUT/rosto_6_piscadinha.png" || true; fi
     if tem_na_tela 'Rosa'; then tocar_texto 'Rosa'; sleep 1.2; "$ADB" exec-out screencap -p > "$OUT/rosto_7_rosa.png" || true; fi
+    if tem_na_tela 'Ruivo'; then tocar_texto 'Ruivo'; sleep 1.2; "$ADB" exec-out screencap -p > "$OUT/rosto_7b_ruivo.png" || true; fi
     # o corpo inteiro no cartão (mais abaixo): rola até "Adicionar roupa"
     for _ in 1 2 3 4; do tem_na_tela 'Adicionar roupa' && break; "$ADB" shell input swipe 540 1700 540 900 300; sleep 1; done
     if tem_na_tela 'Adicionar roupa'; then "$ADB" shell input swipe 540 1200 540 1000 200; sleep 1.5; "$ADB" exec-out screencap -p > "$OUT/rosto_8_corpo_cartao.png" || true

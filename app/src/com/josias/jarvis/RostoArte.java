@@ -35,15 +35,15 @@ final class RostoArte {
     private static final float[][] BOCHECHA = {{206, 300}, {392, 300}};
 
     /** Variantes da arte: a pasta em assets de cada uma (mesmos quadros, cabelo de outra cor). */
-    static final String AZUL = "azul", ROSA = "rosa";
+    static final String AZUL = "azul", ROSA = "rosa", RUIVO = "ruivo";
     private static final java.util.HashMap<String, Bitmap[]> CACHE = new java.util.HashMap<>();
     private static final java.util.HashSet<String> FALHOU = new java.util.HashSet<>();
 
-    static String pasta(String variante) { return ROSA.equals(variante) ? "rosto_rosa/" : "rosto/"; }
+    static String pasta(String variante) { return ROSA.equals(variante) ? "rosto_rosa/" : RUIVO.equals(variante) ? "rosto_ruivo/" : "rosto/"; }
 
     /** Lê os quadros da variante uma vez (todos os desenhos usam os mesmos). null se faltou algum. */
     static synchronized Bitmap[] carregar(Context ctx, String variante) {
-        String v = ROSA.equals(variante) ? ROSA : AZUL;
+        String v = ROSA.equals(variante) ? ROSA : RUIVO.equals(variante) ? RUIVO : AZUL;
         Bitmap[] ja = CACHE.get(v);
         if (ja != null) return ja;
         if (FALHOU.contains(v) || ctx == null) return null;
