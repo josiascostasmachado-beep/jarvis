@@ -432,7 +432,7 @@ public class ConfiguracaoActivity extends Activity {
         c.addView(t, cheio(dp(16)));
         c.addView(texto("Aparece ao tocar na bolinha (a bolha grande) e no topo do chat. Cada roupa é uma imagem sua, com um nome "
                 + "para pedir por voz: \"põe o pijama\", \"troca de roupa\". Use PNG com fundo transparente; fundo liso (cinza ou "
-                + "branco) eu recorto sozinho. O cabelo de cada imagem nova vira azul e rosa aqui mesmo, para seguir a cor escolhida.", 12, SUAVE), cheio(dp(4)));
+                + "branco) eu recorto sozinho. O cabelo de cada imagem nova vira azul, rosa e ruivo aqui mesmo, para seguir a cor escolhida.", 12, SUAVE), cheio(dp(4)));
         previaCorpo = new CorpoView(this, 300);
         c.addView(previaCorpo, cheio(dp(8)));
         listaRoupas = new LinearLayout(this);
@@ -453,7 +453,7 @@ public class ConfiguracaoActivity extends Activity {
         noite.setOnCheckedChangeListener((b, sim) -> com.josias.jarvis.cerebro.Roupas.setPijamaANoite(sim));
         c.addView(noite, cheio(dp(8)));
         Switch junto = new Switch(this);
-        junto.setText("A roupa da mesma cor do cabelo acompanha a troca (biquíni azul fica rosa com o cabelo rosa). Vale para as próximas imagens");
+        junto.setText("A roupa da mesma cor do cabelo acompanha a troca (biquíni azul fica rosa com o cabelo rosa, vermelho com o ruivo). Vale para as próximas imagens");
         junto.setTextColor(TEXTO);
         junto.setTextSize(14);
         junto.setChecked(com.josias.jarvis.cerebro.Roupas.roupaComCabelo());
