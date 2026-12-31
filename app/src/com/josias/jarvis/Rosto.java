@@ -86,7 +86,7 @@ public final class Rosto {
 
     /** A mesma, numa das variantes ({@link RostoArte#AZUL} ou {@link RostoArte#ROSA}). Troca na hora se já desenhava outra. */
     public boolean usarArte(android.content.Context ctx, String variante) {
-        String v = RostoArte.ROSA.equals(variante) ? RostoArte.ROSA : RostoArte.AZUL;
+        String v = RostoArte.ROSA.equals(variante) ? RostoArte.ROSA : RostoArte.RUIVO.equals(variante) ? RostoArte.RUIVO : RostoArte.AZUL;
         if (arte != null && v.equals(varianteArte)) return true;
         android.graphics.Bitmap[] q = RostoArte.carregar(ctx, v);
         if (q == null && arte == null) q = RostoArte.carregar(ctx, RostoArte.AZUL);
