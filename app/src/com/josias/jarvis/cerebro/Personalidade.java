@@ -416,7 +416,8 @@ public final class Personalidade {
             if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("roupa")) { Roupas.escolhaDela(valor); return; }
             if (tipo.toLowerCase(java.util.Locale.ROOT).startsWith("cabel")) {
                 String v = Texto.semAcento(valor).toLowerCase(java.util.Locale.ROOT);
-                if (v.contains("rosa")) RostoSafira.setVariante("rosa"); else if (v.contains("azul")) RostoSafira.setVariante("azul");
+                String cor = RostoSafira.corPedida(v);
+                if (cor != null) RostoSafira.setVariante(cor);
                 return;
             }
             java.util.function.Consumer<String> g = aoGesto;

@@ -183,6 +183,33 @@ public class TesteRoupas {
                 "da resposta da visão sai a linha ROUPA");
         confere("moça de biquíni rosa".equals(CorAndroid.roupaDaVisao("TELA: x\n500,500 | imagem | moça de biquíni rosa")), "sem ROUPA, o item da imagem");
 
+        // o ruivo: terceira cor, igual às outras
+        int[] ruiva = CorCabelo.trocar(fig, W, H, "ruivo", true);
+        confere(CorCabelo.dif(CorCabelo.hsv(ruiva[20 * W + 8])[0], CorCabelo.RUIVO) < 0.05f && "ruivo".equals(CorCabelo.corDoCabelo(ruiva, W, H)),
+                "cabelo ruivo e reconhecido como ruivo");
+        confere(CorCabelo.dif(CorCabelo.hsv(CorCabelo.trocar(ruiva, W, H, "rosa", true)[20 * W + 8])[0], CorCabelo.ROSA) < 0.05f, "do ruivo vai para rosa");
+        confere(ruiva[10 * W + 16] == fig[10 * W + 16] && ruiva[70 * W + 20] == fig[70 * W + 20], "olho e jeans ficam no ruivo");
+        confere("ruivo".equals(RostoSafira.corPedida("muda seu cabelo para ruivo")) && "ruivo".equals(RostoSafira.corPedida("fica ruiva"))
+                && "rosa".equals(RostoSafira.corPedida("cabelo rosa")) && "azul".equals(RostoSafira.corPedida("volta pro azul")), "acha a cor pedida");
+        File p5 = Files.createTempDirectory("roupas5").toFile();
+        Roupas.pastaTeste = p5;
+        Roupas.preparar = (b, junto) -> new byte[][]{b, new byte[]{7}, new byte[]{8}};
+        Roupas.adicionar("Ruiva", new byte[]{1});
+        Roupas.Roupa rv = Roupas.lista().get(0);
+        confere(rv.ruivo != null && new File(p5, rv.ruivo).exists() && rv.rosa != null, "roupa nova vem com rosa e ruivo");
+        Roupas.preparar = (b, junto) -> new byte[][]{b, new byte[]{7}};
+        Roupas.adicionar("Velha", new byte[]{1});  // como as de antes: só azul e rosa
+        Roupas.preparar = (b, junto) -> new byte[][]{b, new byte[]{7}, new byte[]{8}};
+        confere(Roupas.completarVariantes() == 1 && Roupas.lista().stream().allMatch(x -> x.ruivo != null), "as de antes ganham o ruivo");
+        Roupas.preparar = null;
+        // as do app de antes do ruivo (padrao 1) ganham o ruivo dos assets
+        File p6 = Files.createTempDirectory("roupas6").toFile();
+        Roupas.pastaTeste = p6;
+        Files.write(new File(p6, "padrao_biquini.webp").toPath(), new byte[]{9});
+        Files.write(new File(p6, "roupas.json").toPath(), "{\"padrao\":1,\"lista\":[{\"nome\":\"Biquíni\",\"arquivo\":\"padrao_biquini.webp\"}]}".getBytes("UTF-8"));
+        Roupas.instalarPadrao(c -> c.startsWith("corpo/") ? new byte[]{9} : null);
+        confere(Roupas.lista().get(0).ruivo != null && Roupas.lista().size() == 1, "as do app ganham o ruivo sem voltar as apagadas");
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);

@@ -21,11 +21,14 @@ final class CorAndroid {
             b.getPixels(px, 0, w, 0, 0, w, h);
             String cor = CorCabelo.corDoCabelo(px, w, h);
             Log.i("Roupas", "imagem nova " + w + "x" + h + ": cabelo " + (cor == null ? "sem cor forte" : cor));
-            if (cor == null) return new byte[][]{imagem, null};
+            if (cor == null) return new byte[][]{imagem, null, null};
             boolean junto = roupaJunto == null || roupaJunto;
-            int[] azul = "azul".equals(cor) ? px : CorCabelo.trocar(px, w, h, "azul", junto);
-            int[] rosa = CorCabelo.trocar(px, w, h, "rosa", junto);
-            return new byte[][]{"azul".equals(cor) ? imagem : png(azul, w, h), png(rosa, w, h)};
+            byte[][] out = new byte[CorCabelo.CORES.length][];
+            for (int k = 0; k < CorCabelo.CORES.length; k++) {
+                String alvo = CorCabelo.CORES[k];
+                out[k] = alvo.equals(cor) ? imagem : png(CorCabelo.trocar(px, w, h, alvo, junto), w, h);
+            }
+            return out;
         } finally { b.recycle(); }
     }
 

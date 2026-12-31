@@ -78,7 +78,8 @@ public final class GeradorImagem {
 
     /** Como ela é, em tags do modelo de anime (o rosto da ilustração). */
     static String base(String cabelo) {
-        String c = "rosa".equals(cabelo) ? "long pink hair, darker pink tips" : "long navy blue hair, light blue tips";
+        String c = "rosa".equals(cabelo) ? "long pink hair, darker pink tips"
+                : "ruivo".equals(cabelo) ? "long copper red hair, lighter orange tips" : "long navy blue hair, light blue tips";
         return "masterpiece, best quality, 1girl, solo, adult woman, " + c + ", straight bangs, big blue eyes, "
                 + "star hairpin, black headphones around neck, 90s anime, cel shading";
     }
@@ -342,7 +343,7 @@ public final class GeradorImagem {
         boolean corpo = Imagens.montarBase(c, base, LARGURA, ALTURA_CORPO);
         int h = corpo ? ALTURA_CORPO : ALTURA_ROSTO;
         if (!corpo && !Imagens.montarBaseRosto(c, base, LARGURA, ALTURA_ROSTO)) return "não achei a imagem dela para começar";
-        List<String> args = argumentos(binario(c).getAbsolutePath(), pasta, prompt(RostoSafira.variante(), descricao), base, saida,
+        List<String> args = argumentos(binario(c).getAbsolutePath(), pasta, prompt("azul", descricao), base, saida,
                 LARGURA, h, Math.min(0.9f, FORCAS[forca(c)] + (corpo ? 0f : FORCA_SO_ROSTO_EXTRA)),
                 new java.util.Random().nextInt(Integer.MAX_VALUE), THREADS);
         File log = new File(Armazem.pasta("logs"), "gerador_imagem.log");
@@ -406,8 +407,9 @@ public final class GeradorImagem {
 
         /** A roupa atual, centralizada sobre cinza claro em w×h. false se não há roupa. */
         static boolean montarBase(Context c, File destino, int w, int h) throws IOException {
+            // sempre a de cabelo azul: a pose sai azul e o app faz a rosa e a ruiva (CorCabelo), que ficam melhores assim
             Roupas.Roupa r = Roupas.atual();
-            File f = Roupas.imagem(r);
+            File f = r == null || Roupas.pasta() == null ? null : new File(Roupas.pasta(), r.arquivo);
             if (f == null || !f.isFile()) return false;
             android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
             if (b == null) return false;
@@ -416,7 +418,7 @@ public final class GeradorImagem {
 
         /** O rosto da ilustração (azul ou rosa) em w×h. */
         static boolean montarBaseRosto(Context c, File destino, int w, int h) throws IOException {
-            String pasta = "rosa".equals(RostoSafira.variante()) ? "rosto_rosa" : "rosto";
+            String pasta = "rosto";  // a de cabelo azul (o app faz as outras cores depois)
             android.graphics.Bitmap b;
             try (InputStream in = c.getAssets().open(pasta + "/base.webp")) { b = android.graphics.BitmapFactory.decodeStream(in); }
             if (b == null) return false;

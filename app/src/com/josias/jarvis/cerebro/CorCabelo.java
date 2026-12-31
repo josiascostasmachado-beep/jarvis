@@ -12,7 +12,17 @@ public final class CorCabelo {
     private CorCabelo() { }
 
     /** Matiz (0..1) de cada cor do cabelo dela: azul-noite e rosa (as mesmas da ilustração do rosto). */
-    static final float AZUL = 0.61f, ROSA = 0.935f;
+    static final float AZUL = 0.61f, ROSA = 0.935f, RUIVO = 0.035f;
+
+    /** As cores do cabelo dela que o app sabe fazer (a primeira é a de partida das imagens). */
+    public static final String[] CORES = {"azul", "rosa", "ruivo"};
+
+    /** Matiz, multiplicador da saturação e brilho (v' = a + b·v) de cada cor, a partir do azul-noite. */
+    static float[] parametros(String cor) {
+        if ("rosa".equals(cor)) return new float[]{ROSA, 0.62f, 0.45f, 0.55f};
+        if ("ruivo".equals(cor)) return new float[]{RUIVO, 0.88f, 0.20f, 0.72f};
+        return new float[]{AZUL, 1f, 0f, 1f};
+    }
 
     static float[] hsv(int p) {
         float r = ((p >> 16) & 255) / 255f, g = ((p >> 8) & 255) / 255f, b = (p & 255) / 255f;
@@ -121,7 +131,8 @@ public final class CorCabelo {
 
     static String nomeDaMatiz(float m) {
         if (dif(m, AZUL) < 0.07f) return "azul";
-        if (dif(m, ROSA) < 0.07f) return "rosa";
+        if (dif(m, ROSA) < 0.05f) return "rosa";
+        if (dif(m, RUIVO) < 0.05f) return "ruivo";
         return "outra";
     }
 
@@ -141,9 +152,7 @@ public final class CorCabelo {
         if (a == null) return out;
         String de = nomeDaMatiz(a.matiz);
         if (de.equals(alvo)) return out;
-        float matizAlvo = "rosa".equals(alvo) ? ROSA : AZUL;
-        // o rosa da Safira é mais claro e menos saturado que o azul-noite: muda o brilho junto
-        boolean paraRosa = "rosa".equals(alvo), doRosa = "rosa".equals(de);
+        float[] pd = parametros("outra".equals(de) ? "azul" : de), pa = parametros(alvo);
         for (int i = 0; i < px.length; i++) {
             int p = px[i];
             int alfa = p >>> 24;
@@ -151,13 +160,13 @@ public final class CorCabelo {
             float[] c = hsv(p);
             boolean troca = a.cabelo[i] || (roupaJunto && i / w > a.pescoco && roupaDaCor(c, a.matiz));
             if (!troca) continue;
-            float s = c[1], v = c[2];
-            if (paraRosa && !doRosa) { s *= 0.62f; v = 0.45f + 0.55f * v; }
-            else if (doRosa && !paraRosa) { s = Math.min(1f, s / 0.62f); v = Math.max(0.05f, (v - 0.45f) / 0.55f); }
-            // matiz: desloca pela diferença (mantém o degradê do cabelo)
+            // volta ao azul-noite (desfaz a saturação e o brilho da cor de origem) e aplica os da cor pedida
+            float s = Math.min(1f, c[1] / pd[1]) * pa[1];
+            float v = pa[2] + pa[3] * Math.max(0f, Math.min(1f, (c[2] - pd[2]) / pd[3]));
+            // matiz: desloca pela diferença (mantém o degradê do cabelo); no ruivo o degradê fica mais curto
             float d = c[0] - a.matiz;
             if (d > 0.5f) d -= 1; else if (d < -0.5f) d += 1;
-            float h2 = matizAlvo + d;
+            float h2 = pa[0] + d * ("ruivo".equals(alvo) ? 0.5f : 1f);
             out[i] = rgb(alfa, h2, s, v);
         }
         return out;

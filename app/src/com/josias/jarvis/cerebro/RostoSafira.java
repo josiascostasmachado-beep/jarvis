@@ -72,14 +72,17 @@ public final class RostoSafira {
 
     /** Como ela aparece na tela (a ilustração do rosto: cabelo azul ou rosa, o resto igual). */
     static String ilustracao() {
-        String cabelo = "rosa".equals(variante()) ? "cabelo longo rosa que fica mais forte nas pontas" : "cabelo longo azul-noite que clareia para azul nas pontas";
+        String v = variante();
+        String cabelo = "rosa".equals(v) ? "cabelo longo rosa que fica mais forte nas pontas"
+                : "ruivo".equals(v) ? "cabelo longo ruivo acobreado que clareia nas pontas"
+                : "cabelo longo azul-noite que clareia para azul nas pontas";
         boolean corpo = false;
         try { corpo = Roupas.temAlguma(); } catch (RuntimeException e) { /* sem roupas */ }
         // com o corpo inteiro, a roupa é a da imagem do corpo (Roupas.noSistema), não a do recorte do rosto
         return "Seu rosto na tela do Josias (ilustração de anime): " + cabelo + ", olhos azuis, presilha de estrela dourada"
                 + (corpo ? ". " : ", fone preto no pescoço, jaqueta preta e camiseta branca. ")
-                + "Dá para trocar o cabelo entre azul e rosa (ele pede ou "
-                + "você mesma decide, com [cabelo:rosa] ou [cabelo:azul]). "
+                + "Dá para trocar o cabelo entre azul, rosa e ruivo (ele pede ou "
+                + "você mesma decide, com [cabelo:azul], [cabelo:rosa] ou [cabelo:ruivo]). "
                 + GESTOS;
     }
 
@@ -90,17 +93,28 @@ public final class RostoSafira {
             + "nem repetir o mesmo. Escreva sempre assim, com colchetes; nunca descreva a ação na fala (*ri*, (risos), emoji): "
             + "o gesto aparece no seu rosto, não na sua voz.";
 
-    /** Cabelo da ilustração: "azul" (padrão) ou "rosa". */
+    /** Cabelo da ilustração: "azul" (padrão), "rosa" ou "ruivo". */
     public static String variante() {
         SharedPreferences p = prefs();
         String v = p == null ? "azul" : p.getString("cabelo", "azul");
-        return "rosa".equals(v) ? "rosa" : "azul";
+        return normalizar(v);
+    }
+
+    static String normalizar(String v) { return "rosa".equals(v) || "ruivo".equals(v) ? v : "azul"; }
+
+    /** A cor pedida num texto ("ruiva", "vermelho", "rosa"...), ou null. */
+    public static String corPedida(String texto) {
+        String t = " " + Texto.normalizar(texto) + " ";
+        if (t.contains("ruiv") || t.contains("vermelh") || t.contains("acobread") || t.contains("laranja") || t.contains(" ruiva")) return "ruivo";
+        if (t.contains("rosa") || t.contains("pink")) return "rosa";
+        if (t.contains("azul")) return "azul";
+        return null;
     }
 
     public static void setVariante(String v) {
         SharedPreferences p = prefs();
         if (p == null) return;
-        p.edit().putString("cabelo", "rosa".equals(v) ? "rosa" : "azul").apply();
+        p.edit().putString("cabelo", normalizar(v)).apply();
         avisar();
         Roupas.avisar();  // o corpo inteiro também troca a cor do cabelo
     }
@@ -155,8 +169,10 @@ public final class RostoSafira {
         if (usaIlustracao) {  // o rosto é a ilustração: só a cor do cabelo muda; o resto ela responde na conversa normal
             String t = Texto.normalizar(texto);
             boolean cabelo = t.contains("cabel");
-            if (cabelo && t.contains("rosa")) { setVariante("rosa"); return ligado() ? "Pronto, cabelo rosa! Ficou fofo, né?" : "Pronto, cabelo rosa. Liga o cartão Rosto da Safira para me ver."; }
-            if (cabelo && t.contains("azul")) { setVariante("azul"); return ligado() ? "Voltei pro azul. Combina comigo." : "Pronto, cabelo azul. Liga o cartão Rosto da Safira para me ver."; }
+            String cor = cabelo ? corPedida(t) : null;
+            if ("ruivo".equals(cor)) { setVariante("ruivo"); return ligado() ? "Pronto, ruiva! Gostou do acobreado?" : "Pronto, cabelo ruivo. Liga o cartão Rosto da Safira para me ver."; }
+            if ("rosa".equals(cor)) { setVariante("rosa"); return ligado() ? "Pronto, cabelo rosa! Ficou fofo, né?" : "Pronto, cabelo rosa. Liga o cartão Rosto da Safira para me ver."; }
+            if ("azul".equals(cor)) { setVariante("azul"); return ligado() ? "Voltei pro azul. Combina comigo." : "Pronto, cabelo azul. Liga o cartão Rosto da Safira para me ver."; }
             return null;
         }
         Resposta r = perguntar(texto);

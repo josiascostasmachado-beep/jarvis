@@ -24,8 +24,10 @@ public final class Roupas {
     private Roupas() { }
 
     public static final class Roupa {
-        /** arquivo: a imagem de cabelo azul; rosa: a de cabelo rosa (só nas roupas que vêm com o app; pode faltar). */
+        /** arquivo: a imagem de cabelo azul; rosa: a de cabelo rosa (pode faltar). */
         public final String nome; public final String arquivo; public final String rosa;
+        /** A imagem de cabelo ruivo (pode faltar). */
+        public final String ruivo;
         /** O que ela está vestindo nessa imagem (visto na própria imagem, ou o padrão das roupas do app); pode faltar. */
         public final String descricao;
         /** A roupa da cor do cabelo acompanhou a troca na versão rosa? */
@@ -34,9 +36,13 @@ public final class Roupas {
         public final boolean manual;
         Roupa(String n, String a, String r) { this(n, a, r, null, false, false); }
         Roupa(String n, String a, String r, String d, boolean j) { this(n, a, r, d, j, false); }
-        Roupa(String n, String a, String r, String d, boolean j, boolean m) {
-            nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; descricao = d == null || d.trim().isEmpty() ? null : d.trim(); junto = j; manual = m;
+        Roupa(String n, String a, String r, String d, boolean j, boolean m) { this(n, a, r, null, d, j, m); }
+        Roupa(String n, String a, String r, String ru, String d, boolean j, boolean m) {
+            nome = n; arquivo = a; rosa = r == null || r.isEmpty() ? null : r; ruivo = ru == null || ru.isEmpty() ? null : ru;
+            descricao = d == null || d.trim().isEmpty() ? null : d.trim(); junto = j; manual = m;
         }
+        /** O arquivo da cor pedida (null se a roupa não tem essa cor). */
+        String daCor(String cor) { return "rosa".equals(cor) ? rosa : "ruivo".equals(cor) ? ruivo : arquivo; }
         public boolean deNoite() { return ehDeNoite(nome); }
     }
 
@@ -84,7 +90,7 @@ public final class Roupas {
             if (r == null) continue;
             String n = r.optString("nome", ""), arq = r.optString("arquivo", "");
             if (!n.isEmpty() && !arq.isEmpty() && new File(pasta(), arq).exists())
-                l.add(new Roupa(n, arq, r.optString("rosa", ""), r.optString("descricao", ""), r.optBoolean("junto", false), r.optBoolean("manual", false)));
+                l.add(new Roupa(n, arq, r.optString("rosa", ""), r.optString("ruivo", ""), r.optString("descricao", ""), r.optBoolean("junto", false), r.optBoolean("manual", false)));
         }
         return l;
     }
@@ -95,8 +101,9 @@ public final class Roupas {
     public static File imagem(Roupa r) {
         File p = pasta();
         if (r == null || p == null) return null;
-        if (r.rosa != null && "rosa".equals(RostoSafira.variante())) {
-            File f = new File(p, r.rosa);
+        String outra = r.daCor(RostoSafira.variante());
+        if (outra != null && !outra.equals(r.arquivo)) {
+            File f = new File(p, outra);
             if (f.exists()) return f;
         }
         return new File(p, r.arquivo);
@@ -113,8 +120,11 @@ public final class Roupas {
         String d = r.descricao;
         if (d == null) for (String[] p : PADRAO) if (r.arquivo.startsWith("padrao_" + p[1] + ".")) d = p[2];  // sem esperar a abertura
         if (d == null) return null;
-        if (r.junto && r.rosa != null && "rosa".equals(RostoSafira.variante()))
-            d = d.replace("azul-claro", "rosa-claro").replace("azul-claros", "rosa-claros").replaceAll("\\bazul\\b", "rosa").replaceAll("\\bazuis\\b", "rosa");
+        String cor = RostoSafira.variante();
+        if (r.junto && !"azul".equals(cor) && r.daCor(cor) != null) {
+            String nova = "rosa".equals(cor) ? "rosa" : "vermelho";
+            d = d.replace("azul-claro", nova + "-claro").replaceAll("\\bazul\\b", nova).replaceAll("\\bazuis\\b", "rosa".equals(cor) ? "rosa" : "vermelhos");
+        }
         return d;
     }
 
@@ -183,19 +193,25 @@ public final class Roupas {
         try {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject r = a.getJSONObject(i);
-                if (!r.optString("rosa", "").isEmpty() || r.optBoolean("semRosa", false)) continue;
+                boolean temRosa = !r.optString("rosa", "").isEmpty(), temRuivo = !r.optString("ruivo", "").isEmpty();
+                if ((temRosa && temRuivo) || r.optBoolean("semRosa", false)) continue;
                 String arq = r.optString("arquivo", "");
+                if (arq.startsWith("padrao_")) continue;  // as do app vêm prontas dos assets (instalarPadrao)
                 File f = new File(pasta(), arq);
                 if (arq.isEmpty() || arq.contains("/") || !f.isFile()) continue;
                 byte[] png;
                 try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { png = Armazem.lerTudo(in); }
-                byte[][] v = versoes(png, junto);
-                if (v[1] == null) { r.put("semRosa", true); mudou = true; continue; }  // sem cabelo colorido: fica uma só
-                String base = arq.replaceFirst("\\.[a-z]+$", "");
-                String azul = base + "_azul.png", rosa = base + "_rosa.png";
-                if (!Armazem.gravar(new File(pasta(), azul), v[0]) || !Armazem.gravar(new File(pasta(), rosa), v[1])) continue;
-                f.delete();
-                r.put("arquivo", azul).put("rosa", rosa);
+                byte[][] v = versoes(png, r.has("junto") ? r.optBoolean("junto") : junto);
+                if (v[1] == null && v[2] == null) { r.put("semRosa", true); mudou = true; continue; }  // sem cabelo colorido: fica uma só
+                String base = arq.replaceFirst("\\.[a-z]+$", "").replaceFirst("_azul$", "");
+                boolean fez = false;
+                if (!temRosa && v[1] != null && Armazem.gravar(new File(pasta(), base + "_rosa.png"), v[1])) { r.put("rosa", base + "_rosa.png"); fez = true; }
+                if (!temRuivo && v[2] != null && Armazem.gravar(new File(pasta(), base + "_ruivo.png"), v[2])) { r.put("ruivo", base + "_ruivo.png"); fez = true; }
+                if (!fez) { r.put("semRosa", true); mudou = true; continue; }  // não dá para fazer as que faltam: não tenta de novo
+                if (!temRosa && !temRuivo && !arq.equals(base + "_azul.png") && Armazem.gravar(new File(pasta(), base + "_azul.png"), v[0])) {
+                    f.delete();  // a imagem que entrou (podia ser de outra cor) vira a azul
+                    r.put("arquivo", base + "_azul.png");
+                }
                 n++;
             }
         } catch (JSONException | java.io.IOException e) { /* fica como está */ }
@@ -218,7 +234,24 @@ public final class Roupas {
         File p = pasta();
         if (p == null) return 0;
         JSONObject o = ler();
-        if (o.optInt("padrao", 0) >= 1) return 0;
+        int versao = o.optInt("padrao", 0);
+        if (versao >= 2) return 0;
+        if (versao == 1) {  // já instaladas antes do ruivo: só põe a versão ruiva das que ainda estão lá
+            JSONArray a = o.optJSONArray("lista");
+            try {
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    JSONObject j = a.getJSONObject(i);
+                    String arq = j.optString("arquivo", "");
+                    if (!arq.startsWith("padrao_") || !j.optString("ruivo", "").isEmpty()) continue;
+                    String chave = arq.replaceFirst("^padrao_", "").replaceFirst("\\.webp$", "");
+                    byte[] ruivo = lerAsset.apply("corpo/" + chave + "_ruivo.webp");
+                    if (ruivo != null && Armazem.gravar(new File(p, "padrao_" + chave + "_ruivo.webp"), ruivo)) j.put("ruivo", "padrao_" + chave + "_ruivo.webp");
+                }
+                o.put("padrao", 2);
+            } catch (JSONException e) { return 0; }
+            gravar(o);
+            return 0;
+        }
         boolean vazia = lista().isEmpty();
         JSONArray a = o.optJSONArray("lista");
         if (a == null) a = new JSONArray();
@@ -233,11 +266,13 @@ public final class Roupas {
                 JSONObject j = new JSONObject().put("nome", r[0]).put("arquivo", arq).put("descricao", r[2]);
                 byte[] rosa = lerAsset.apply("corpo/" + r[1] + "_rosa.webp");
                 if (rosa != null && Armazem.gravar(new File(p, "padrao_" + r[1] + "_rosa.webp"), rosa)) j.put("rosa", "padrao_" + r[1] + "_rosa.webp");
+                byte[] ruivo = lerAsset.apply("corpo/" + r[1] + "_ruivo.webp");
+                if (ruivo != null && Armazem.gravar(new File(p, "padrao_" + r[1] + "_ruivo.webp"), ruivo)) j.put("ruivo", "padrao_" + r[1] + "_ruivo.webp");
                 a.put(j);
                 n++;
             }
             o.put("lista", a);
-            o.put("padrao", 1);
+            o.put("padrao", 2);
             if (vazia && n > 0) { o.put("atual", PADRAO[0][0]); o.put("diurna", PADRAO[0][0]); }
         } catch (JSONException e) { return 0; }
         gravar(o);
@@ -281,13 +316,13 @@ public final class Roupas {
         gravar(o);
     }
 
-    /** As duas versões da imagem (azul e rosa), pelo {@link #preparar}; sem ele, a imagem como veio e nenhuma rosa. */
+    /** As versões da imagem {azul, rosa, ruivo}, pelo {@link #preparar}; sem ele, a imagem como veio e nenhuma outra. */
     static byte[][] versoes(byte[] png, boolean roupaJunto) {
         java.util.function.BiFunction<byte[], Boolean, byte[][]> f = preparar;
         byte[][] v = null;
         if (f != null) try { v = f.apply(png, roupaJunto); } catch (RuntimeException | OutOfMemoryError e) { v = null; }
-        if (v == null || v.length < 2) return new byte[][]{png, null};
-        return new byte[][]{v[0] != null ? v[0] : png, v[1]};
+        if (v == null || v.length < 2) return new byte[][]{png, null, null};
+        return new byte[][]{v[0] != null ? v[0] : png, v[1], v.length > 2 ? v[2] : null};
     }
 
     /** Guarda a imagem (PNG já pronto, com fundo transparente) com esse nome e já veste. Faz sozinha as versões de cabelo
@@ -302,8 +337,9 @@ public final class Roupas {
         for (int k = 2; new File(pasta(), arq).exists(); k++) arq = "r" + System.currentTimeMillis() + "_" + k + ".png";
         byte[][] v = versoes(png, roupaComCabelo());
         if (!Armazem.gravar(new File(pasta(), arq), v[0])) return null;
-        String rosa = arq.replace(".png", "_rosa.png");
+        String rosa = arq.replace(".png", "_rosa.png"), ruivo = arq.replace(".png", "_ruivo.png");
         if (v[1] == null || !Armazem.gravar(new File(pasta(), rosa), v[1])) rosa = null;
+        if (v[2] == null || !Armazem.gravar(new File(pasta(), ruivo), v[2])) ruivo = null;
         JSONObject o = ler();
         JSONArray a = o.optJSONArray("lista");
         if (a == null) a = new JSONArray();
@@ -311,6 +347,7 @@ public final class Roupas {
             JSONObject j = new JSONObject().put("nome", n).put("arquivo", arq).put("junto", roupaComCabelo());
             if (descricao != null && !limpar(descricao).isEmpty()) j.put("descricao", limpar(descricao)).put("manual", true);
             if (rosa != null) j.put("rosa", rosa);
+            if (ruivo != null) j.put("ruivo", ruivo);
             a.put(j); o.put("lista", a);
         } catch (JSONException e) { return null; }
         marcarEscolha(o, n);
@@ -353,7 +390,7 @@ public final class Roupas {
             if (r == null) continue;
             if (!achou && nome.equals(r.optString("nome"))) {
                 achou = true;
-                for (String campo : new String[]{"arquivo", "rosa"}) {
+                for (String campo : new String[]{"arquivo", "rosa", "ruivo"}) {
                     String nomeArq = r.optString(campo, "");
                     if (nomeArq.isEmpty() || nomeArq.contains("/") || nomeArq.contains("..")) continue;
                     new File(pasta(), nomeArq).delete();
@@ -533,7 +570,7 @@ public final class Roupas {
             Roupa a = atual();
             if (a == null) return "";
             String d = descricaoAgora(a);
-            String cabelo = "rosa".equals(RostoSafira.variante()) ? "rosa" : "azul";
+            String cabelo = RostoSafira.variante();
             return "(Nota do app, fato de agora: você está vestindo \"" + a.nome + "\"" + (d != null ? " (" + d + ")" : "")
                     + ", com o cabelo " + cabelo + ". Você sabe e vê a sua roupa; se ele perguntar, responda pelo seu gosto,"
                     + " sem dizer que não consegue ver ou identificar. Se antes você disse que não sabia, agora sabe.)";

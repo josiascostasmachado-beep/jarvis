@@ -381,16 +381,22 @@ public class ConfiguracaoActivity extends Activity {
         c.addView(hg, cheio(dp(4)));
 
         // cor do cabelo
-        c.addView(texto("Cabelo (ela também troca sozinha, ou diga \"muda seu cabelo para rosa\")", 12, SUAVE), cheio(dp(10)));
+        c.addView(texto("Cabelo (ela também troca sozinha, ou diga \"muda seu cabelo para ruivo\")", 12, SUAVE), cheio(dp(10)));
         LinearLayout cores = new LinearLayout(this);
-        Button azul = botao("Azul", !"rosa".equals(com.josias.jarvis.cerebro.RostoSafira.variante()));
-        Button rosa = botao("Rosa", "rosa".equals(com.josias.jarvis.cerebro.RostoSafira.variante()));
-        azul.setOnClickListener(v -> { com.josias.jarvis.cerebro.RostoSafira.setVariante("azul"); previaRosto.setVariante("azul"); estiloBotao(azul, true); estiloBotao(rosa, false); });
-        rosa.setOnClickListener(v -> { com.josias.jarvis.cerebro.RostoSafira.setVariante("rosa"); previaRosto.setVariante("rosa"); estiloBotao(rosa, true); estiloBotao(azul, false); });
-        LinearLayout.LayoutParams lpc = new LinearLayout.LayoutParams(-2, -2);
-        lpc.rightMargin = dp(6);
-        cores.addView(azul, lpc);
-        cores.addView(rosa, new LinearLayout.LayoutParams(-2, -2));
+        String[][] opcoesCabelo = {{"Azul", "azul"}, {"Rosa", "rosa"}, {"Ruivo", "ruivo"}};
+        java.util.List<Button> botoesCabelo = new java.util.ArrayList<>();
+        for (String[] oc : opcoesCabelo) {
+            Button b = botao(oc[0], oc[1].equals(com.josias.jarvis.cerebro.RostoSafira.variante()));
+            b.setOnClickListener(v -> {
+                com.josias.jarvis.cerebro.RostoSafira.setVariante(oc[1]);
+                previaRosto.setVariante(oc[1]);
+                for (Button o : botoesCabelo) estiloBotao(o, o == v);
+            });
+            botoesCabelo.add(b);
+            LinearLayout.LayoutParams lpc = new LinearLayout.LayoutParams(-2, -2);
+            lpc.rightMargin = dp(6);
+            cores.addView(b, lpc);
+        }
         c.addView(cores, cheio(dp(4)));
 
         montarCorpo(c);
