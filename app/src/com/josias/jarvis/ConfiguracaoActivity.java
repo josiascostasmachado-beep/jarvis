@@ -2123,6 +2123,53 @@ public class ConfiguracaoActivity extends Activity {
             }
         };
         barraAf.postDelayed(olharSente, 2000);
+        // os números à mão: só ele mexe aqui; depois ela continua mudando sozinha a partir deles
+        int tipoNum = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
+        LinearLayout numeros = new LinearLayout(this);
+        LinearLayout colA = new LinearLayout(this), colI = new LinearLayout(this);
+        colA.setOrientation(LinearLayout.VERTICAL);
+        colI.setOrientation(LinearLayout.VERTICAL);
+        EditText campoAfeto = campo(colA, "Afeto (-500 a 500)", tipoNum);
+        EditText campoIntimidade = campo(colI, "Intimidade (-300 a 1000)", tipoNum);
+        LinearLayout.LayoutParams metadeN = new LinearLayout.LayoutParams(0, -2, 1);
+        metadeN.rightMargin = dp(8);
+        numeros.addView(colA, metadeN);
+        numeros.addView(colI, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(numeros, cheio(0));
+        Runnable preencherNumeros = () -> {
+            campoAfeto.setText(String.valueOf(com.josias.jarvis.cerebro.Personalidade.afeto()));
+            campoIntimidade.setText(String.valueOf(com.josias.jarvis.cerebro.Personalidade.intimidade()));
+        };
+        preencherNumeros.run();
+        TextView resultadoN = texto("", 13, SUAVE);
+        LinearLayout linhaN = new LinearLayout(this);
+        Button salvarN = botao("Salvar números", true);
+        salvarN.setOnClickListener(v -> {
+            int novoA, novoI;
+            try {
+                novoA = Integer.parseInt(campoAfeto.getText().toString().trim());
+                novoI = Integer.parseInt(campoIntimidade.getText().toString().trim());
+            } catch (NumberFormatException e) {
+                resultadoN.setText("Escreva só números inteiros, como -120 ou 300.");
+                resultadoN.setTextColor(VERMELHO);
+                return;
+            }
+            int[] ficou = com.josias.jarvis.cerebro.Personalidade.ajustar(novoA, novoI);
+            boolean cortou = ficou[0] != novoA || ficou[1] != novoI;
+            preencherNumeros.run();
+            mostrarSente.run();
+            resultadoN.setText((cortou ? "Ajustado para o limite: " : "Salvo: ") + "afeto " + ficou[0] + ", intimidade " + ficou[1]
+                    + ". Daqui ela continua mudando sozinha.");
+            resultadoN.setTextColor(VERDE);
+        });
+        Button voltarN = botao("Mostrar os atuais", false);
+        voltarN.setOnClickListener(v -> { preencherNumeros.run(); resultadoN.setText(""); });
+        LinearLayout.LayoutParams metadeB = new LinearLayout.LayoutParams(0, -2, 1);
+        metadeB.rightMargin = dp(8);
+        linhaN.addView(salvarN, metadeB);
+        linhaN.addView(voltarN, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(linhaN, cheio(dp(8)));
+        c.addView(resultadoN, cheio(dp(4)));
         EditText campoP = campo(c, "Texto da personalidade", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         campoP.setSingleLine(false);
         campoP.setMinLines(6);

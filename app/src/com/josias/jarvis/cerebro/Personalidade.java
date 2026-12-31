@@ -545,6 +545,22 @@ public final class Personalidade {
         return l;
     }
 
+    /** O Jorge acerta os números à mão (cartão Personalidade); dali em diante tudo anda sozinho como sempre, a partir deles.
+     *  Fica dentro dos limites; a conta do dia (tetos) não muda. Devolve {afeto, intimidade} como ficaram. */
+    public static synchronized int[] ajustar(int afeto, int intimidade) {
+        int[] v = limitar(afeto, intimidade);
+        if (Armazem.contexto() == null) return v;
+        Laco l = laco();
+        l.afeto = v[0];
+        l.intimidade = v[1];
+        guardar(l);
+        return v;
+    }
+
+    static int[] limitar(int afeto, int intimidade) {
+        return new int[]{Math.max(MIN, Math.min(MAX, afeto)), Math.max(MIN_I, Math.min(MAX_I, intimidade))};
+    }
+
     /** Começa do zero: ela esquece o que sentia e o que sabia dele (as lembranças também). */
     public static void zerarAfeto() {
         if (Armazem.contexto() == null) return;

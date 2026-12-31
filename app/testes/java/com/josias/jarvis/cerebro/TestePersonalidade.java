@@ -198,6 +198,11 @@ public class TestePersonalidade {
         Personalidade.Laco rapido = new Personalidade.Laco();
         Personalidade.viver(rapido, 0, "você é incrível, obrigado por hoje", 1, false, false);
         confere(rapido.afeto == 4, "marca +1 vale 4: " + rapido.afeto);
+        // números à mão (cartão Personalidade): ficam dentro dos limites
+        int[] dentro = Personalidade.limitar(120, 300);
+        confere(dentro[0] == 120 && dentro[1] == 300, "número à mão dentro do limite fica");
+        int[] fora = Personalidade.limitar(9999, -9999);
+        confere(fora[0] == Personalidade.MAX && fora[1] == Personalidade.MIN_I, "número à mão fora do limite vai para o limite");
         // a tela mostra a última reação dela e quando
         confere(Personalidade.resumoMarca(0, 0, 0, 1000).equals("ainda sem reação dela"), "sem reação ainda");
         confere(Personalidade.resumoMarca(1000, 2, 0, 1000 + 5 * 60000).equals("última reação dela: +2, há 5 min"),
