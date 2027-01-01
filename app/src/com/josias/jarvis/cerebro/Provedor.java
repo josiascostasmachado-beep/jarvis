@@ -241,6 +241,38 @@ public final class Provedor {
     /** A falha veio com o texto já entregue pela metade? */
     public static boolean ehParcial(String falha) { return falha != null && falha.startsWith(PARCIAL); }
 
+    /** Começo da falha quando o próprio provedor barrou a resposta pelo filtro de conteúdo dele (o app não tem filtro). */
+    static final String FILTRO = "filtro de conteúdo do provedor";
+
+    /** O provedor barrou (inteira ou no meio)? */
+    public static boolean ehFiltro(String falha) { return falha != null && falha.contains(FILTRO); }
+
+    /** Sinais de filtro do provedor num pedaço ou numa resposta inteira: "refusal" e finish_reason "content_filter"
+     *  (OpenAI/Azure e compatíveis), stop_reason "refusal" (Anthropic), blockReason e finishReason de segurança (Gemini). */
+    static void anotarFiltro(JSONObject o, StringBuilder recusa, String[] filtro) {
+        JSONArray cs = o.optJSONArray("choices");
+        if (cs != null && cs.length() > 0 && cs.optJSONObject(0) != null) {
+            JSONObject c0 = cs.optJSONObject(0);
+            String fr = c0.optString("finish_reason", "");
+            if (fr.equalsIgnoreCase("content_filter") || fr.equalsIgnoreCase("safety")) filtro[0] = "finish_reason " + fr;
+            for (String k : new String[]{"delta", "message"}) {
+                JSONObject d = c0.optJSONObject(k);
+                Object r = d == null ? null : d.opt("refusal");
+                if (r instanceof String && !((String) r).isEmpty()) recusa.append((String) r);
+            }
+        }
+        JSONObject d = o.optJSONObject("delta");  // Anthropic: message_delta
+        String sr = d != null ? d.optString("stop_reason", "") : o.optString("stop_reason", "");
+        if ("refusal".equalsIgnoreCase(sr)) filtro[0] = "stop_reason refusal";
+        JSONObject pf = o.optJSONObject("promptFeedback");  // Gemini
+        if (pf != null && !pf.optString("blockReason", "").isEmpty()) filtro[0] = "blockReason " + pf.optString("blockReason");
+        JSONArray cands = o.optJSONArray("candidates");
+        if (cands != null && cands.length() > 0 && cands.optJSONObject(0) != null) {
+            String f = cands.optJSONObject(0).optString("finishReason", "");
+            if (f.matches("(?i)SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII|RECITATION")) filtro[0] = "finishReason " + f;
+        }
+    }
+
     /** Conversa com o provedor, entregando o texto aos pedaços. Devolve null se deu certo, ou a mensagem de erro
      *  (começando por {@link #PARCIAL} se parte do texto já tinha sido entregue). */
     public String conversar(List<JSONObject> mensagens, int maxTokens, double temperatura, Conversa.Pedacos saida) {
@@ -344,6 +376,8 @@ public final class Provedor {
                     : tipo.contains("event-stream") ? "a API respondeu em streaming (SSE)"
                     : "pedi streaming, a API respondeu tudo junto (" + Texto.cortar(tipo, 40) + ")";
             StringBuilder bruto = new StringBuilder();
+            StringBuilder recusa = new StringBuilder();  // texto de "refusal" (OpenAI): a recusa vem do provedor, não do app
+            String[] filtro = {null};
             try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String linha; (linha = r.readLine()) != null; ) {
                     if (bruto.length() < CORPO_MAX) bruto.append(linha).append('\n');
@@ -351,8 +385,10 @@ public final class Provedor {
                     if (t.startsWith("data:")) t = t.substring(5).trim();
                     if (t.isEmpty() || t.equals("[DONE]") || !t.startsWith("{")) continue;
                     try {
-                        String p = textoDe(new JSONObject(t));
+                        JSONObject o = new JSONObject(t);
+                        String p = textoDe(o);
                         if (p != null && !p.isEmpty()) marca.pedaco(p);
+                        anotarFiltro(o, recusa, filtro);
                     } catch (ErroDoProvedor e) { throw e;
                     } catch (JSONException e) { /* linha que não é JSON inteiro (JSON quebrado em várias linhas) */ }
                 }
@@ -360,12 +396,21 @@ public final class Provedor {
             if (!entregou[0]) {
                 String tudo = bruto.toString().trim();
                 if (tudo.startsWith("{")) {
-                    try { String p = textoDe(new JSONObject(tudo)); if (p != null && !p.isEmpty()) marca.pedaco(p); }
+                    try {
+                        JSONObject o = new JSONObject(tudo);
+                        String p = textoDe(o); if (p != null && !p.isEmpty()) marca.pedaco(p);
+                        if (recusa.length() == 0 && filtro[0] == null) anotarFiltro(o, recusa, filtro);  // a linha única já foi lida acima
+                    }
                     catch (ErroDoProvedor e) { throw e; }
                     catch (JSONException e) { /* não é JSON */ }
                 } else if (!tudo.isEmpty() && tipo.startsWith("text/plain")) {
                     marca.pedaco(tudo);
                 }
+            }
+            if (filtro[0] != null || recusa.length() > 0) {
+                String motivo = FILTRO + " (" + (filtro[0] != null ? filtro[0] : "refusal") + ")"
+                        + (recusa.length() == 0 ? "" : ": \"" + Texto.cortar(recusa.toString().trim(), 300) + "\"");
+                return entregou[0] ? parcial(motivo) : motivo;
             }
             return entregou[0] ? null : "a resposta veio sem texto" + (bruto.length() == 0 ? "" : ": " + Texto.cortar(bruto.toString().replaceAll("\\s+", " "), 200));
         } catch (ErroDoProvedor e) {

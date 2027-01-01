@@ -367,7 +367,7 @@ public final class Conversa {
 
     /** Falha que mostra a API fora do ar (e não um erro de configuração ou uma resposta cortada). */
     static boolean contaComoQueda(String falha) {
-        if (falha == null || Provedor.ehParcial(falha) || falha.startsWith("a resposta veio sem texto")) return false;
+        if (falha == null || Provedor.ehParcial(falha) || Provedor.ehFiltro(falha) || falha.startsWith("a resposta veio sem texto")) return false;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("^HTTP (\\d{3})").matcher(falha);
         if (m.find()) { int c = Integer.parseInt(m.group(1)); return c >= 500 || c == 429 || c == 408; }
         return !falha.startsWith("endereço da API inválido");  // sem rede, servidor fora, tempo esgotado
@@ -391,6 +391,18 @@ public final class Conversa {
         responder(Provedor.de(prefs()), usaApi(complexa), mensagens, paraCelular, saida);
     }
 
+    /** Quando o provedor barrou pelo filtro dele: quem barrou, o sinal que ele mandou e o texto da recusa, se veio. */
+    static String avisoFiltro(Provedor api, String falha) {
+        String r = api.rotulo();
+        String quem = r.isEmpty() || r.contains("://") ? "a API" : "a " + r;
+        String detalhe = falha.substring(falha.indexOf(Provedor.FILTRO) + Provedor.FILTRO.length()).trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\(([^)]*)\\)(?::\\s*\"(.*)\")?$", java.util.regex.Pattern.DOTALL).matcher(detalhe);
+        boolean achou = m.find();
+        String sinal = achou ? m.group(1) : "", texto = achou && m.group(2) != null ? m.group(2) : "";
+        return (Provedor.ehParcial(falha) ? " (cortado) " : "") + "Quem barrou foi " + quem + ", pelo filtro de conteúdo dela, não o app"
+                + (sinal.isEmpty() ? "" : " (sinal: " + sinal + ")") + "." + (texto.isEmpty() ? "" : " Resposta dela: \"" + texto + "\"");
+    }
+
     /** O que ela diz uma vez quando a API não respondeu e o modelo do celular vai no lugar. */
     static String avisoReserva(Provedor api, String falha) {
         String r = api.rotulo();
@@ -409,6 +421,12 @@ public final class Conversa {
             if (falha != null && cancelada()) return;  // ninguém espera mais: nem anota queda nem vai ao celular
             anotar(api, falha);
             if (falha == null) { ultimo = "api:" + api.rotulo(); return; }
+            if (Provedor.ehFiltro(falha)) {  // barrado pelo próprio provedor: o app não filtra nada, então diz de onde veio
+                ultimo = "api:" + api.rotulo();
+                log("API " + api.rotulo() + ": " + falha);
+                saida.pedaco(avisoFiltro(api, falha));
+                return;
+            }
             if (Provedor.ehParcial(falha)) {  // o texto já saiu pela metade: não troca de modelo (repetiria) e avisa que está cortado
                 ultimo = "api:" + api.rotulo();
                 log("API " + api.rotulo() + ": " + falha);

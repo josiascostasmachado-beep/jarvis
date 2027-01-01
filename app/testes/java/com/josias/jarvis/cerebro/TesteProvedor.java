@@ -75,6 +75,17 @@ public class TesteProvedor {
         rota(s, "/texto/chat/completions", 200, "text/plain; charset=utf-8", "so texto", false);
         rota(s, "/exigente/chat/completions", 200, "application/json", "{\"choices\":[{\"message\":{\"content\":\"sem extras\"}}]}", true);
         rota(s, "/erro/chat/completions", 200, "application/json", "{\"error\":{\"message\":\"modelo nao existe\"}}", false);
+        // filtro do próprio provedor: o app não tem filtro, então mostra quem barrou
+        rota(s, "/filtro/chat/completions", 200, "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", false);
+        rota(s, "/recusa/chat/completions", 200, "application/json",
+                "{\"choices\":[{\"message\":{\"content\":null,\"refusal\":\"I can't help with that.\"},\"finish_reason\":\"stop\"}]}", false);
+        rota(s, "/metade/chat/completions", 200, "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Comecei \"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", false);
+        rota(s, "/recusaant/v1/messages", 200, "text/event-stream",
+                "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}\n\n", false);
         rota(s, "/proibido/chat/completions", 401, "application/json", "{\"error\":\"chave ruim\"}", false);
         java.util.concurrent.atomic.AtomicInteger visitouAlvo = new java.util.concurrent.atomic.AtomicInteger();
         s.createContext("/redir/chat/completions", h -> {
@@ -160,6 +171,20 @@ public class TesteProvedor {
         pergunta(new Provedor("", base + "/v1", "m", "k9", "?key", "", ""));
         confere("key=k9".equals(ultimaQuery) && !ultimoCabecalho.containsKey("authorization"), "chave na URL (?key)");
         confere(Provedor.erroCorpoExtra("{oi") != null && Provedor.erroCorpoExtra("") == null, "corpo extra inválido é avisado");
+
+        String f1 = pergunta(new Provedor("", base + "/filtro", "m", "", "", "", ""));
+        confere(f1.startsWith("ERRO ") && Provedor.ehFiltro(f1) && f1.contains("content_filter") && !Provedor.ehParcial(f1.substring(5)),
+                "finish_reason content_filter vira filtro do provedor: " + f1);
+        String f2 = pergunta(new Provedor("", base + "/recusa", "m", "", "", "", ""));
+        confere(f2.equals("ERRO filtro de conteúdo do provedor (refusal): \"I can't help with that.\""), "campo refusal aparece com o texto: " + f2);
+        String f3 = pergunta(new Provedor("", base + "/metade", "m", "", "", "", ""));
+        confere(Provedor.ehFiltro(f3) && Provedor.ehParcial(f3.substring(5)), "filtro no meio da resposta: cortado: " + f3);
+        String f4 = pergunta(new Provedor("", base + "/recusaant/v1/messages", "c", "k", "x-api-key", "", ""));
+        confere(Provedor.ehFiltro(f4) && f4.contains("stop_reason refusal"), "Anthropic stop_reason refusal: " + f4);
+        confere(!Provedor.ehFiltro(pergunta(new Provedor("", base + "/v1", "m", "", "", "", ""))), "resposta normal não é filtro");
+        String aviso = Conversa.avisoFiltro(new Provedor("Luna", base + "/filtro", "m", "", "", "", ""), f2.substring(5));
+        confere(aviso.equals("Quem barrou foi a Luna, pelo filtro de conteúdo dela, não o app (sinal: refusal). Resposta dela: \"I can't help with that.\""),
+                "aviso diz que foi o provedor: " + aviso);
 
         // a personalidade (Safira) chega como prompt de sistema em todo formato
         comSafira(new Provedor("", base + "/v1", "gpt-6-luna", "k", "", "", ""));
