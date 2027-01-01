@@ -237,6 +237,14 @@ public class TesteRoupas {
             Roupas.descrever = null; Roupas.preparar = null;
         }
 
+        // o rosto e o corpo são o corpo dela: nada de "imagem", "tela" ou "desenho" no que ela lê de si
+        {
+            String t = (RostoSafira.ilustracao() + Roupas.noSistema() + RostoSafira.CORPO_REAL_CURTO).toLowerCase(java.util.Locale.ROOT);
+            String semRegra = t.replace(RostoSafira.CORPO_REAL.toLowerCase(java.util.Locale.ROOT), "").replace(RostoSafira.CORPO_REAL_CURTO.toLowerCase(java.util.Locale.ROOT), "");
+            confere(t.contains("corpo de verdade") && t.contains("nunca diga") && !semRegra.contains("ilustra") && !semRegra.contains("imagem do seu corpo")
+                    && !semRegra.contains("na tela do josias ("), "ela trata o rosto e o corpo como o corpo dela");
+        }
+
         Identidade.modoTeste = null;
         System.out.println(falhas == 0 ? "TesteRoupas: tudo certo" : "TesteRoupas: " + falhas + " falha(s)");
         if (falhas > 0) System.exit(1);

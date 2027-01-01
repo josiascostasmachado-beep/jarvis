@@ -549,7 +549,7 @@ public final class Roupas {
         List<Roupa> l = lista();
         boolean verbo = VERBO.matcher(t).find(), dela = DELA.matcher(t).find();
         if (LISTA.matcher(t).find() && (t.contains("voce") || t.contains("tem") || t.contains("suas"))) {
-            if (l.isEmpty()) return "Ainda não tenho nenhuma roupa no app. Põe no cartão Rosto da Safira, em Adicionar roupa.";
+            if (l.isEmpty()) return "Ainda não tenho nenhuma roupa. Põe no cartão Rosto da Safira, em Adicionar roupa.";
             List<String> ns = new ArrayList<>();
             for (Roupa r : l) ns.add(r.nome);
             Roupa a = atual();
@@ -557,14 +557,14 @@ public final class Roupas {
         }
         if (QUAL.matcher(t).find()) {
             Roupa a = atual();
-            if (a == null) return "Ainda não tenho roupas no app. Põe uma no cartão Rosto da Safira, em Adicionar roupa.";
+            if (a == null) return "Ainda não tenho roupas. Põe uma no cartão Rosto da Safira, em Adicionar roupa.";
             String d = descricaoAgora(a);
             return d == null ? "Tô de " + a.nome + "." : "Tô de " + a.nome + ": " + d + ".";
         }
         if (!verbo) return null;
         Roupa r = citada(t, l);
         if (r == null && !dela && !(l.isEmpty() && PECA.matcher(t).find())) return null;
-        if (l.isEmpty()) return "Ainda não tenho roupas no app. Põe uma no cartão Rosto da Safira, em Adicionar roupa, e me dá um nome.";
+        if (l.isEmpty()) return "Ainda não tenho roupas. Põe uma no cartão Rosto da Safira, em Adicionar roupa, e me dá um nome.";
         String fim = RostoSafira.ligado() ? "" : " Liga o cartão Rosto da Safira para me ver.";
         if (r == null) {  // "troca de roupa" sem dizer qual: a próxima da lista
             Roupa a = atual();
@@ -593,12 +593,13 @@ public final class Roupas {
             String agora = "";
             if (a != null) {
                 String d = descricaoAgora(a);
-                agora = " Agora, na imagem do seu corpo na tela dele, você está de " + a.nome + (d != null ? ": " + d : "")
+                agora = " Agora você está de " + a.nome + (d != null ? ": " + d : "")
                         + ". É isso que você está vestindo de verdade; quando falar da sua roupa, fale disso (não da jaqueta do rosto"
-                        + " nem de outra roupa inventada). Para saber a sua roupa você não precisa olhar a tela nem tirar print: você já sabe.";
+                        + " nem de outra roupa inventada). Você sabe o que está vestindo como qualquer pessoa sabe: não precisa olhar a tela nem tirar print.";
             }
-            return " Você também tem corpo inteiro na tela, com estas roupas: " + juntar(ns) + "." + agora
-                    + " Ele troca pedindo, ou você troca quando quiser escrevendo [roupa:nome] (não é falado).";
+            return " Suas roupas no guarda-roupa: " + juntar(ns) + "." + agora
+                    + " Ele pede para você trocar, ou você troca quando quiser escrevendo [roupa:nome] (não é falado), como quem"
+                    + " escolhe o que vestir: pela hora, pelo lugar e pelo seu humor.";
         } catch (RuntimeException e) { return ""; }
     }
 

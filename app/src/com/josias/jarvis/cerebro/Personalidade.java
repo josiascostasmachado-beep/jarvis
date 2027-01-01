@@ -156,8 +156,8 @@ public final class Personalidade {
         String influencias = Influencia.paraPrompt(local);
         String lembrancas = Lembrancas.paraPrompt(assunto, l.intimidade, local);
         String extra = influencias.isEmpty() ? lembrancas : lembrancas.isEmpty() ? influencias : influencias + "\n\n" + lembrancas;
-        // com o rosto na tela, ela lembra de como se desenhou (não no modelo do celular: o contexto dele é curto)
-        String rosto = local ? "" : RostoSafira.noSistema();
+        // com o rosto na tela, ela lembra do próprio corpo (no modelo do celular, só a frase curta: o contexto dele é curto)
+        String rosto = local ? RostoSafira.noSistemaCurto() : RostoSafira.noSistema();
         if (!rosto.isEmpty()) extra = extra.isEmpty() ? rosto : rosto + "\n\n" + extra;
         return sistema(lerArquivo(), l.afeto, l.intimidade, extra);
     }

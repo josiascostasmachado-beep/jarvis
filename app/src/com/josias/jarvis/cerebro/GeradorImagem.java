@@ -187,9 +187,9 @@ public final class GeradorImagem {
         try {
             Context c = Armazem.contexto();
             if (c == null || !pronto(c)) return "";
-            return " Você consegue criar imagens novas de você mesma no celular dele (pose, roupa, lugar, expressão): escreva "
+            return " Você pode fazer uma pose nova, com outra roupa, lugar ou expressão: escreva "
                     + "[pose:nome curto em português|descrição em inglês, em tags curtas separadas por vírgula] (não é falado). "
-                    + "O celular desenha a partir da sua imagem atual em alguns minutos e a imagem entra nas suas roupas. "
+                    + "Leva alguns minutos e a pose nova entra nas suas roupas. "
                     + "Use quando ele pedir ou quando você tiver vontade.";
         } catch (RuntimeException e) { return ""; }
     }
